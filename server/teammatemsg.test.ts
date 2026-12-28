@@ -121,6 +121,14 @@ test("a teammate's next step is refused, not held, while the newest done card is
   assert.equal(heldCards(t.id).length, 0, 'nothing waits for the owner');
 });
 
+test("a teammate's pick the route would refuse is refused, not held: no done card or no such step", async () => {
+  const t = newTask();
+  assert.equal((await post('bob', t.id, 'next', { index: 0 })).status, 400, 'no done card');
+  store.addEvent(t.id, { kind: 'done', summary: 'Done.', links: [], nextSteps: [{ label: 'Deploy', kind: 'here' }] });
+  assert.equal((await post('bob', t.id, 'next', { index: 3 })).status, 400, 'no such step');
+  assert.equal(heldCards(t.id).length, 0, 'nothing waits for the owner');
+});
+
 test("a held next step goes to the card it was picked on: once a newer card came, Allow refuses it", async () => {
   const t = newTask();
   store.addEvent(t.id, { kind: 'done', summary: 'Done.', links: [], nextSteps: [{ label: 'Deploy', kind: 'here', reply: 'Deploy it' }] });
@@ -131,6 +139,9 @@ test("a held next step goes to the card it was picked on: once a newer card came
   assert.equal(r.status, 409, JSON.stringify(r.body));
   assert.equal((store.getEvents(t.id).find((e) => e.id === b.id) as { chosen?: number }).chosen, undefined, 'the newer card has no step chosen');
   assert.equal(sent(t.id, 'Merge it').length + sent(t.id, 'Deploy it').length, 0, 'nothing reached the agent');
+  const rows = store.getEvents(t.id).filter((e) => e.kind === 'activity').map((e) => (e as { text: string }).text);
+  assert.ok(rows.some((x) => /^Bob's pick was not sent: This step was picked on an older done card/.test(x)), rows.join(' | '));
+  assert.ok(!rows.some((x) => /allowed Bob's/.test(x)), 'no "allowed" row for a pick that was not sent');
 });
 
 test('the owner, their own agent and a Bot\'s team are not held; an admin is', async () => {

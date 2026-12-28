@@ -174,9 +174,16 @@ export async function answerTeammate(
     activity(task.id, 'reply', `${nameOf(ctx.person)} declined ${who}'s message`);
     return { status: 200, body: { ok: true, declined: true } };
   }
-  activity(task.id, 'reply', `${nameOf(ctx.person)} allowed ${who}'s message`);
+  const row = activity(task.id, 'reply', `${nameOf(ctx.person)} allowed ${who}'s message`);
   const r = p.request;
   // As the teammate who sent it (the chat names them, the agent reads "[Bob wrote this, not Alice …]"), marked as
   // allowed so it is not held again.
-  return replay({ person: p.from, actor: r.actor, ...(r.via ? { via: r.via } : {}), allowed: true }, r.action, r.body);
+  const out = await replay({ person: p.from, actor: r.actor, ...(r.via ? { via: r.via } : {}), allowed: true }, r.action, r.body);
+  // A replay that fails (a newer done card came, the step was chosen meanwhile) sent nothing: the row says so and why,
+  // in place of "allowed".
+  if (out.status >= 400) {
+    const why = (out.body as { error?: unknown } | null)?.error;
+    patchEvent(task.id, row.id, { text: `${who}'s ${r.action === 'next' ? 'pick' : 'message'} was not sent${typeof why === 'string' && why ? `: ${why}` : ''}` });
+  }
+  return out;
 }

@@ -84,11 +84,6 @@ import { answerEvents } from '../eventsroute.ts';
  *  the server's. */
 export const remindLabel = (at: number, tz?: unknown): string => timeLabel(at, tz);
 
-/** A pick by index on a done card that is not to be picked (`pickedDoneOf`): 409 while the orchestrator still decides
- *  on it (the app may ask again once it did), else 400 with the route's own "no such step". */
-const pickRefused = (res: Parameters<typeof json>[0], why: 'deciding' | 'turnedBack', none: string) =>
-  why === 'deciding' ? json(res, 409, { error: 'The orchestrator still decides on this card.' }) : json(res, 400, { error: none });
-
 /**
  * When a reminder fires and what it does then, from a request: `until` (ms), or `at` (text, remindAtOf), with an
  * optional `reply` for the agent; or a "remind" step of the newest done card (`step`, `pickedDoneOf`), or a "remind" option of a
@@ -1077,6 +1072,29 @@ function keptJobsBack(task: Task, now: number): Partial<Task> {
 
 const nextInFlight = new Set<string>();
 
+type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
+/** A pick by index (`index`) or several at once (`indices`) on the done card, with every check the `next` route makes
+ *  before it acts: one place for the route, a teammate's pick before it is held (so the owner never gets an Allow that
+ *  can only fail) and a "remind" step (`remind`). The card is the newest done card (`pickedDoneOf`): 409 while the
+ *  orchestrator still decides on it, 400 once it was turned back or when there is no card or no such step. A pick that
+ *  names its card (`doneId`, a held pick) is refused (409) once a newer card came. Alternatives (`oneOf`) take one step;
+ *  a card whose step was chosen or is starting takes none (409). `none` is the route's own "no such step". */
+function pickOf(taskId: string, body: Record<string, unknown>, none = 'No such next step.'): { done: DoneEv; many: boolean; indices: number[] } | { status: 400 | 409; error: string } {
+  const picked = pickedDoneOf(getEvents(taskId));
+  if (picked && 'refused' in picked) return picked.refused === 'deciding' ? { status: 409, error: 'The orchestrator still decides on this card.' } : { status: 400, error: none };
+  const done = picked?.card;
+  if ('doneId' in body && body.doneId !== (done?.id ?? null)) return { status: 409, error: 'This step was picked on an older done card. Pick one on the newest card.' };
+  const many = Array.isArray(body.indices);
+  // Several at once never take a "remind" step (it does not end the card); one may.
+  const indices = many
+    ? [...new Set((body.indices as unknown[]).map(Number))].filter((i) => Number.isInteger(i) && done?.nextSteps?.[i] && done.nextSteps[i].kind !== 'remind')
+    : [Number(body.index)].filter((i) => !!done?.nextSteps?.[i]);
+  if (!done || !indices.length) return { status: 400, error: none };
+  if (many && done.oneOf && indices.length > 1) return { status: 400, error: 'These next steps are alternatives: pick one.' };
+  if (done.chosen !== undefined || nextInFlight.has(done.id)) return { status: 409, error: 'A next step of this card was already chosen.' };
+  return { done, many, indices };
+}
+
 /** Waits for (docs/todos.md): a to-do whose person let an agent do it when ready starts its chat once every to-do it waits
  *  for is done, as that person's "Let an agent do it" (the same route, in their scope). */
 function waitHooks() {
@@ -1384,13 +1402,14 @@ export function register(router: Router) {
         // A work item the list would refuse (no Bot, a bad field) is refused now too.
         const work = action === 'work' ? (task.bot ? applyWork(task.work ?? [], body) : { error: 'Only a Bot has a work list.' }) : null;
         if (work && 'error' in work) return json(res, 400, { error: work.error });
-        // A next step picked by index: what the route would refuse now (`pickedDoneOf`) is refused now, and the held
-        // pick names its card (`doneId`), so the owner's OK never starts a step of a card that came after it.
+        // A next step picked by index: what the route would refuse (`pickOf`) is refused now, and the held pick names
+        // its card (`doneId`), so the owner's OK never starts a step of a card that came after it.
         let held = body;
         if (action === 'next') {
-          const picked = pickedDoneOf(getEvents(task.id));
-          if (picked && 'refused' in picked) return pickRefused(res, picked.refused, 'No such next step.');
-          held = { ...body, doneId: picked?.card.id ?? null };
+          const { doneId: _d, ...asked } = body;
+          const p = pickOf(task.id, asked);
+          if ('error' in p) return json(res, p.status, { error: p.error });
+          held = { ...asked, doneId: p.done.id };
         }
         return json(res, 200, holdRequest(ctx, task, action!, held));
       }
@@ -1619,14 +1638,12 @@ export function register(router: Router) {
         if (action === 'next') {
           // A next-step button on the done card: go on here, or start a new task in the same folder. A new task never
           // archives this one: the person may still want to go on here; Archive stays its own click. The steps are the
-          // newest done card's (`pickedDoneOf`): while the orchestrator still decides on it the pick waits, once it turned
-          // it back there is none, and an older card's steps are never picked instead.
-          const picked = pickedDoneOf(getEvents(task.id));
-          if (picked && 'refused' in picked) return pickRefused(res, picked.refused, 'No such next step.');
-          const done = picked?.card;
-          // A pick that names its card (`doneId`, a teammate's held pick) goes to that card only: once a newer one came,
-          // the step at that index is not the one that was picked.
-          if ('doneId' in body && body.doneId !== (done?.id ?? null)) return json(res, 409, { error: 'This next step was picked on an older card: pick again.' });
+          // newest done card's, with every check of a pick in one place (`pickOf`, also the hold gate's): while the
+          // orchestrator still decides on it the pick waits, once it turned it back there is none, and an older card's
+          // steps are never picked instead.
+          const pick = pickOf(task.id, body);
+          if ('error' in pick) return json(res, pick.status, { error: pick.error });
+          const { done, many, indices } = pick;
           // The note picked along. From another task's agent it is labelled as that agent's note (like `reply`), never
           // the person's own words; and a note that starts with a command runs only for who may run one (commandRefused).
           const by = byOf(ctx, task.id);
@@ -1637,19 +1654,9 @@ export function register(router: Router) {
           // "here" ones go to this task as one message; each "new" one starts its own task. This task stays where it is.
           // Only `remind` is its own path (it does not end the card). The answer keeps its two shapes: `newTaskId` for
           // one step, `newTaskIds` for several (older clients read either).
-          const many = Array.isArray(body.indices);
-          let indices: number[];
-          if (many) {
-            indices = [...new Set((body.indices as unknown[]).map(Number))].filter((i) => Number.isInteger(i) && done?.nextSteps?.[i] && done.nextSteps[i].kind !== 'remind');
-            if (!done || !indices.length) return json(res, 400, { error: 'No such next step.' });
-            // Alternatives (report_done `one_of`): only one of them may start.
-            if (done.oneOf && indices.length > 1) return json(res, 400, { error: 'These next steps are alternatives: pick one.' });
-            if (done.chosen !== undefined || nextInFlight.has(done.id)) return json(res, 409, { error: 'A next step of this card was already chosen.' });
-          } else {
-            const index = Number(body.index);
-            const step = done?.nextSteps?.[index];
-            if (!done || !step) return json(res, 400, { error: 'No such next step.' });
-            if (done.chosen !== undefined || nextInFlight.has(done.id)) return json(res, 409, { error: 'A next step of this card was already chosen.' });
+          if (!many) {
+            const index = indices[0];
+            const step = done.nextSteps![index];
             if (step.kind === 'remind') {
               // Not a choice that ends the card: the task hides until then and comes back with the card still open.
               if (!can(ctx, task, 'remind')) return json(res, 403, { error: deniedMessage(task, 'remind') });
@@ -1662,7 +1669,6 @@ export function register(router: Router) {
               patchEvent(task.id, done.id, { reminded: [...(done.reminded ?? []), index] });
               return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });
             }
-            indices = [index];
           }
           const steps = indices.map((i) => done.nextSteps![i]);
           const here = steps.filter((st) => st.kind === 'here');
@@ -1967,13 +1973,11 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'remind') {
-          // A "remind" step of the newest done card (`pickedDoneOf`, as for `next`) is set once: a second click (a stale
-          // card, a double tap) makes no second reminder.
-          const picked = body.step !== undefined ? pickedDoneOf(getEvents(task.id)) : undefined;
-          if (picked && 'refused' in picked) return pickRefused(res, picked.refused, 'No such reminder on the done card.');
-          const card = picked?.card;
-          // The same guards as a remind step through `next`: none once a step of the card was chosen.
-          if (card && (card.chosen !== undefined || nextInFlight.has(card.id))) return json(res, 409, { error: 'A next step of this card was already chosen.' });
+          // A "remind" step of the newest done card has the same checks as a pick through `next` (`pickOf`), and is set
+          // once: a second click (a stale card, a double tap) makes no second reminder.
+          const pick = body.step !== undefined ? pickOf(task.id, { index: body.step }, 'No such reminder on the done card.') : undefined;
+          if (pick && 'error' in pick) return json(res, pick.status, { error: pick.error });
+          const card = pick?.done;
           if (card?.reminded?.includes(Number(body.step))) return json(res, 200, { ok: true, already: true });
           const r = resolveRemind(task, body);
           if ('error' in r) return json(res, 400, { error: r.error });

@@ -240,10 +240,14 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
   never an older card's: while the newest one is still deciding the pick gets 409 ("The orchestrator still decides
   on this card."), once it was turned back 400, and the card before it is not touched. No app shows the older card
   open in that window (`openDoneAt`), so its step N is one the person was never offered. The apps' picks carry no card
-  id: the index is checked against the newest card only. A teammate's pick in a shared chat is refused the same way
-  instead of waiting for the owner's OK, and the held pick names its card (`doneId`): if a newer card came before the
-  owner allows it, the replay gets 409. A reminder step has the same guards as the other steps (409 once a step of the
-  card was chosen).
+  id: the index is checked against the newest card only. Every check of a pick (no card or no such step 400,
+  alternatives take one step, a step already chosen or starting 409, deciding 409, turned back 400) is one helper,
+  `pickOf` in `server/routes/tasks.ts`, for the `next` route, the `remind` route's step and a teammate's pick in a
+  shared chat. A teammate's pick the route would refuse is refused at once instead of waiting for the owner's OK; a
+  held pick names its card (`doneId`). When the owner allows it, the same checks run on the newest card: a newer card
+  that stands gives 409 ("This step was picked on an older done card. Pick one on the newest card."), one still
+  deciding 409, one turned back 400. A replay that fails sent nothing, and the chat's row says so with the reason
+  ("Bob's pick was not sent: …") in place of "Ann allowed Bob's message".
 
 - Only one question card is open (see "One open card"): no tabs. Old data with several open questions shows the
   newest, then the next after an answer.

@@ -125,6 +125,16 @@ test('a remind step of a card whose step was already chosen gets 409, as through
   assert.equal(store.getTask(t.id)!.remindAt ?? null, null);
 });
 
+test("a pick that names an older done card (stale doneId) gets 409 and leaves the newest card as it was", async () => {
+  const t = newTask();
+  const a = store.addEvent(t.id, { kind: 'done', summary: 'Done', links: [], nextSteps: [{ label: 'Deploy', description: 'd', kind: 'here' as const }] });
+  const b = store.addEvent(t.id, { kind: 'done', summary: 'Done again', links: [], nextSteps: [{ label: 'Merge', description: 'd', kind: 'here' as const }] });
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/next`, { index: 0, doneId: a.id });
+  assert.equal(r.status, 409);
+  assert.match(String((r.body as { error?: string }).error), /older done card/);
+  assert.equal((store.getEvents(t.id).find((e) => e.id === b.id) as { chosen?: number }).chosen, undefined);
+});
+
 test('setting and clearing a reminder leaves a running task in Working', async () => {
   const t = newTask();
   store.updateTask(t.id, { status: 'working', busy: true, pending: null });
