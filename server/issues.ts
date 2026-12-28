@@ -123,7 +123,7 @@ function load(): File {
 
 /** A file from before #8607 can hold one tag in several cases: the tag list keeps its first entry (as adding a tag
  *  picks it) and every to-do takes that name, once, so every app matches tags exactly. Remove after 2027-06-30 (each
- *  install has loaded and saved it by then). */
+ *  install has loaded and saved it by then). COMPAT-UNTIL 2027-07-01: issue files saved with a tag in several cases */
 function canonLabels(f: File): boolean {
   const names = new Map<string, StoredLabel>();
   let changed = false;

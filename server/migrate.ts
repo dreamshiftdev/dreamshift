@@ -138,7 +138,7 @@ const inEveryLanguage = (texts: string[]) => new Set(texts.flatMap((t) => [t, ..
 /** Fixed Bots (the Personal Assistant, the Inbox manager) saved before #8470 kept a copy of the default name, face and
  *  description in task.bot, so the description said "in WhatsApp" for good after Telegram was linked. Those copies go
  *  once, written at once; what the person changed stays, and the Bot shows today's default (fixedBotOf in bots.ts).
- *  Remove after 2027-06-30. */
+ *  Remove after 2027-06-30. COMPAT-UNTIL 2027-07-01: fixed Bots saved with a copy of the old defaults */
 export function migrateFixedBotDefaults(): number {
   const old = Object.fromEntries(Object.entries(OLD_FIXED).map(([ch, o]) => [ch, { name: inEveryLanguage(o.name), face: new Set(o.face), job: inEveryLanguage(o.job) }]));
   return migrateTasks((t) => {
