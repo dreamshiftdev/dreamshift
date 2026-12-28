@@ -17,9 +17,9 @@ import { getPerson, isMultiplayer, listPeople, type Person } from './people.ts';
 import { getSettings } from './settings.ts';
 import { dueZone, personZone } from './cronzone.ts';
 import { cleanDue, cleanGroupName, nextColor, pastFires, type Zone } from '../web/todos.ts';
-import { todoCardOf } from '../shared/items/chatitem.ts';
+import { doneReportOf } from '../shared/items/chatitem.ts';
 import { blockState, byIdOf, cleanLabel, groupKeyFor, isGroupKey, ISSUE_STATUSES, makesLoop, type IssueStatus } from '../web/issues.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { UNDO_DEFAULT } from '../web/sendlater.ts';
 
 export type { IssueStatus } from '../web/issues.ts';
@@ -1041,14 +1041,13 @@ export function watchTasks() {
 // ---------- done-card to-dos (report_done's open_todos) ----------
 
 type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
-const newestDone = (taskId: string): DoneEv | undefined => getEvents(taskId).findLast((e): e is DoneEv => e.kind === 'done' && !(e as { hidden?: boolean }).hidden);
-/** The done card whose to-dos are issues (`todoCardOf`, the one rule of every card to-do). */
-const todoCard = (taskId: string): DoneEv | undefined => todoCardOf(getEvents(taskId));
+/** A task's done report (`doneReportOf`): its to-dos are issues, its summary is what the chat did. */
+const doneReport = (taskId: string): DoneEv | undefined => doneReportOf(getEvents(taskId));
 const cardText = (v: string) => text(v, 500).replace(/\n+/g, ' ');
 
-/** The issue of a done card's to-do (the card whose to-dos count, `todoCardOf`; `index` on it), if there is one. */
+/** The issue of a done card's to-do (the done report, `doneReportOf`; `index` on it), if there is one. */
 export function issueOfCard(taskId: string, index: number): Issue | undefined {
-  const card = todoCard(taskId);
+  const card = doneReport(taskId);
   return card ? load().issues.find((i) => i.card?.task === taskId && i.card.event === card.id && i.card.i === index) : undefined;
 }
 
@@ -1066,14 +1065,14 @@ export function moveCardTodos(taskId: string, from: string, to: string): number 
   return moved;
 }
 
-/** Makes the open to-dos of a task's done card whose to-dos count (`todoCardOf`) issues of the task's person (assigned to them, `taskId` links
+/** Makes the open to-dos of a task's done report (`doneReportOf`) issues of the task's person (assigned to them, `taskId` links
  *  the task) and keeps them in step with the card: ticked, text, due date, reminders, group. Idempotent: one issue per
  *  card to-do. A newer card that lists the same open to-do (same text) keeps its issue; an open one it no longer lists
  *  is closed as "won't do" (it left the to-do list before, too), unless an agent or another person took it. */
 export function syncCardTodos(taskId: string): boolean {
   const task = getTask(taskId);
   if (!task || task.incognito) return false;
-  const card = todoCard(taskId);
+  const card = doneReport(taskId);
   if (!eventsLoaded(taskId)) return false; // A failed history read leaves the existing card links alone.
   const f = load();
   const todos = card?.todos ?? [];
@@ -1407,7 +1406,7 @@ export function doneBlockers(i: Pick<Issue, 'blockedBy'>, canRead: (taskId: stri
     if (!b || b.status !== 'done') return [];
     const linked = b.agentTask ?? b.taskId ?? undefined;
     const task = linked && canRead(linked) ? linked : undefined;
-    const summary = task ? newestDone(task)?.summary : undefined;
+    const summary = task ? doneReport(task)?.summary : undefined;
     return [{ key: b.key, text: b.text, ...(task ? { task } : {}), ...(summary ? { summary: text(summary, 1500) } : {}) }];
   });
 }

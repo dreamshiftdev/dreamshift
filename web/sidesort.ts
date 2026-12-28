@@ -2,7 +2,7 @@
 // (the default), by group (Personal and the companies of the To-dos page) or by the person's own folders.
 // Pure, tested in web/sidesort.test.ts.
 import type { ProjectAppearance, Sidebar, SidebarProject } from './api.ts';
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export const DEFAULT_SIDEBAR: Sidebar = { sort: 'list', projects: [], taskProjects: {} };
 /** The heading of the tasks in no folder of the person's own. */

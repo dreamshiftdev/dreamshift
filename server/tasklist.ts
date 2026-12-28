@@ -5,7 +5,7 @@
 // and the answer is gzipped with an ETag, so an unchanged list costs one small 304. Pure, tested in tasklist.test.ts.
 
 import type { Task } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { viewFor } from '../web/view.ts';
 import { HEAVY } from '../web/tasksync.ts';
 import { matches as searchMatches } from '../web/search.ts';

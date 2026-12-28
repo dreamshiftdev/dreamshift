@@ -12,7 +12,7 @@ import { isMultiplayer } from '../people.ts';
 import { blockedAddress, internalAddress } from '../netaddr.ts';
 import type { Cloud, CloudProvider } from './prefs.ts';
 import { openaiUrl } from './openaibase.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 
 export const KEY_NAMES: Record<CloudProvider, string> = {
   openai: 'OPENAI_API_KEY',

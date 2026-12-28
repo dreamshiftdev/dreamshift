@@ -28,7 +28,8 @@ import {
   type Task,
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
-import { clip, keepMessage, messageBody, takeBackSent } from "./imagerefs.ts";
+import { clip } from "../shared/text/clip.ts";
+import { keepMessage, messageBody, takeBackSent } from "./imagerefs.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
 import { changesFold, chatOf as storedChat, endSync, finishSync, hasChat, liveEvent, loadedChats, loadedVersion, olderOf, onOverCap, setChat as storeChat, setOlder, startSync, updateChat, versionOf } from "./eventstore.ts";
 import { chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
@@ -235,7 +236,7 @@ const srvBeforeOf = (): ServerBefore | undefined => {
   }
 };
 import { dockOf, withNote } from "./dock.ts";
-import { todoCardOf } from "../shared/items/chatitem.ts";
+import { doneReportOf, pickedDoneOf } from "../shared/items/chatitem.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 import { appVersionLabel, behindLabel, meshNotice, serverVersionLabel, sharedChatsNotice, updateBadge, updateLabel, updateNowLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
@@ -4656,13 +4657,10 @@ export function App() {
     async (index: number, note?: string, target?: Task) => {
       const task = target ?? selTask;
       if (!task) return;
-      const done = [...(events[task.id] ?? [])]
-        .reverse()
-        .find((ev) => ev.kind === "done");
-      const step =
-        done?.kind === "done" && done.chosen === undefined
-          ? done.nextSteps?.[index]
-          : undefined;
+      // The newest done card's steps (`pickedDoneOf`), the card the service takes the index on.
+      const picked = pickedDoneOf(events[task.id] ?? []);
+      const done = picked && "card" in picked ? picked.card : undefined;
+      const step = done && done.chosen === undefined ? done.nextSteps?.[index] : undefined;
       if (!step) return;
       if (step.kind === "remind") {
         // The agent's suggested reminder: the task hides until then, the card stays for when it comes back.
@@ -4689,8 +4687,9 @@ export function App() {
     async (indices: number[], note?: string, target?: Task) => {
       const task = target ?? selTask;
       if (!task) return;
-      const done = [...(events[task.id] ?? [])].reverse().find((ev) => ev.kind === "done");
-      if (done?.kind !== "done" || done.chosen !== undefined) return;
+      const picked = pickedDoneOf(events[task.id] ?? []);
+      const done = picked && "card" in picked ? picked.card : undefined;
+      if (!done || done.chosen !== undefined) return;
       const steps = indices.map((i) => done.nextSteps?.[i]).filter((x) => !!x);
       if (!steps.length) return;
       const allNew = steps.every((x) => x.kind === "new");
@@ -8221,7 +8220,7 @@ export function App() {
       setPhoneChat(true);
     },
     onTick: (t: Task, i: number, done = true) => {
-      const card = todoCardOf(eventsOf(t.id) ?? []);
+      const card = doneReportOf(eventsOf(t.id) ?? []);
       const todos = card?.kind === "done" ? card.todos?.map((x, j) => (j === i ? { ...x, done } : x)) : undefined;
       const call = () => api.todo(t.id, i, done);
       return card && todos ? patchNow(t.id, card.id, { todos }, call) : call();
@@ -8294,7 +8293,7 @@ export function App() {
       void api.explain(sideChat!.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
     },
     onTodo: (i: number, done: boolean) => {
-      const card = todoCardOf(events[sideChat!.id] ?? []);
+      const card = doneReportOf(events[sideChat!.id] ?? []);
       const todos = card?.kind === "done" ? card.todos?.map((t, j) => (j === i ? { ...t, done } : t)) : undefined;
       const call = () => api.todo(sideChat!.id, i, done);
       void (card && todos ? patchNow(sideChat!.id, card.id, { todos }, call) : call()).catch((e: Error) => flash(e.message));
@@ -8444,8 +8443,8 @@ export function App() {
       void api.explain(task!.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
     },
     onTodo: (i: number, done: boolean) => {
-      // The tick shows at once on the card the service changes (`todoCardOf`); the call runs behind.
-      const card = todoCardOf(events[task!.id] ?? []);
+      // The tick shows at once on the card the service changes (`doneReportOf`); the call runs behind.
+      const card = doneReportOf(events[task!.id] ?? []);
       const todos = card?.kind === "done" ? card.todos?.map((t, j) => (j === i ? { ...t, done } : t)) : undefined;
       const call = () => api.todo(task!.id, i, done);
       void (card && todos ? patchNow(task!.id, card.id, { todos }, call) : call()).catch((e: Error) => flash(e.message));

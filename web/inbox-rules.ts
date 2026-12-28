@@ -5,7 +5,7 @@
 // The Inbox's pure rules (docs/inbox.md), shared by the service (server/inbox.ts) and the page (web/InboxPage.tsx).
 // Not web/inbox.ts: that one is the "Up next" rule of the task list.
 import { emojify } from "./slackview.ts";
-import { clip } from "./imagerefs.ts";
+import { clip } from "../shared/text/clip.ts";
 import { decodeEntities, tidyText } from "../kit/lib/mailtext.mjs";
 
 export type ThreadState = "needs" | "draft" | "handled" | "fyi" | "done";

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { CHANNELS, computerChannel, type Channel } from './serverupdate.ts';
 import { desktopService } from './mode.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 import type { DeviceKind, SeenDevice } from '../web/devices.ts';
 

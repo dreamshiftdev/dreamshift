@@ -40,7 +40,7 @@ import { type ClaudeThere, claudeThereOf } from './claudethere.ts';
 import { type AgentsThere, agentsThereOf, computerBins } from './agentready.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
 import { computerUseOn } from '../web/features.ts';
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { clip, clipEnd } from '../shared/text/clip.ts';
 import { noteDevice, seenDevices } from './devices.ts';
 import { type ComputerFeed, type UpdateAnswer, answerOf, cleanFeed, shownFeed } from './computerupdate.ts';
 import { isThisMachine } from '../kit/lib/localaddr.mjs';

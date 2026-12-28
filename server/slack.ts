@@ -16,7 +16,7 @@ import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, firstSeen, unbold, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, store, type Channel, type InMsg } from './channels.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { plainInput } from '../web/textin.ts';
 
 /** `names`: how each allowed user is called ("Ada Lovelace"), shown next to their id in Settings. */

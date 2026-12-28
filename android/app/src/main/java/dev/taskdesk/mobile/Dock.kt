@@ -43,6 +43,23 @@ object Cards {
         return null
     }
 
+    /** A done card that stands: not rewound, not one the orchestrator still decides on (`deciding`) nor one it turned
+     *  back (`turnedBack`, "Not done yet"). Only such a card is the done report: it closes a bug-report offer before it
+     *  and ends a decision stack's watch. `doneStands` in shared/items/chatitem.ts. */
+    fun doneStands(e: ChatEvent): Boolean = e.kind == "done" && e.hidden == null && e.deciding != true && e.turnedBack != true
+
+    /** The question card the priority banner's quick answer takes: the newest open one (`askIsOpen`), unless the done
+     *  report or an error came after it (rewound events, a question still deciding and a done card that does not stand
+     *  are passed over; web/dock.ts `peekEventOf`, the "peek" cases of web/dock.cases.json). */
+    fun peekAsk(events: List<ChatEvent>): ChatEvent? {
+        for (e in events.asReversed()) {
+            if (e.hidden != null) continue
+            if (askIsOpen(e)) return e
+            if (doneStands(e) || e.kind == "error") return null
+        }
+        return null
+    }
+
     private fun closesCard(e: ChatEvent): Boolean =
         e.kind == "user" && e.hidden == null && e.explain != true && e.by == "person" && e.voice?.state != "empty"
 
@@ -55,8 +72,8 @@ object Cards {
         return (0 until maxOf(last, 0)).map { events[it] }.filter { askIsOpen(it) && it.proposal == null }.map { it.id }.toSet()
     }
 
-    /** Open bug-report offer cards (`proposal.kind == "bug"`) superseded by a later `done` card or by a person's direct
-     *  message while no plain question card consumed that message (web/dock.ts `supersededBugOffers`). */
+    /** Open bug-report offer cards (`proposal.kind == "bug"`) superseded by a later done report (`doneStands`) or by a
+     *  person's direct message while no plain question card consumed that message (web/dock.ts `supersededBugOffers`). */
     fun supersededBugOffers(events: List<ChatEvent>): Set<String> {
         val out = mutableSetOf<String>()
         var waitingPlain = mutableListOf<ChatEvent>()
@@ -77,7 +94,7 @@ object Cards {
                     else if (e.proposal?.kind == "bug" && askIsOpen(e)) openBugs += e.id
                 }
                 e.kind == "activity" && e.act == "remind" -> waitingPlain.removeAll { it.answered == true }
-                e.kind == "done" -> {
+                doneStands(e) -> {
                     out += openBugs
                     openBugs.clear()
                     waitingPlain.clear()

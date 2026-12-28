@@ -3,7 +3,7 @@
 // (web/InboxCalendar.tsx): the day's bounds in the person's time zone, one event's shape, the join link of a meeting,
 // the merge and sort. Tests web/inboxcalendar.test.ts.
 import { instantOf, wallOf } from './wallclock.ts';
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { urlChar, urlEnd } from './urlfind.ts';
 
 /** One event as the kit reads it from the Calendar API (kit/lib/inboxsync.mjs `readAgenda`), trimmed. */

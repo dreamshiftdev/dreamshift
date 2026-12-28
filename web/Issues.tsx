@@ -14,6 +14,7 @@ import { DatePick, TimePick } from "./DatePick.tsx";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { agoText } from "./ago.ts";
 import { api, nowText, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
+import { draftToSave, fieldDraft, followSaved } from "./fielddraft.ts";
 import { fold, hasFolded } from "./find.ts";
 import { terms } from "./search.ts";
 import { firstChar } from "./team.ts";
@@ -34,7 +35,7 @@ import { ISSUE_STATUSES, LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable, undoNewChat } from "./undo.ts";
-import { clip } from "./imagerefs.ts";
+import { clip } from "../shared/text/clip.ts";
 import { serverText, t, useT } from "./i18n.ts";
 import { isTyping, inField, inOverlay, ownEsc, escUsed } from "./typing.ts";
 import "./css/todos-simple.css";
@@ -1698,12 +1699,14 @@ function Detail({
   flash: (m: string, o?: { undo?: boolean }) => void;
 }) {
   const tr = useT();
-  const [title, setTitle] = useState(i.text);
-  const [notes, setNotes] = useState(i.notes ?? "");
+  const savedNotes = i.notes ?? "";
+  const [title, setTitle] = useState(() => fieldDraft(i.text));
+  const [notes, setNotes] = useState(() => fieldDraft(savedNotes));
   const [label, setLabel] = useState("");
   const [newGroup, setNewGroup] = useState(false);
-  useEffect(() => setTitle(i.text), [i.text]);
-  useEffect(() => setNotes(i.notes ?? ""), [i.notes]);
+  // A save from another window never replaces what you are typing (fielddraft.ts, #7592).
+  useEffect(() => setTitle((d) => followSaved(d, i.text)), [i.text]);
+  useEffect(() => setNotes((d) => followSaved(d, savedNotes)), [savedNotes]);
   const g = data.groups.find((x) => x.id === i.group);
   const nameOf = (by: string) => (by === "agent" ? tr("Agent") : by === "taskdesk" ? "Dreamshift" : by === data.me ? tr("You") : data.people.find((p) => p.id === by)?.name ?? by);
   const due = i.due ?? "";
@@ -1711,9 +1714,14 @@ function Detail({
   const dueTime = hasTime(due) ? due.slice(11, 16) : "";
   const setDue = (day: string, time: string) => void onEdit({ due: day ? (time ? `${day}T${time}` : day) : null });
   const saveTitle = () => {
-    const t = title.trim();
-    if (!t) return setTitle(i.text);
-    if (t !== i.text) void onEdit({ title: t });
+    const t = draftToSave(title, i.text)?.trim();
+    setTitle(fieldDraft(t || i.text));
+    if (t && t !== i.text) void onEdit({ title: t });
+  };
+  const saveNotes = () => {
+    const n = draftToSave(notes, savedNotes);
+    setNotes(fieldDraft(n ?? savedNotes));
+    if (n !== null) void onEdit({ notes: n });
   };
   const live = task && task.status !== "archived";
   return (
@@ -1742,9 +1750,9 @@ function Detail({
         <Textarea
           bare
           className="is-d-title"
-          value={title}
+          value={title.text}
           rows={1}
-          onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
+          onChange={(e) => setTitle({ ...title, text: e.target.value.replace(/\n/g, " ") })}
           onBlur={saveTitle}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -1754,7 +1762,7 @@ function Detail({
           }}
           aria-label={tr("Title")}
         />
-        <Textarea bare className="is-d-notes" value={notes} placeholder={tr("Add notes…")} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (i.notes ?? "") && void onEdit({ notes })} aria-label={tr("Notes")} />
+        <Textarea bare className="is-d-notes" value={notes.text} placeholder={tr("Add notes…")} onChange={(e) => setNotes({ ...notes, text: e.target.value })} onBlur={saveNotes} aria-label={tr("Notes")} />
         <div className="is-props">
           {!simple && <Prop label={tr("Status")}>
             <span className="is-pick">

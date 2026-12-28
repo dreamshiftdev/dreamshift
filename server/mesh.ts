@@ -16,7 +16,7 @@ import path from 'node:path';
 import { byAgent, type Ctx } from './ctx.ts';
 import { isMultiplayer } from './people.ts';
 import { prettyHost } from '../web/device.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { LINK_SCHEME } from '../web/deeplink.ts';
 import { homeData } from './datahome.ts';
 

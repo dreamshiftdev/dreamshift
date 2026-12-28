@@ -6,7 +6,7 @@ import { type ComputerPlatform, computerName } from '../web/device.ts';
 import { browserExits, carefulSites } from './browsernet.ts';
 import { loadSensitive } from './sensitive.ts';
 import { meshConfig } from './mesh.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 const S = isServer();
 

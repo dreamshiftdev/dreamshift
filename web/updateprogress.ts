@@ -5,7 +5,7 @@
 // browser). Pure, tested in updateprogress.test.ts.
 
 import { t as tr, uiLocale } from './i18n.ts';
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export type UpdatePhase =
   | 'starting' // asked, nothing reported yet

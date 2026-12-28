@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { asciiFold } from '../kit/lib/letters.mjs';
 import { readTextSafe } from './safefile.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { plainLines } from '../web/headline.ts';
 import { firstJsonObject } from './modeljson.ts';
 import { execFile } from 'node:child_process';

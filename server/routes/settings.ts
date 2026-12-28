@@ -11,7 +11,7 @@ import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { KEYMAP, type KeyAction, actionById, changeable, clashes, keysOf, normKeys, reassignKeys, withKeys } from '../../web/keymap.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 import { AGENT_TODOS, agentTodosOf, NAME_RULE, favoritesOf, getSettings, type Settings, isLanguage, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
 import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';

@@ -742,7 +742,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
           more = await orchestrate(taskId, 'done');
         } finally {
           // "Not done yet" closes this card before it leaves deciding, so it never shows as open in between; it keeps no
-          // to-dos (`todoCardOf`), also when Back to Bots closed it meanwhile.
+          // to-dos (`doneReportOf`), also when Back to Bots closed it meanwhile.
           if (more) patchEvent(taskId, ev.id, { closed: 'Not done yet.', turnedBack: true });
           patchEvent(taskId, ev.id, { deciding: false });
         }

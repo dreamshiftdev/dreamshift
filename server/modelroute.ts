@@ -6,7 +6,7 @@
 // the person picks by hand always wins and turns routing off for that task.
 //
 // Pure parts here (tested in modelroute.test.ts); the calls and the task updates are in runner.ts and tools.ts.
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { clip, clipEnd } from '../shared/text/clip.ts';
 import { firstJsonObject } from './modeljson.ts';
 
 /** The provider and model id of "Automatic" on the wire (settings `use`, New task, POST /api/tasks). */

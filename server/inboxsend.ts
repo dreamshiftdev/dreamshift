@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { setAside } from './setaside.ts';
 import { findThread, markSent, readInbox, updateThread, type InboxThread } from './inbox.ts';
 import { isMultiplayer, listPeople } from './people.ts';

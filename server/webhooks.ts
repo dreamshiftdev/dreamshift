@@ -15,7 +15,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import { DATA_DIR, getTask, lastEventAt, linksIn, producedLinks, tasksFor, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export const WEBHOOK_PREFIX = '/webhook/';
 export const WEBHOOK_BODY_LIMIT = 64 * 1024;

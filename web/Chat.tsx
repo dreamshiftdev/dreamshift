@@ -2257,10 +2257,6 @@ export const Chat = memo(function Chat(props: {
     requestAnimationFrame(() => scrollToEvent(j.id, j.mark));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [count]);
-  const lastDone = useMemo(
-    () => [...(events ?? [])].reverse().find((e) => e.kind === "done")?.id,
-    [events],
-  );
   // The step list as the server keeps it (Task.plan, server/store.ts syncPlan).
   const steps = task.plan ?? null;
   // The agent's steps as a tab on top of the reply box (open or folded; Steps.tsx).

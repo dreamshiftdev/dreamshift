@@ -1506,8 +1506,26 @@ enum DockRules {
         return [card.id]
     }
 
-    /// Open bug-report offer cards (`proposal.kind == "bug"`) superseded by a later `done` card or by a person's direct
-    /// message while no plain question card consumed that message (web/dock.ts `supersededBugOffers`).
+    /// A done card that stands: not one the orchestrator still decides on (`deciding`) nor one it turned back
+    /// (`turnedBack`, "Not done yet"). Only such a card is the done report: it closes a bug-report offer before it and
+    /// ends a decision stack's watch. `doneStands` in shared/items/chatitem.ts. The events come without hidden ones.
+    static func doneStands(_ e: ChatEvent) -> Bool {
+        e.kind == "done" && e.deciding != true && e.turnedBack != true
+    }
+
+    /// The question card the priority banner's quick answer takes: the newest open one, unless the done report or an
+    /// error came after it (a question still deciding and a done card that does not stand are passed over; the events
+    /// come without rewound ones; web/dock.ts `peekEventOf`, the "peek" cases of web/dock.cases.json).
+    static func peekAsk(_ events: [ChatEvent]) -> ChatEvent? {
+        for e in events.reversed() {
+            if e.kind == "ask", e.answered != true, e.closed == nil, e.deciding != true { return e }
+            if doneStands(e) || e.kind == "error" { return nil }
+        }
+        return nil
+    }
+
+    /// Open bug-report offer cards (`proposal.kind == "bug"`) superseded by a later done report (`doneStands`) or by a
+    /// person's direct message while no plain question card consumed that message (web/dock.ts `supersededBugOffers`).
     static func supersededBugOffers(_ events: [ChatEvent]) -> Set<String> {
         var out: Set<String> = []
         var waitingPlain: [ChatEvent] = []
@@ -1529,7 +1547,7 @@ enum DockRules {
                 }
             } else if e.kind == "activity", e.act == "remind" {
                 waitingPlain.removeAll { $0.answered == true }
-            } else if e.kind == "done" {
+            } else if doneStands(e) {
                 out.formUnion(openBugs)
                 openBugs.removeAll()
                 waitingPlain.removeAll()

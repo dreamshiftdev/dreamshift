@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { chatWentOn, makeHistory, quiet, quote, record, recordCant, history, samePick, undoable, undoLast, undoNewChat, UNDO_MAX } from "./undo.ts";
 import { FORKED_FROM, forkedFromNote } from "../shared/items/noteitem.ts";
-import { clip } from "./imagerefs.ts";
+import { clip } from "../shared/text/clip.ts";
 
 test("undo: Z takes steps back newest first, many in a row", async () => {
   const h = makeHistory();

@@ -165,7 +165,7 @@ enum ChatPath {
     private static let dotName = re(#"^\.[A-Za-z0-9][A-Za-z0-9_.-]*$"#)
     private static let known = re(#"^(Makefile|Dockerfile|LICENSE|README|Procfile|Gemfile)$"#)
     private static let version = re(#"^v?\d+(\.\d+)+$"#)
-    private static let single = re(#"^[^.]{2,}.*\.[A-Za-z]{1,5}$"#)
+    private static let single = re(#"^[^.]{2,}.*\.[A-Za-z][A-Za-z0-9]{0,4}$"#)
     private static let domain = re(#"\.(com|org|net|edu|gov|de|io|dev|ai|co|me|eu|id|us|uk|fr|ch|at|nl)$"#)
 
     /// A path part that is a shell word or a call, not a name (route folders like "(marketing)" stay).

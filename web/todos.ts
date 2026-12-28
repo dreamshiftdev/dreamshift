@@ -6,7 +6,7 @@
 // A day without a time is due at DAY_TIME that day: its "due" reminder fires then, the others count back from it.
 // `remind`: minutes before the due time; the reminder at the due time itself always fires (0 need not be listed).
 
-import { clip } from './imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { otherYear } from './dayyear.ts';
 
 export const DAY_TIME = '09:00';

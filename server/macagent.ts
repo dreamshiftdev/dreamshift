@@ -40,7 +40,7 @@ import { channelOf, computerChannel, setComputerChannel } from './serverupdate.t
 import { thisComputerChannel } from './devices.ts';
 import { addGrant, allowed, askHere, dismissHere, endGrantHere, forgetPhoneHere, guardFile, guardInfo, hasHelper, pair, pairBegin, revokeGrant, setGuardHere, setWindowHere, unpair } from './macguardmac.ts';
 import { homeData } from './datahome.ts';
-import { clipEnd } from '../web/imagerefs.ts';
+import { clipEnd } from '../shared/text/clip.ts';
 
 /** The same file: real paths (links resolved, also of a file not there yet), case-insensitive like APFS on the Mac. */
 export function samePath(a: string, b: string): boolean {

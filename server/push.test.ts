@@ -62,6 +62,12 @@ test('message: names, numbers and arrows keep their _, # and >; only Markdown ma
   assert.equal(done.body, 'Done: Shipped the parse_date fix Sign in again');
 });
 
+test('message: the done summary is the done report, not a card the orchestrator still decides on', () => {
+  const task = { ...base, id: 't', title: 'Fix login', owner: undefined, pending: 'done' };
+  const events = [{ id: 'a', at: 1, kind: 'done', summary: 'Shipped it', links: [] }, { id: 'b', at: 2, kind: 'done', summary: 'Maybe', links: [], deciding: true }];
+  assert.equal(message(task as never, events as never).body, 'Done: Shipped it');
+});
+
 test('devices: one entry per token, each person gets only theirs', () => {
   const tok = (c: string) => c.repeat(64);
   registerDevice({ token: tok('a'), name: 'iPhone' }, 'ann');

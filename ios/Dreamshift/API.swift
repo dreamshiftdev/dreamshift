@@ -851,7 +851,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// More questions on the same card (ask_user `more`): one page each, answered together (MultiAsk.swift).
     var more: [AskPage]?
     /// ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet.
+    /// report_done: it still decides whether the work is done (no done report yet, `DockRules.doneStands`).
     var deciding: Bool?
+    /// report_done: the orchestrator turned it back ("Not done yet"): no done report (`DockRules.doneStands`).
+    var turnedBack: Bool?
     /// Tool events use `input` for a string (the tool's input): that decodes as an empty spec instead of failing the whole chat.
     struct AskInputSpec: Codable, Equatable {
         var placeholder: String?

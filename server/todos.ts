@@ -9,7 +9,7 @@ import { isMultiplayer, listPeople } from './people.ts';
 import { dueZone, personZone } from './cronzone.ts';
 import { dueFires, pastFires, remindLabel, type Fire } from '../web/todos.ts';
 import { addGroup as addIssueGroup, addIssue, allGroups, allIssues, findIssue, issueZone, listIssues, meOf, myTodos, remindsWhom, removeGroup as removeIssueGroup, removeIssue, resetIssuesCache, saveFired, text, updateGroup as updateIssueGroup, updateIssue, type Actor, type Group, type Issue } from './issues.ts';
-import { todoCardOf } from '../shared/items/chatitem.ts';
+import { doneReportOf } from '../shared/items/chatitem.ts';
 
 // The to-dos are issues now (server/issues.ts): "my to-dos" are the issues a person does themselves. These calls keep
 // the to-do API (/api/todos, the phone apps, the agents' `api` calls) as it was.
@@ -99,7 +99,7 @@ function rearm<T extends { due?: string | null; remind?: number[]; fired?: strin
 // ---------- card to-dos ----------
 
 type Done = Extract<ChatEvent, { kind: 'done' }>;
-const doneCard = (taskId: string): Done | undefined => todoCardOf(getEvents(taskId));
+const doneCard = (taskId: string): Done | undefined => doneReportOf(getEvents(taskId));
 const tasksOf = (person: string | null): Task[] => listTasks().filter((t) => person === null || t.owner === person);
 
 /** The fields of a done card's to-do that the editors change (due, remind, group, text); used by the `todo` action. */

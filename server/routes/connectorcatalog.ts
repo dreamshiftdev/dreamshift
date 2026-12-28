@@ -45,7 +45,7 @@ import { hasDevice } from '../pwstore.ts';
 import { NO_DEVICE, sealConnector } from '../connseal.ts';
 import { kitCommandLine } from '../kitcmd.ts';
 import { accountName as foldAccount } from '../../kit/lib/letters.mjs';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 
 /** Where the server's own team manifests are (admins write them; every person's kit reads them, so on a server not in
  *  the data folder, which a person's Linux user cannot read). */

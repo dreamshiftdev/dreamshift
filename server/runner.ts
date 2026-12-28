@@ -75,7 +75,7 @@ import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAway
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { clip, clipEnd } from '../shared/text/clip.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { changeStatsScript, parseRestore, parseSnapshot, restoreScript, snapshotScript } from './gitsnap.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
@@ -9229,6 +9229,8 @@ export function startRepairs(now = Date.now(), dispatch = send) {
         continue;
       }
       if (heldNow(t) || gating.has(t.id) || t.pending === 'limit') continue;
+      // A Bot at its own AI usage limit: the repair waits, as its scheduled runs do (tick).
+      if (t.bot?.aiLimit && botAiLimitReached(t, now)) continue;
       const job = t.workflow?.jobs.find((j) => j.id === f.job);
       if (job?.paused && (job.failures ?? 0) < FAIL_PAUSE) {
         setRepair(person, f.id, 'dropped', 'the job was paused by hand');

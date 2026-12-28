@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { packageKey, repoKey } from './connectorpopularity.ts';
 import { DATA_DIR } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 // v0.1: the official server.json shape with GitHub's facts in `_meta` (v0, which said `deprecation: true`, sent each
 // README twice).

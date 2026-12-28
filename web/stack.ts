@@ -2,6 +2,7 @@
 // for, the counts. Pure. The iPhone (ios/Dreamshift/Stack.swift) and Android (Stack.kt) port these rules and run the
 // cases of stack.cases.json, like web/stack.test.ts: change them together.
 import type { ChatEvent, StackCard, StackData } from './api.ts';
+import { doneStands } from '../shared/items/chatitem.ts';
 
 export type StackEv = Extract<ChatEvent, { kind: 'stack' }>;
 
@@ -35,12 +36,13 @@ export function openStackOf(events: ChatEvent[]): StackEv | null {
 }
 
 /** A stack whose cards are all decided yet still in flight (queued in grace, sent, or running) and not superseded by a
- *  newer done card: stays in the dock as a live progress monitor until every card finishes or the person closes it. */
+ *  newer done report (`doneStands`: not a card the orchestrator still decides on or turned back): stays in the dock as
+ *  a live progress monitor until every card finishes or the person closes it. */
 export function monitorStackOf(events: ChatEvent[]): StackEv | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.hidden) continue;
-    if (e.kind === 'done') return null;
+    if (doneStands(e)) return null;
     if (e.kind === 'stack' && !e.closed) {
       if (e.cards.some(waitingCard)) return null;
       if (e.cards.some((c) => c.state === 'decided' || c.state === 'running')) return e;

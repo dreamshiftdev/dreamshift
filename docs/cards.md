@@ -221,11 +221,33 @@ On the iPhone, the one place in a chat that needs the person: pinned between the
    an Explain) came after, whose next step was not chosen, that is not `closed` and not `deciding` (`report_done` puts
    its card up with `deciding` while the orchestrator decides whether the work is done, like `ask_user`; a "not done
    yet" closes it before the flag clears and marks it `turnedBack`, so it never opens and its to-dos never count:
-   not on the to-do list, no issues, the card before it keeps its own (`todoCardOf` in `shared/items/chatitem.ts`, the
-   one rule of every card to-do); Back to Bots closes it too but keeps its to-dos). One rule on every client: `openDoneAt` in
+   not on the to-do list, no issues, the card before it keeps its own (it is no done report, below); Back to Bots
+   closes it too but keeps its to-dos). One rule on every client: `openDoneAt` in
    `shared/items/chatitem.ts`, iOS `DockRules.openDone`, Android `Cards.openDoneOf`; all three run the
    `open` cases of `web/dock.cases.json`;
 4. else nothing (no card is open).
+
+- **The done report** is the newest done card that stands: not rewound, not `deciding`, not `turnedBack` (one closed
+  by Back to Bots or with a step chosen still stands). Only it is the work's result: its to-dos count, its summary is
+  the notification's "Done: …" and a finished blocker's summary, and it closes the open bug-report offers above it,
+  ends a decision stack's watch and finishes the step list. A card still deciding or turned back does none of that;
+  for those the card before it stays the report. One rule: `doneStands` and `doneReportOf` in
+  `shared/items/chatitem.ts` (the web runs the `doneReport` cases of `web/dock.cases.json`); the phones use
+  `doneStands` (iOS `DockRules.doneStands`, Android `Cards.doneStands`) for the bug-report offers (the `open` cases)
+  and the priority peek (`peekAsk`, the `peek` cases, run by all three).
+- **A next step or its reminder picked by index** is always the newest done card's (`pickedDoneOf` in
+  `shared/items/chatitem.ts`; the `next` and `remind` actions, a teammate's held pick, the web's pick shown at once),
+  never an older card's: while the newest one is still deciding the pick gets 409 ("The orchestrator still decides
+  on this card."), once it was turned back 400, and the card before it is not touched. No app shows the older card
+  open in that window (`openDoneAt`), so its step N is one the person was never offered. The apps' picks carry no card
+  id: the index is checked against the newest card only. Every check of a pick (no card or no such step 400,
+  alternatives take one step, a step already chosen or starting 409, deciding 409, turned back 400) is one helper,
+  `pickOf` in `server/routes/tasks.ts`, for the `next` route, the `remind` route's step and a teammate's pick in a
+  shared chat. A teammate's pick the route would refuse is refused at once instead of waiting for the owner's OK; a
+  held pick names its card (`doneId`). When the owner allows it, the same checks run on the newest card: a newer card
+  that stands gives 409 ("This step was picked on an older done card. Pick one on the newest card."), one still
+  deciding 409, one turned back 400. A replay that fails sent nothing, and the chat's row says so with the reason
+  ("Bob's pick was not sent: …") in place of "Ann allowed Bob's message".
 
 - Only one question card is open (see "One open card"): no tabs. Old data with several open questions shows the
   newest, then the next after an answer.

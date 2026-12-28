@@ -22,7 +22,7 @@ import { cleanEnv, codexTelemetryArgs } from './env.ts';
 import { getPerson } from './people.ts';
 import { type Provider, accountOf, codexAccountEnv, codexBin, codexCli, perPerson } from './providers.ts';
 import { runAs, stopRunAs } from './runas.ts';
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { clip, clipEnd } from '../shared/text/clip.ts';
 
 export type CodexLoginState = 'starting' | 'url' | 'done' | 'failed' | 'cancelled';
 

@@ -33,6 +33,7 @@ import { onMintEvent } from './sitelogins.ts';
 import { isHiddenTask } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
 import { onServer } from './people.ts';
+import { doneStands } from '../shared/items/chatitem.ts';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -333,7 +334,8 @@ const plain = (t: string) => t.split('\n').map((l) => noMarks(l.replace(/^\s*(?:
 
 /** The text of a notification: the open question or the done summary, else why the task waits. */
 export function message(task: Task, events = getEvents(task.id)): { title: string; body: string } {
-  const last = [...events].reverse().find((e) => (e.kind === 'ask' && !isTakeover(e)) || e.kind === 'done' || e.kind === 'error');
+  // A done card that does not stand (still deciding, turned back: `doneStands`) is not the done report.
+  const last = [...events].reverse().find((e) => (e.kind === 'ask' && !isTakeover(e)) || doneStands(e) || e.kind === 'error');
   let body = WHY[task.pending ?? ''] ?? 'Needs you';
   if (task.pending === 'ask' && last?.kind === 'ask') body = last.approval && !last.answered && !last.closed ? `${last.approval.label ?? last.question} waits for your passkey` : last.question;
   else if (task.pending === 'done' && last?.kind === 'done') body = `Done: ${plain(last.summary)}`;

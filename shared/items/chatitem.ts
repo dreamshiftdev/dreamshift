@@ -466,14 +466,39 @@ export function openDoneAt(list: readonly ItemEvent[]): number {
   return -1;
 }
 
-/** The done card whose to-dos count: the newest one that stands. One the orchestrator still decides on (`deciding`) or
- *  turned back (`turnedBack`, "Not done yet") has none; the card before it keeps them. A card closed otherwise (Back to
- *  Bots) keeps its to-dos. One rule for Task.openTodos (server/now.ts), the card to-dos' issues (server/issues.ts), a
- *  tick or edit by index (the `todo` action, server/todos.ts) and the web's ticks shown at once (web/App.tsx). */
-export function todoCardOf<E extends { kind: unknown }>(list: readonly E[]): Extract<E, { kind: 'done' }> | undefined {
+/** A done card that stands: not rewound, not one the orchestrator still decides on (`deciding`, report_done before it
+ *  decided) and not one it turned back (`turnedBack`, "Not done yet"). Only such a card is the agent's done report: it
+ *  closes the cards before it (a bug-report offer), ends a decision stack's watch, completes the step list, and it is
+ *  the one `doneReportOf` finds. A card closed otherwise (Back to Bots) still stands. */
+export const doneStands = (ev: { kind?: unknown } & Record<string, unknown>): boolean =>
+  ev.kind === 'done' && !ev.hidden && ev.deciding !== true && ev.turnedBack !== true;
+
+/** The done report: the newest done card that stands (`doneStands`). One still deciding or turned back is not; the card
+ *  before it stays the report. Its to-dos are the ones counted and ticked: one rule for Task.openTodos
+ *  (server/now.ts), the card to-dos' issues (server/issues.ts), a tick or edit by index (the `todo` action,
+ *  server/todos.ts), a finished blocker's summary (issues.ts `doneBlockers`) and the web's ticks shown at once
+ *  (web/App.tsx). Its next steps are not picked from here: a pick goes to `pickedDoneOf`, which never falls back to an
+ *  older card. The web runs the "doneReport" cases of web/dock.cases.json; the phones use only `doneStands`. */
+export function doneReportOf<E extends { kind: unknown }>(list: readonly E[]): Extract<E, { kind: 'done' }> | undefined {
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (doneStands(list[i] as unknown as ItemEvent)) return list[i] as Extract<E, { kind: 'done' }>;
+  }
+  return undefined;
+}
+
+/** The done card a next step or its reminder picked by index belongs to: the newest done card that was not rewound,
+ *  never an older one. While the orchestrator still decides on it the pick waits (`deciding`); once it turned it back
+ *  ("Not done yet") the card has no steps to pick (`turnedBack`). An older card's steps are never picked in that
+ *  window: no app shows it open then (`openDoneAt`), so its step N is one the person was never offered. One rule for
+ *  `next` and `remind` (server/routes/tasks.ts), a teammate's held pick (server/teammatemsg.ts) and the web's picks
+ *  (web/App.tsx). */
+export function pickedDoneOf<E extends { kind: unknown }>(list: readonly E[]): { card: Extract<E, { kind: 'done' }> } | { refused: 'deciding' | 'turnedBack' } | undefined {
   for (let i = list.length - 1; i >= 0; i--) {
     const ev = list[i] as unknown as ItemEvent;
-    if (ev.kind === 'done' && !ev.hidden && ev.deciding !== true && ev.turnedBack !== true) return list[i] as Extract<E, { kind: 'done' }>;
+    if (ev.kind !== 'done' || ev.hidden) continue;
+    if (ev.deciding === true) return { refused: 'deciding' };
+    if (ev.turnedBack === true) return { refused: 'turnedBack' };
+    return { card: list[i] as Extract<E, { kind: 'done' }> };
   }
   return undefined;
 }

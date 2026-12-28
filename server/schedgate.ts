@@ -13,7 +13,7 @@ import os from 'node:os';
 import type { Readable } from 'node:stream';
 import { cleanEnv } from './env.ts';
 import { runAs, type RunAsPerson } from './runas.ts';
-import { clipEnd } from '../web/imagerefs.ts';
+import { clipEnd } from '../shared/text/clip.ts';
 
 export const SKIP_CODE = 1;
 export const SKIP_MARKER = 'TASKDESK_SKIP';

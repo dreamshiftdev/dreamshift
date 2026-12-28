@@ -24,7 +24,7 @@ import { NO_LINEAR_KEY, githubRepos, importCsv, importGithub, importLinear, impo
 import { linearKeyFor } from '../linear.ts';
 import { getPerson, isMultiplayer } from '../people.ts';
 import { tidyLater } from '../issuetidy.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {

@@ -27,7 +27,7 @@ import { cleanName, nameFree, type PersonId } from './people.ts';
 import { DATA_DIR } from './store.ts';
 import { secretsDir } from './tokenstore.ts';
 import { canonicalLink } from '../web/deeplink.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import reserved from '../shared/people/reserved-ids.json' with { type: 'json' };
 
 export const PEOPLE_STATUS = process.env.TASKDESK_PEOPLE_STATUS ?? '/var/lib/taskdesk-people/status.json';
