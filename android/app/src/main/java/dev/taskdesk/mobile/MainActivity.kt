@@ -209,7 +209,8 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.DisposableEffect(Unit) {
                     var topicToast: Pair<String, Store.Toast>? = null
                     val post: (String, String?, suspend () -> Unit) -> Unit = { text, topic, back ->
-                        val t = Store.Toast(text, undo = { undoScope.launch { runCatching { back() }.onFailure { store.toast.value = Store.Toast(tr("Can't undo: {what}. {why}", "what" to text, "why" to (it.message ?: tr("Did not work")))) } } })
+                        // A failed Undo says why in the same words as the Store's (UndoText.attempt).
+                        val t = Store.Toast(text, undo = { undoScope.launch { UndoText.attempt(text, store.pairing.value != null) { back() }?.let { store.toast.value = Store.Toast(it) } } })
                         store.toast.value = t
                         topicToast = topic?.let { it to t }
                     }

@@ -342,19 +342,24 @@ final class Store: ObservableObject {
     }
     /// A change with Undo, like the web's Z (web/undo.ts record) and Android's SettingsUndo: the toast says what was done,
     /// its Undo runs `back`; a failed one says "Can't undo: …".
-    /// `topic` names the step for `dropUndo`.
-    func undoable(_ what: String, icon: String = "checkmark", topic: String? = nil, back: @escaping () async throws -> Void) {
+    /// `topic` names the step for `dropUndo`; `gone` is what a 404 means (a chat's step: "The chat is gone already.").
+    func undoable(_ what: String, icon: String = "checkmark", topic: String? = nil, gone: String? = nil, back: @escaping () async throws -> Void) {
         show(what, undo: { [weak self] in
             Task {
-                do { try await back() } catch is CancellationError {
-                    // The call was stopped on the way (the steps say why themselves with UndoFailed): say so, never nothing.
-                    self?.show(tr("Can't undo: {what}. {why}", ["what": what, "why": tr("Cancelled.")]), undo: nil, reopen: nil, icon: "exclamationmark.circle")
-                } catch {
-                    self?.show(tr("Can't undo: {what}. {why}", ["what": what, "why": error.localizedDescription]), undo: nil, reopen: nil, icon: "exclamationmark.circle")
+                do { try await back() } catch {
+                    self?.show(tr("Can't undo: {what}. {why}", ["what": what, "why": Self.undoWhy(error, gone: gone)]), undo: nil, reopen: nil, icon: "exclamationmark.circle")
                 }
             }
         }, reopen: nil, icon: icon)
         if let topic, let f = flash { undoTopic = (topic: topic, flash: f.id) } else { undoTopic = nil }
+    }
+    /// Why an Undo did not go through, in the same words as Android's UndoText.why: the Task running it was cancelled
+    /// ("Cancelled.", never the error's own text), the server no longer has the thing (`gone`, for a 404), else the
+    /// error's own text (UndoFailed says "Not connected." or "The chat is gone already." itself).
+    static func undoWhy(_ error: Error, gone: String?) -> String {
+        if error is CancellationError { return tr("Cancelled.") }
+        if let e = error as? APIError, case .http(404, _) = e, let gone { return gone }
+        return error.localizedDescription
     }
     private var undoTopic: (topic: String, flash: UUID)?
     /// A page's own Undo of the same step (Settings › Memory's "Forgot X. Undo", the web's undoTopic): the toast's Undo
@@ -374,7 +379,7 @@ final class Store: ObservableObject {
         guard await run(id, "priority", body: Self.priorityBody(minutes)) else { return }
         // A chat the list does not have: its priority before is not known here, so no Undo rather than a wrong one.
         guard known != nil else { return show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: nil, reopen: nil, icon: icon) }
-        undoable(minutes == nil ? tr("Priority off") : tr("Priority on"), icon: icon) { [weak self] in
+        undoable(minutes == nil ? tr("Priority off") : tr("Priority on"), icon: icon, gone: tr("The chat is gone already.")) { [weak self] in
             let b = TaskItem.priorityBack(was, now: Date().timeIntervalSince1970 * 1000)
             try await self?.perform(id, "priority", body: Self.priorityBody(b.on ? b.minutes : nil))
         }
@@ -1360,10 +1365,16 @@ final class Store: ObservableObject {
     func setPin(_ t: TaskItem, _ on: Bool) async {
         guard await run(t.id, "pin", body: ["on": on], patch: pinPatch(t, on)) else { return }
         let id = t.id
-        undoable(on ? tr("Pinned") : tr("Unpinned"), icon: on ? "pin.fill" : "pin.slash") { [weak self] in
-            guard let self, let now = self.tasks.first(where: { $0.id == id }) else { throw UndoFailed(tr("The chat is gone already.")) }
-            try await self.perform(id, "pin", body: ["on": !on], patch: self.pinPatch(now, !on))
+        undoable(on ? tr("Pinned") : tr("Unpinned"), icon: on ? "pin.fill" : "pin.slash", gone: tr("The chat is gone already.")) { [weak self] in
+            try await self?.pinBack(id, on)
         }
+    }
+    /// The pin's Undo: no server first (after a sign-out the list is empty too, and that is not a gone chat), then the
+    /// chat, then the call.
+    func pinBack(_ id: String, _ on: Bool) async throws {
+        guard api != nil else { throw UndoFailed(tr("Not connected.")) }
+        guard let now = tasks.first(where: { $0.id == id }) else { throw UndoFailed(tr("The chat is gone already.")) }
+        try await perform(id, "pin", body: ["on": !on], patch: pinPatch(now, !on))
     }
     private func pinPatch(_ t: TaskItem, _ on: Bool) -> TaskPatch {
         TaskPatch(setPins: true, pins: Pins.after(t, pinWho, on: on, now: Date().timeIntervalSince1970 * 1000), pinWho: pinWho)

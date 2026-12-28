@@ -4385,7 +4385,7 @@ private extension TaskChat {
                 if eventId != nil {
                     store.newChatMade(tr("Forked {title}", ["title": UndoText.quote(store.task(from)?.title)]), made) { if st.shownChat == made { open(from) } }
                 } else {
-                    store.undoable(tr("Opened a side chat")) {
+                    store.undoable(tr("Opened a side chat"), gone: tr("The chat is gone already.")) {
                         try await st.perform(made, "archive")
                         if current == st.pairing, st.shownChat == made { open(from) }
                     }

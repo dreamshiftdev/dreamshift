@@ -30,13 +30,13 @@ class StoreUndoTest {
         throw AssertionError("timed out: $what")
     }
 
-    /** A server whose POST to `fails` answers 500 once `asked` holds it twice: the first works, the Undo's fails. */
-    private fun store(fails: String, asked: MutableList<String>): Store {
+    /** A server whose POST to `fails` answers `code` once `asked` holds it twice: the first works, the Undo's fails. */
+    private fun store(fails: String, asked: MutableList<String>, code: Int = 500, error: String = "The server is busy."): Store {
         val json = mapOf("Content-Type" to "application/json")
         val s = LocalHttpStub { req ->
             if (req.method == "POST") asked.add(req.path)
             when {
-                req.method == "POST" && req.path == fails && asked.count { it == fails } > 1 -> LocalHttpStub.Action.Reply(500, json, """{"error":"The server is busy."}""")
+                req.method == "POST" && req.path == fails && asked.count { it == fails } > 1 -> LocalHttpStub.Action.Reply(code, json, """{"error":"$error"}""")
                 req.path == "/api/tasks/a/side" -> LocalHttpStub.Action.Reply(200, json, """{"newTaskId":"s1"}""")
                 req.method == "POST" && req.path.startsWith("/api/tasks/") -> LocalHttpStub.Action.Reply(200, json, "{}")
                 req.path.startsWith("/api/tasks/s1") -> LocalHttpStub.Action.Reply(200, json, """{"id":"s1","title":"Side","status":"input","sideOf":"a"}""")
@@ -95,5 +95,25 @@ class StoreUndoTest {
         waitFor("the call") { "/api/tasks/x9/priority" in asked }
         waitFor("the toast") { store.toast.value != null }
         assertEquals(null, store.toast.value!!.undo)
+    }
+
+    @Test fun aPinUndoOfADeletedChatSaysItIsGone() {
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        // Deleted on another device: the list here has not caught up yet, the server answers 404.
+        val store = store("/api/tasks/t1/pin", asked, code = 404, error = "No such chat")
+        store.refresh()
+        waitFor("the list") { store.tasks.value.any { it.id == "t1" } }
+        store.setPin(store.tasks.value.first { it.id == "t1" }, true)
+        waitFor("the toast") { store.toast.value?.undo != null }
+        store.toast.value!!.undo!!()
+        waitFor("the toast says why") { store.toast.value?.text?.startsWith("Can't undo") == true }
+        assertEquals("Can't undo: Pinned. The chat is gone already.", store.toast.value!!.text)
+    }
+
+    @Test fun whyACancelledUndoSaysCancelled() {
+        assertEquals("Cancelled.", UndoText.why(kotlinx.coroutines.CancellationException("StandaloneCoroutine was cancelled")))
+        // A 404 is the error's own text unless the step says what went (a settings step's thing is no chat).
+        assertEquals("No such note", UndoText.why(dev.taskdesk.mobile.api.ApiException(404, "No such note")))
+        assertEquals("The chat is gone already.", UndoText.why(dev.taskdesk.mobile.api.ApiException(404, "No such chat"), tr("The chat is gone already.")))
     }
 }

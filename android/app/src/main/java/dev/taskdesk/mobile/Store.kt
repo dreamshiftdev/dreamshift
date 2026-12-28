@@ -2643,16 +2643,10 @@ class Store(app: Application) : AndroidViewModel(app) {
      *  and the web's Z), never the plain error. */
     private fun undoToast(what: String, back: suspend (Api) -> Unit) = Toast(what, undo = {
         viewModelScope.launch {
-            val cant = { why: String -> toast.value = Toast(tr("Can't undo: {what}. {why}", "what" to what, "why" to why)) }
-            val p = pairing.value ?: return@launch cant(tr("Not connected."))
-            runCatching { back(Api(p)) }
-                .onSuccess { refreshNow() }
-                .onFailure {
-                    if (it is kotlinx.coroutines.CancellationException && !kotlinx.coroutines.currentCoroutineContext().isActive) throw it
-                    refresh()
-                    // A call stopped on the way (a timeout) says so, not the coroutine's own message (the iPhone's undoable).
-                    cant(if (it is kotlinx.coroutines.CancellationException) tr("Cancelled.") else it.message ?: tr("Did not work"))
-                }
+            val p = pairing.value
+            // Every step here is a chat's: a 404 means the chat went.
+            val failed = UndoText.attempt(what, p != null, gone = tr("The chat is gone already.")) { back(Api(p!!)) }
+            if (failed == null) refreshNow() else { refresh(); toast.value = Toast(failed) }
         }
     })
 
