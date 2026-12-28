@@ -115,10 +115,19 @@ class MainActivity : ComponentActivity() {
         SmsConsent.result(r.resultCode, r.data)
     }
 
+    /** The system bars and the window behind Compose in the look the app draws. */
+    private fun followLook(dark: Boolean) {
+        enableEdgeToEdge(
+            SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
+            SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
+        )
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(dev.taskdesk.mobile.ui.palette(dark).bg.toArgb()))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         I18n.init(this) // the app's language before the first frame (I18n.kt)
-        enableEdgeToEdge()
+        followLook(AppTheme.isDarkNow(this)) // the look before the first frame, also when Appearance differs from the system
         LinkOpening.net = netHook
         SmsConsent.attach(smsConsent)
         // Android gives a recreated activity its original launch intent. A tap (especially a reply) is one-shot.
@@ -135,14 +144,7 @@ class MainActivity : ComponentActivity() {
                 // Light/dark no longer restarts the activity (configChanges uiMode), and Settings › App › Appearance can
                 // differ from the system: the bar icons and the window behind Compose follow the look the app draws.
                 val dark = dev.taskdesk.mobile.ui.isAppDark()
-                val bg = dev.taskdesk.mobile.ui.LocalPalette.current.bg.toArgb()
-                LaunchedEffect(dark, bg) {
-                    enableEdgeToEdge(
-                        SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
-                        SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
-                    )
-                    window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg))
-                }
+                LaunchedEffect(dark) { followLook(dark) }
                 val serverKey by store.currentServer.collectAsStateWithLifecycle()
                 // Another server is current: every screen starts fresh, nothing remembered of the last server shows.
                 androidx.compose.runtime.key(serverKey) {

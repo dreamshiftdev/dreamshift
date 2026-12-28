@@ -300,7 +300,7 @@ fun ProjectEditDialog(
     var color by rememberSaveable { mutableStateOf(project?.color ?: "default") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var pickingFolder by remember { mutableStateOf(false) }
+    var pickingFolder by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
