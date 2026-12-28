@@ -203,6 +203,7 @@ extension Store {
         do {
             let t = try await api.todoTask(todo, note: note)
             await refresh()
+            newChatMade(tr("Handed “{text}” to an agent", ["text": String(e.text.prefix(40))]), t.id)
             return t.id
         } catch {
             notice = error.localizedDescription

@@ -532,6 +532,13 @@ struct NewTaskView: View {
                 let created = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito,
                                        provider: pick?.provider, model: pick?.model, traits: picks, projectId: projectId, repeatCron: repeatCron, tz: tz)
                 store.finishStarting(id, task: created)
+                // Undo (the web's Z): the chat goes, its text comes back into New chat (a fresh id: this one is deleted).
+                let st = store
+                st.newChatMade(tr("Started the new chat {title}", ["title": NewChatUndo.quote(created.title.isEmpty ? text : created.title)]), id) {
+                    guard !text.isEmpty else { return }
+                    st.waitingDrafts.insert(WaitingDraft(text: text, id: String(format: "%08x", UInt32.random(in: .min ... .max)), projectId: projectId), at: 0)
+                    st.reopenNewChat += 1
+                }
                 if projectId != nil { store.projectsDue() }
                 _ = await store.refresh()
             } catch {

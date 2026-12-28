@@ -4370,6 +4370,11 @@ private extension TaskChat {
                 guard current == store.pairing else { return }
                 store.add(try JSONDecoder().decode(TaskItem.self, from: data))
                 if visible { openTask(result.newTaskId) }
+                // Undo of a fork (the web's Z): the fork goes and the chat it came from opens again.
+                if eventId != nil {
+                    let from = taskId, open = openTask
+                    store.newChatMade(tr("Forked {title}", ["title": NewChatUndo.quote(store.task(from)?.title)]), result.newTaskId) { open(from) }
+                }
             } catch { self.error = error.localizedDescription }
         }
     }

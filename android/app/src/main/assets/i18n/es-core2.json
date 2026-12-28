@@ -604,5 +604,14 @@
   "The server could not set up the Dreamshift network": "El servidor no pudo configurar la red de Dreamshift",
   "the invite link has expired. Make a new one on a device that is already connected": "el enlace de invitación ha caducado. Crea uno nuevo en un dispositivo que ya esté conectado",
   "the invite link was used already. Make a new one on a device that is already connected": "el enlace de invitación ya se ha usado. Crea uno nuevo en un dispositivo que ya esté conectado",
-  "just now": "justo ahora"
+  "just now": "justo ahora",
+  "Started the new chat {title}": "Nuevo chat iniciado: {title}",
+  "Forked {title}": "{title} bifurcado",
+  "Hired a Bot": "Bot contratado",
+  "Handed “{text}” to an agent": "Asignada “{text}” a un agente",
+  "Started an agent to free up this computer": "Agente iniciado para liberar este ordenador",
+  "Started a chat to connect {name}": "Chat iniciado para conectar {name}",
+  "Can't undo: {what}. {why}": "No se puede deshacer: {what}. {why}",
+  "The chat has work in it now. Delete it from its menu.": "El chat ya tiene trabajo. Elimínalo desde su menú.",
+  "The chat is gone already.": "El chat ya no está."
 }

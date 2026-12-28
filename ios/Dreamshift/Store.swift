@@ -271,6 +271,7 @@ final class Store: ObservableObject {
             let t = try await api.fixSystem()
             server = Store.mergeSome(server, [t])
             publish()
+            newChatMade(tr("Started an agent to free up this computer"), t.id)
             return t
         } catch {
             notice = error.localizedDescription
@@ -332,6 +333,33 @@ final class Store: ObservableObject {
         flash = f
         Task { try? await Task.sleep(for: .seconds(6)); if flash?.id == f.id { flash = nil } }
     }
+    /// A chat just made (New chat, a fork, a hired Bot, a to-do handed to an agent, Fix it, a connector's agent chat):
+    /// the toast says so, with Undo (NewChatUndo.swift, the web's undoNewChat). `back`: what Undo gives back once the
+    /// chat is gone (New chat's text, the chat a fork came from).
+    func newChatMade(_ what: String, _ id: String, back: (() -> Void)? = nil) {
+        show(what, undo: { [weak self] in Task { await self?.undoNewChat(what, id, back: back) } }, reopen: nil)
+    }
+    /// Deletes the chat while it has no work in it yet (NewChatUndo.wentOn on the service's copy); else keeps it and says why.
+    func undoNewChat(_ what: String, _ id: String, back: (() -> Void)? = nil) async {
+        guard let api else { return }
+        let current = pairing
+        let cant = { (why: String) in self.show(tr("Can't undo: {what}. {why}", ["what": what, "why": why]), undo: nil, reopen: nil, icon: "exclamationmark.circle") }
+        do {
+            if NewChatUndo.wentOn(try await api.events(id)) { return cant(tr("The chat has work in it now. Delete it from its menu.")) }
+            _ = try? await api.action(id, "stop")
+            try await api.action(id, "delete")
+        } catch APIError.http(404, _) {
+            return cant(tr("The chat is gone already."))
+        } catch {
+            return cant(error.localizedDescription)
+        }
+        guard current == pairing else { return }
+        drop(id)
+        back?()
+        Task { _ = await refresh() }
+    }
+    /// New chat opens again (TaskListView): Undo of a new chat gave its text back (`waitingDrafts`).
+    @Published var reopenNewChat = 0
 
     private var timer: Timer?
     private var network: NSObjectProtocol?

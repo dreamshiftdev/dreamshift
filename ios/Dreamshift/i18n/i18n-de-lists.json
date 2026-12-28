@@ -832,5 +832,14 @@
   "An agent starts it when {keys} is done": "Ein Agent beginnt, sobald {keys} erledigt ist",
   "Subfolder": "Unterordner",
   "e.g. Dreamshift": "z. B. Dreamshift",
-  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Sein Projektordner und Unterordner in der Seitenleiste und unter Alle Bots. Nutze / für einen tieferen Unterordner, z. B. Engineering / Platform."
+  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Sein Projektordner und Unterordner in der Seitenleiste und unter Alle Bots. Nutze / für einen tieferen Unterordner, z. B. Engineering / Platform.",
+  "Started the new chat {title}": "Neuer Chat {title} gestartet",
+  "Forked {title}": "{title} abgezweigt",
+  "Hired a Bot": "Bot eingestellt",
+  "Handed “{text}” to an agent": "„{text}“ an einen Agenten übergeben",
+  "Started an agent to free up this computer": "Agent gestartet, der diesen Computer entlastet",
+  "Started a chat to connect {name}": "Chat zum Verbinden von {name} gestartet",
+  "Can't undo: {what}. {why}": "Nicht rückgängig zu machen: {what}. {why}",
+  "The chat has work in it now. Delete it from its menu.": "In diesem Chat steckt schon Arbeit. Lösche ihn über sein Menü.",
+  "The chat is gone already.": "Der Chat ist schon weg."
 }

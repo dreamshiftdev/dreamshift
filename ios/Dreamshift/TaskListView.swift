@@ -2550,6 +2550,8 @@ private struct TaskListNoticeAlerts: ViewModifier {
                 Button(tr("Open New chat")) { showNew = true }
                 Button(tr("Later"), role: .cancel) {}
             } message: { Text(store.failure ?? "") }
+            // Undo of a new chat (Store.undoNewChat): New chat opens again with its text.
+            .onChange(of: store.reopenNewChat) { _, _ in showNew = true }
     }
 }
 

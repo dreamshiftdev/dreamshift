@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { chatWentOn, makeHistory, quiet, quote, record, recordCant, history, undoable, undoLast, undoNewChat, UNDO_MAX } from "./undo.ts";
 import { FORKED_FROM, forkedFromNote } from "../shared/items/noteitem.ts";
@@ -82,21 +83,13 @@ test("quote: short, one line", () => {
   assert.equal(quote(`${"a".repeat(38)}📅tail`), `“${"a".repeat(38)}…”`);
 });
 
-test("chatWentOn: false for a new or freshly forked chat, true after an answer or second message", () => {
-  assert.equal(chatWentOn([{ kind: "user" }]), false);
-  assert.equal(chatWentOn([{ kind: "user" }, { kind: "assistant" }]), true);
-  assert.equal(chatWentOn([{ kind: "user" }, { kind: "fold" }]), true);
-  assert.equal(chatWentOn([{ kind: "user" }, { kind: "user" }]), true);
-  const copied = [
-    { kind: "user" },
-    { kind: "assistant" },
-    { kind: "status", labelKey: FORKED_FROM },
-  ];
+test("chatWentOn: every case of web/undo.cases.json (the phones run the same)", () => {
+  const file = JSON.parse(readFileSync(new URL("./undo.cases.json", import.meta.url), "utf8"));
+  assert.equal(file.forkedFrom, FORKED_FROM);
+  assert.ok(file.cases.length > 5);
+  for (const c of file.cases) assert.equal(chatWentOn(c.chat), c.wentOn, c.name);
   // A fork of a chat with no title, before a message with no text: the server still sets the key (forkedFromNote).
   assert.equal(chatWentOn([{ kind: "user" }, { kind: "assistant" }, forkedFromNote("", "")]), false);
-  assert.equal(chatWentOn(copied), false);
-  assert.equal(chatWentOn([...copied, { kind: "user" }]), true);
-  assert.equal(chatWentOn([...copied, { kind: "user" }, { kind: "assistant" }]), true);
 });
 
 test("undoNewChat: Z on a new chat deletes it without new steps, and refuses once it has work", async () => {

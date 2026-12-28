@@ -237,6 +237,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 if (pairing.value != p) return@launch
                 includeTask(t)
                 open(t.id)
+                newChatMade(tr("Started an agent to free up this computer"), t.id)
             } catch (e: Throwable) {
                 toast.value = Toast(e.message ?: tr("Could not start fix"))
             } finally {
@@ -1761,7 +1762,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             e.taskId != null && e.index != null -> mapOf("task" to e.taskId, "index" to e.index)
             else -> return
         }
-        handTodo(e.key, todo, note)
+        handTodo(e.key, todo, note, e.text)
     }
 
     /** "Let an agent do it" for a to-do of the To-dos tab (an issue): the to-do stays the person's, a new task does it. */
@@ -1772,10 +1773,10 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (all != null && IssueRules.blockState(i, IssueRules.byId(all)) == IssueRules.BlockState.WAITING) {
             return editIssue(i, mapOf("agentWhenReady" to (i.agentWhenReady != true)))
         }
-        handTodo(i.id, mapOf("id" to i.id), note)
+        handTodo(i.id, mapOf("id" to i.id), note, i.text)
     }
 
-    private fun handTodo(key: String, todo: Map<String, Any?>, note: String?) {
+    private fun handTodo(key: String, todo: Map<String, Any?>, note: String?, text: String) {
         val p = pairing.value ?: return
         if (offline.value || handingTodo.value != null) return
         handingTodo.value = key
@@ -1787,6 +1788,9 @@ class Store(app: Application) : AndroidViewModel(app) {
                 if (issues.value != null) readIssues(api)
                 setTab(Tab.TASKS)
                 open(t.id)
+                newChatMade(tr("Handed “{text}” to an agent", "text" to NewChatUndo.clip(text, 40)), t.id) {
+                    viewModelScope.launch { runCatching { todos.value = api.todos() }; if (issues.value != null) readIssues(api) }
+                }
             } catch (ex: Exception) {
                 toast.value = Toast(ex.message ?: tr("The agent did not start"))
             } finally {
@@ -2022,6 +2026,47 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return
         runCatching { bots.value = Api(p).bots(); botsAt = System.currentTimeMillis() }
     }
+
+    /** A chat just made (New chat, a fork, a hired Bot, a to-do handed to an agent, Fix it, a connector's agent chat):
+     *  the toast says so, with Undo (NewChatUndo.kt, the web's undoNewChat). `back`: what Undo gives back once the chat
+     *  is gone (New chat's text, the chat a fork came from). */
+    fun newChatMade(what: String, id: String, back: () -> Unit = {}) {
+        toast.value = Toast(what, undo = { undoNewChat(what, id, back) })
+    }
+
+    /** Deletes the chat while it has no work in it yet (NewChatUndo.wentOn on the service's copy); else keeps it and
+     *  says why. */
+    fun undoNewChat(what: String, id: String, back: () -> Unit = {}) {
+        val p = pairing.value ?: return
+        viewModelScope.launch {
+            val api = Api(p)
+            val why = try {
+                if (NewChatUndo.wentOn(api.events(id))) tr("The chat has work in it now. Delete it from its menu.")
+                else {
+                    runCatching { api.action(id, "stop") }
+                    api.action(id, "delete")
+                    null
+                }
+            } catch (e: ApiException) {
+                if (e.code == 404) tr("The chat is gone already.") else e.message.orEmpty()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.message.orEmpty()
+            }
+            if (p != pairing.value) return@launch
+            if (why != null) { toast.value = Toast(tr("Can't undo: {what}. {why}", "what" to what, "why" to why)); return@launch }
+            tasks.value = tasks.value.filter { it.id != id }
+            Drafts.set(getApplication(), id, "")
+            Drafts.setQuote(getApplication(), id, null)
+            if (openTask.value == id) open(null)
+            back()
+            refreshNow()
+        }
+    }
+
+    /** New chat opens again (MainActivity): Undo of a new chat gave its text back (`waitingDrafts`). */
+    val newChatAgain = MutableStateFlow(0)
 
     private fun decided(id: String, text: String, undo: (() -> Unit)? = null, leave: Boolean = false) {
         val next = nextNeedsYou(id)
@@ -2478,6 +2523,11 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             created?.let { includeTask(it) }
             if (openTask.value == id) open(chat.newTaskId)
+            // Undo of a fork (the web's Z): the fork goes and the chat it came from opens again.
+            if (eventId != null) {
+                val from = tasks.value.firstOrNull { it.id == id }?.title
+                newChatMade(tr("Forked {title}", "title" to NewChatUndo.quote(from)), chat.newTaskId) { if (openTask.value == null) open(id) }
+            }
         }
     }
 
@@ -2754,8 +2804,14 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val api = Api(p)
                 val paths = files.map { upload(api, it) }
-                api.newTask(Attachments.compose(text, paths), cwd, place, provider = provider, model = model, id = id, incognito = incognito, traits = traits, projectId = project, repeatCron = if (incognito) null else repeatCron, tz = if (incognito || repeatCron.isNullOrBlank()) null else tz)
+                val made = api.newTask(Attachments.compose(text, paths), cwd, place, provider = provider, model = model, id = id, incognito = incognito, traits = traits, projectId = project, repeatCron = if (incognito) null else repeatCron, tz = if (incognito || repeatCron.isNullOrBlank()) null else tz)
                 starting.remove(id)
+                // Undo (the web's Z): the chat goes, its text and files come back into New chat.
+                newChatMade(tr("Started the new chat {title}", "title" to NewChatUndo.quote(made.title.ifBlank { text })), id) {
+                    if (text.isEmpty() && files.isEmpty()) return@newChatMade
+                    waitingDrafts.value = listOf(Shared(prompt, files, null, project)) + waitingDrafts.value
+                    newChatAgain.value++
+                }
                 refreshNow()
             } catch (e: Exception) {
                 // The answer may be what got lost: when the server knows the id, the task did start.

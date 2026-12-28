@@ -211,6 +211,12 @@ class MainActivity : ComponentActivity() {
                     SettingsUndo.post = post
                     onDispose { if (SettingsUndo.post === post) SettingsUndo.post = null }
                 }
+                // A chat a screen made (a hired Bot, a connector's agent chat) with Undo (NewChatUndo.kt).
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    val post: (String, String) -> Unit = { what, id -> store.newChatMade(what, id) }
+                    NewChatUndo.post = post
+                    onDispose { if (NewChatUndo.post === post) NewChatUndo.post = null }
+                }
                 // Open links in › Server browser (LinkOpening.kt): a tapped link opens in this live view.
                 LaunchedEffect(hasBrowser) { LinkOpening.serverBrowser.value = hasBrowser }
                 androidx.compose.runtime.DisposableEffect(Unit) {
@@ -262,6 +268,9 @@ class MainActivity : ComponentActivity() {
                 // Projects (Projects.kt): the project New task starts in, and the project page that is open.
                 var newTaskProject by rememberSaveable { mutableStateOf<String?>(null) }
                 LaunchedEffect(newTask) { if (!newTask) newTaskProject = null }
+                // Undo of a new chat (Store.undoNewChat): New chat opens again with its text.
+                val newChatAgain by store.newChatAgain.collectAsStateWithLifecycle()
+                LaunchedEffect(newChatAgain) { if (newChatAgain > 0 && !newTask) { store.loadNewTask(); newTask = true } }
                 var projectPage by rememberSaveable { mutableStateOf<String?>(null) }
                 val projectsInfo by store.projects.collectAsStateWithLifecycle()
                 // A page of a task's preview: beside the chat when the window has room (a foldable, two screens, a

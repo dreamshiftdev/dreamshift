@@ -799,6 +799,7 @@ struct LoginsView: View {
             finish = nil
             store.add(t)
             Push.shared.openTask = t.id
+            store.newChatMade(tr("Started a chat to connect {name}", ["name": title]), t.id)
         } catch {
             note = (false, "\(title): \(error.localizedDescription)")
         }
