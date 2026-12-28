@@ -58,6 +58,13 @@ export const joinSaid = joinTranscript;
 /** A box's saved text with dictated text added at its end. */
 export const appendSaid = (saved: string, said: string) => (saved.trim() ? `${saved.replace(/\s+$/, "")} ${said.trim()}` : said.trim());
 
+/** A saved draft with the live dictated text `live` (inserted at `at`) replaced by `next`; null: the person changed it. */
+export function swapLive(saved: string, live: string, at: number, next: string): string | null {
+  if (!live) return next ? appendSaid(saved, next) : saved;
+  const i = saved.startsWith(live, at) ? at : saved.indexOf(live);
+  return i < 0 ? null : saved.slice(0, i) + next + saved.slice(i + live.length);
+}
+
 type Job = {
   recording: Recording;
   draft?: BoxDraft;

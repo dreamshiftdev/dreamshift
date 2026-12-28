@@ -1890,8 +1890,10 @@ export const Chat = memo(function Chat(props: {
   const restoreMessageRef = useRef<(raw: string) => void>(() => {});
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent).detail as { taskId: string; text: string; message?: boolean };
-      if (d?.taskId !== task.id || !d.text) return;
+      const d = (e as CustomEvent).detail as { taskId: string; text: string; message?: boolean; stored?: string };
+      if (d?.taskId !== task.id) return;
+      if (d.stored !== undefined) return setDraft(d.stored); // dictation wrote the saved draft itself
+      if (!d.text) return;
       if (d.message) {
         restoreMessageRef.current(d.text);
         return;

@@ -59,7 +59,7 @@ import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
 import { type Draft, type PendingStart, interruptedStart, notStarted, startDraft, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
-import { joinSaid, type Dictated } from "./voicetext.ts";
+import { joinSaid, swapLive, type Dictated } from "./voicetext.ts";
 import { I } from "./icons.tsx";
 import { ROW_WORD_TEXT, nextRunOf, rowKind, rowMark, rowMarkText, rowWord } from "./rowstatus.ts";
 import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
@@ -1605,11 +1605,14 @@ export function App() {
       openComposer();
     } else setComposing(false);
   }, [selected, openComposer]);
+  // The chat whose reply box is on screen (set where `task` is worked out): with an Inbox thread open that is the
+  // thread's own session, not `selected`.
+  const boxTaskRef = useRef<string | null>(null);
   // Dictation (hold fn, Mac app): the live text streams into the box at the cursor (else the reply box) and stays
   // editable; at the end the cleaned-up text replaces it. If the person edits the live text, that edit wins.
   useEffect(() => {
     type Field = HTMLTextAreaElement | HTMLInputElement;
-    type Live = { el: Field | null; start: number; sep: string; text: string; pending: { phase: string; text: string } | null; off: boolean };
+    type Live = { task: string; el: Field | null; start: number; sep: string; text: string; pending: { phase: string; text: string } | null; off: boolean };
     // The newest dictation, and each one by its recording id: a dictation that still finishes (clean-up) while the next
     // one already records puts its text at its own place, never into the newer one's (that left both texts behind).
     // Events without an id (an older desktop app) go to the newest.
@@ -1663,6 +1666,19 @@ export function App() {
       if (live === l) live = null;
       for (const [k, v] of byId) if (v === l) byId.delete(k);
     };
+    // The box is gone (another chat is open, or the reply box closed): into the saved draft of the chat it was said in.
+    const toDraft = (l: Live, next: string) => {
+      try {
+        const key = `draft:${l.task}`;
+        const stored = swapLive(localStorage.getItem(key) ?? "", l.text, l.start, next);
+        if (stored === null) return "edited";
+        localStorage.setItem(key, stored);
+        window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId: l.task, stored } }));
+        return tasksRef.current.some((t) => t.id === l.task) ? "inserted" : "no-box";
+      } catch {
+        return "no-box"; // storage blocked
+      }
+    };
     const apply = (l: Live | null, phase: string, text: string) => {
       if (!l) {
         // No live box (it started elsewhere): insert the result like typing.
@@ -1675,10 +1691,10 @@ export function App() {
         } else report("no-box");
         return;
       }
-      if (phase === "final" && (!l.el || l.off || !l.el.isConnected)) {
+      if ((phase === "final" || phase === "cancel") && (l.off || !l.el?.isConnected)) {
         mark(l.el, null);
         done(l);
-        return void report(l.off ? "edited" : "no-box");
+        return void report(l.off ? "edited" : toDraft(l, phase === "final" ? l.sep + text : ""));
       }
       if (!l.el) return void (l.pending = { phase, text });
       l.pending = null;
@@ -1699,8 +1715,13 @@ export function App() {
     };
     const onLive = (e: Event) => {
       const { phase, text, id } = (e as CustomEvent<{ phase: string; text: string; id?: string }>).detail;
-      if (phase !== "start") return apply(id ? (byId.get(id) ?? null) : live, phase, text);
-      const l: Live = { el: null, start: 0, sep: "", text: "", pending: null, off: false };
+      if (phase !== "start") {
+        const known = id ? byId.get(id) : live;
+        // An id nobody here knows is never typed into whatever has the focus: the app shows the text in its popup.
+        if (id && !known) return void (phase === "final" && report("no-box"));
+        return apply(known ?? null, phase, text);
+      }
+      const l: Live = { task: boxTaskRef.current ?? "", el: null, start: 0, sep: "", text: "", pending: null, off: false };
       live = l;
       if (id) byId.set(id, l);
       // Hold to talk and hands-free type only into the reply box. Another field (New task, Settings, search) is left alone.
@@ -1708,13 +1729,13 @@ export function App() {
       const a = document.activeElement;
       if (document.querySelector(".new-inner") || (isField(a) && a !== composer)) return void (done(l), report("not-chat"));
       if (composer) return void (a !== composer && composer.focus(), attach(l, composer), report("composer"));
-      if (!selected) return void (done(l), report("no-task"));
+      if (!l.task) return void (done(l), report("no-task"));
       openComposer();
       report("opening");
       // The reply box mounts on the next render; wait for it a little.
       let tries = 0;
       const wait = () => {
-        if (live !== l) return;
+        if (live !== l || boxTaskRef.current !== l.task) return;
         if (composerRef.current) return void (attach(l, composerRef.current), report("composer"));
         if (++tries < 20) setTimeout(wait, 25);
         else report("no-composer");
@@ -1726,7 +1747,7 @@ export function App() {
       stopLearn?.();
       window.removeEventListener("taskdesk:dictation-live", onLive);
     };
-  }, [selected, openComposer]);
+  }, [openComposer]); // not `selected`: a recording outlives a chat switch
 
   const flashRef = useRef<(t: string, o?: { undo?: boolean; next?: string; open?: string }) => void>(() => {});
   const flash = useCallback((text: string, opts?: { undo?: boolean; next?: string; open?: string }) => {
@@ -3223,6 +3244,7 @@ export function App() {
   // Side chat tab (the effect further down moves the selection). On a phone it stays a chat of its own with tabs on top.
   const sideMove = !phone && !inboxThread ? sideRedirect(taskOpen, tasksAll) : null;
   const task = sideMove ? sideMove.main : taskOpen;
+  boxTaskRef.current = task?.id ?? null;
   // On wide screens the Bot Bento sidebar is always open by default; on narrow/phone screens it stays closed until tapped.
   const wideDetails = useMedia("(min-width: 981px)");
   const fixedBotStats = task && (task.channel === "whatsapp" || (task.channel === "inbox" && !task.listed))

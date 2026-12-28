@@ -327,3 +327,10 @@ test('retry a sent dictation after a lost upload without silently skipping part 
   assert.equal(await send.text(), 'first second');
   assert.equal(uploads, 3);
 });
+
+test('swapLive puts the finished dictation into the draft of a chat left meanwhile', () => {
+  assert.equal(v.swapLive('Hi. so um', ' so um', 3, ' So.'), 'Hi. So.');
+  assert.equal(v.swapLive('Hi. so um', ' so um', 3, ''), 'Hi.'); // cancelled
+  assert.equal(v.swapLive('Hi.', '', 3, ' So.'), 'Hi. So.'); // left before the first live words
+  assert.equal(v.swapLive('Hi. so!', ' so um', 3, ' So.'), null); // the person changed it
+});
