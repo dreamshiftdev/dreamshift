@@ -3776,6 +3776,17 @@ export function App() {
     },
     [flash],
   );
+  // A layout change, including its Undo, must not replace the projects or chat assignments another device saved.
+  const saveSidebarSort = useCallback((sort: "list" | "folders") => {
+    const was = sidebarRef.current;
+    const next = { ...was, sort };
+    sidebarRef.current = next;
+    setSidebarSort(next);
+    api.setSidebarSort(sort, was.sort === "groups" ? "folders" : was.sort).catch(() => {
+      flash(tr("Could not save how the sidebar sorts."));
+      void api.settings().then((settings) => setSidebarSort(sidebarOf(settings.sidebar)), () => {});
+    });
+  }, [flash]);
   // The sidebar's projects with the groups in them (web/sidesort.ts withGroupProjects).
   const projSide = useMemo(() => withGroupProjects(sidebarSort, issueGroups.names, tasks, groupOfTask), [sidebarSort, issueGroups.names, tasks, groupOfTask]);
   // Moves a chat into a project (null: no project); a group's project is saved as a project of its own first.
@@ -8799,6 +8810,7 @@ export function App() {
     newChat: () => setCreating(true),
     sideMode: setSideMode,
     saveSidebar,
+    saveSidebarSort,
     botSort: (x: Sidebar) => setBotSort(x.sort),
     toggleSide,
     back: () => navGo(-1),
@@ -8859,7 +8871,7 @@ export function App() {
         {phone && (
           <div className="phone-head">
             <h1>{tr(phoneTab === "todos" ? "To-dos" : phoneTab === "bots" ? "Bots" : tab === "reminders" || tab === "workflows" || tab === "archived" ? tabName(tab) : "Chats")}</h1>
-            {(phoneTab === "tasks" || phoneTab === "bots") && (phoneTab === "bots" ? <SideSort sidebar={botSortSide} onChange={chromeOn.botSort} who={who} onWho={setWho} showWho={mp && !onlyMine} bots /> : <SideSort sidebar={sidebarSort} onChange={chromeOn.saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} />)}
+            {(phoneTab === "tasks" || phoneTab === "bots") && (phoneTab === "bots" ? <SideSort sidebar={botSortSide} onChange={chromeOn.botSort} who={who} onWho={setWho} showWho={mp && !onlyMine} bots /> : <SideSort sidebar={sidebarSort} onChange={chromeOn.saveSidebar} onSort={chromeOn.saveSidebarSort} who={who} onWho={setWho} showWho={mp && !onlyMine} />)}
           </div>
         )}
         {phone && phoneTab === "tasks" && workingTab && (tab === "input" || tab === "working") && (
@@ -8952,14 +8964,14 @@ export function App() {
           {!phone && !botsShown && (
             // With Bots off (a feature flag) Chats is the only view: no Chats/Bots switch, the filter sits by the search.
             <span className="side-sort-slot">
-              <SideSort sidebar={sidebarSort} onChange={chromeOn.saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} />
+              <SideSort sidebar={sidebarSort} onChange={chromeOn.saveSidebar} onSort={chromeOn.saveSidebarSort} who={who} onWho={setWho} showWho={mp && !onlyMine} />
             </span>
           )}
         </div>
         {!phone && botsShown && (
           <div className="seg-row">
             <SideViews bots={botsMode} needs={loaded ? byTab.input.length : 0} onMode={chromeOn.sideMode} />
-            {botsMode ? <SideSort sidebar={botSortSide} onChange={chromeOn.botSort} who={who} onWho={setWho} showWho={mp && !onlyMine} bots /> : <SideSort sidebar={sidebarSort} onChange={chromeOn.saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} />}
+            {botsMode ? <SideSort sidebar={botSortSide} onChange={chromeOn.botSort} who={who} onWho={setWho} showWho={mp && !onlyMine} bots /> : <SideSort sidebar={sidebarSort} onChange={chromeOn.saveSidebar} onSort={chromeOn.saveSidebarSort} who={who} onWho={setWho} showWho={mp && !onlyMine} />}
           </div>
         )}
         {TABS.find((t) => t.id === tab)?.icon && (

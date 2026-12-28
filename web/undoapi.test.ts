@@ -262,3 +262,16 @@ test("undoing a snippet change tells the Snippets page and picker to reload (#86
     (globalThis as { window?: unknown }).window = was;
   }
 });
+
+test("Undo of a sidebar layout change keeps projects added on another device", async () => {
+  history.clear();
+  let sidebar = { sort: "list", projects: ["Alpha"], taskProjects: { first: "Alpha" } as Record<string, string> };
+  const sortApi = withUndo({
+    setSidebarSort: async (sort: string, _was?: string) => (sidebar = { ...sidebar, sort }),
+  });
+  await sortApi.setSidebarSort("folders", "list");
+  // Another device adds a project and its chat after the layout change.
+  sidebar = { ...sidebar, projects: [...sidebar.projects, "Beta"], taskProjects: { ...sidebar.taskProjects, second: "Beta" } };
+  assert.equal((await undoLast()).ok, true);
+  assert.deepEqual(sidebar, { sort: "list", projects: ["Alpha", "Beta"], taskProjects: { first: "Alpha", second: "Beta" } });
+});

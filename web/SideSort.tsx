@@ -19,13 +19,13 @@ type Who = 'mine' | 'all';
 /** Sort into One list or Projects (the person's projects and the groups of the To-dos page are one: web/sidesort.ts
  *  withGroupProjects). `bots`: the Bots view, whose projects are the Bots' own project and subfolders, so the menu
  *  has no project list to edit there. */
-export const SideSort = memo(function SideSort({ sidebar, onChange, who, onWho, showWho, bots = false }: { sidebar: Sidebar; onChange: (s: Sidebar) => void; who: Who; onWho: (w: Who) => void; showWho: boolean; groups?: number; bots?: boolean }) {
+export const SideSort = memo(function SideSort({ sidebar, onChange, onSort, who, onWho, showWho, bots = false }: { sidebar: Sidebar; onChange: (s: Sidebar) => void; onSort?: (s: 'list' | 'folders') => void; who: Who; onWho: (w: Who) => void; showWho: boolean; groups?: number; bots?: boolean }) {
   const tr = useT();
   const [name, setName] = useState('');
   const [editing, setEditing] = useState<SidebarProject | null>(null);
   const sort = sidebar.sort === 'groups' ? 'folders' : sidebar.sort;
   const active = sort !== (bots ? 'folders' : 'list') || who === 'all';
-  const sorts: { id: Sidebar['sort']; label: string; tip: string }[] = [
+  const sorts: { id: 'list' | 'folders'; label: string; tip: string }[] = [
     { id: 'list', label: tr('One list'), tip: bots ? tr('All Bots in one list') : tr('All chats in one list') },
     { id: 'folders', label: tr('Projects'), tip: bots ? tr('Each Bot in its project and subfolder') : tr('Your projects and companies; drag a chat onto a project') },
   ];
@@ -52,7 +52,7 @@ export const SideSort = memo(function SideSort({ sidebar, onChange, who, onWho, 
             </>
           )}
           <DropdownMenuLabel>{tr("Sort into")}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={sort} onValueChange={(v) => onChange({ ...sidebar, sort: v as Sidebar['sort'] })}>
+          <DropdownMenuRadioGroup value={sort} onValueChange={(v) => onSort ? onSort(v as 'list' | 'folders') : onChange({ ...sidebar, sort: v as Sidebar['sort'] })}>
             {sorts.map((s) => (
               <DropdownMenuRadioItem key={s.id} value={s.id} data-tip={s.tip} onSelect={keep}>
                 {s.id === 'folders' ? <I.folder /> : <I.filter />}

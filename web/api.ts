@@ -1478,6 +1478,8 @@ const rawApi = {
    *  desktop app window is open: then walk the person through docs/deploy.md (Make a setup token) instead. */
   openCreateServer: (provider?: string, size?: string) => call<{ ok: boolean; preset: { provider?: string; size?: string }; note: string }>('POST', '/api/setup/create-server', { provider, size }),
   settings: () => call<Settings>('GET', '/api/settings'),
+  /** Only the layout preference, like the phones: never save an older copy of the projects. */
+  setSidebarSort: (sort: 'list' | 'folders', _was?: 'list' | 'folders') => call<Sidebar>('POST', '/api/settings/sidebar-sort', { sort }),
   /** The app reports the person's time zone (server/cronzone.ts): their scheduled jobs run on its wall clock. */
   setTimeZone: (timeZone: string) => call<{ timeZone: string }>('POST', '/api/settings/time-zone', { timeZone }),
   /** The GitHub star prompt (StarPrompt.tsx): done = the person starred or closed it before. */
