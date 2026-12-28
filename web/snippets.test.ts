@@ -18,6 +18,14 @@ test("firstNameOf / fullNameOf: from how a mail names a person", () => {
   assert.equal(fullNameOf("Ana Lima <ana@example.com>"), "Ana Lima");
 });
 
+test("firstNameOf / fullNameOf: a company suffix after the comma is not the name", () => {
+  for (const name of ["Acme, Inc.", "Acme, LLC", "Acme, Ltd.", "Acme, Corp.", "Acme, GmbH"]) {
+    const who = `"${name}" <billing@example.com>`;
+    assert.equal(firstNameOf(who), "Acme", who);
+    assert.equal(fullNameOf(who), "Acme", who);
+  }
+});
+
 test("varsFor: the first recipient, the person's name, the date", () => {
   const v = varsFor("Ana Lima <ana@example.com>, bo@example.com", "Sam Lee", new Date(2026, 11, 10), "en-US");
   assert.deepEqual(v, { date: "December 10, 2026", my_name: "Sam Lee", first_name: "Ana", name: "Ana Lima" });
