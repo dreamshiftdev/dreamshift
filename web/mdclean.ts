@@ -9,9 +9,12 @@ import type { MarkedExtension } from 'marked';
 /** Elements that are dropped; their text stays. */
 export const FORBID_TAGS = ['style', 'form', 'button', 'textarea', 'select', 'dialog'];
 
-/** Elements whose text the browser reads up to their end tag and the sanitizer then drops with them, or keeps as raw
- *  markup. Written in a message ("the <title> tag", "a <script> block"), they would take the text after them along,
- *  on a card also its question (#7808), so they show as written (`textTags`). */
+/** The elements the browser's HTML parser reads in their own way (the HTML standard's raw text and RCDATA elements, and
+ *  <template>): everything after one up to its end tag, or to the end of the message, is plain text inside it or
+ *  content that is never shown. Written in a message ("the <title> tag", "a <script> block"), they hid the text after
+ *  them, on a card also its question (#7808), so they show as written (`textTags`). The sanitizer cannot undo it
+ *  afterwards: DOMPurify keeps <title> and <template> with the rest of the message inside, unseen, and drops <script>
+ *  with it, whatever FORBID_CONTENTS says. */
 export const TEXT_TAGS = ['title', 'script', 'style', 'textarea', 'template', 'noscript', 'iframe', 'xmp', 'noembed', 'noframes', 'plaintext'];
 const TEXT_TAG = new RegExp(String.raw`<(?=\/?(?:${TEXT_TAGS.join('|')})(?![\w-]))`, 'gi');
 const TEXT_TAG_START = new RegExp(String.raw`^ {0,3}${TEXT_TAG.source}`, 'i');
