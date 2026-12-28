@@ -23,6 +23,7 @@ class NotificationReplyTest {
 
     @Before fun setUp() {
         SendKeys.resetForTest()
+        SavedServers.setCurrent(ctx, null)
         TextOutbox.reload(ctx)
         TextOutbox.clear()
         Drafts.set(ctx, "t1", "")
@@ -34,8 +35,9 @@ class NotificationReplyTest {
         SendKeys.resetForTest()
     }
 
-    private fun api(action: LocalHttpStub.Action): Api {
-        val s = LocalHttpStub { action }
+    /** `answer` runs while the send is on its way. */
+    private fun api(answer: () -> LocalHttpStub.Action): Api {
+        val s = LocalHttpStub { answer() }
         server = s
         return Api(Pairing("127.0.0.1", s.port, "a".repeat(32)))
     }
@@ -47,7 +49,7 @@ class NotificationReplyTest {
     }
 
     @Test fun aReplyWithoutAnAnswerStaysInTheChatAsNotSent() {
-        assertTrue(send(api(LocalHttpStub.Action.Drop)).isFailure)
+        assertTrue(send(api { LocalHttpStub.Action.Drop }).isFailure)
         val item = TextOutbox.forTask("t1").single()
         assertEquals("Deploy tomorrow", item.text)
         assertEquals("a1", item.askId)
@@ -57,14 +59,14 @@ class NotificationReplyTest {
     }
 
     @Test fun aRefusedReplyGoesIntoTheReplyBox() {
-        assertTrue(send(api(refused)).isFailure)
+        assertTrue(send(api { refused }).isFailure)
         assertTrue(TextOutbox.forTask("t1").isEmpty())
         assertEquals("Deploy tomorrow", Drafts.get(ctx, "t1"))
     }
 
     @Test fun anotherServersReplyWaitsInThatServersOutbox() {
         ServerFiles.stash(ctx, "server-a")
-        send(api(LocalHttpStub.Action.Drop), serverId = "server-a")
+        send(api { LocalHttpStub.Action.Drop }, serverId = "server-a")
         assertTrue(TextOutbox.items.value.isEmpty())
 
         ServerFiles.restore(ctx, "server-a")
@@ -72,6 +74,44 @@ class NotificationReplyTest {
         val item = TextOutbox.forTask("t1").single()
         assertEquals("server-a", item.server)
         assertTrue(item.failed)
+    }
+
+    /** What Store does on a switch: the server's files come into place and it is the current one. */
+    private fun switchTo(id: String) {
+        // The fake server may be asked twice; a second restore would wipe the live files.
+        if (SavedServers.current(ctx) == id) return
+        ServerFiles.restore(ctx, id)
+        SavedServers.setCurrent(ctx, id)
+        TextOutbox.reload(ctx)
+    }
+
+    /** On disk before the answer: Android may end the app during the send. */
+    @Test fun anotherServersReplyIsKeptBeforeItGoesOut() {
+        ServerFiles.stash(ctx, "server-a")
+        var kept = emptyList<String>()
+        send(api { switchTo("server-a"); kept = TextOutbox.forTask("t1").map { it.text }; LocalHttpStub.Action.Drop }, serverId = "server-a")
+        assertEquals(listOf("Deploy tomorrow"), kept)
+    }
+
+    @Test fun switchingToItsServerDuringTheSendKeepsTheReply() {
+        ServerFiles.stash(ctx, "server-a")
+        send(api { switchTo("server-a"); LocalHttpStub.Action.Drop }, serverId = "server-a")
+        assertTrue(TextOutbox.forTask("t1").single().failed)
+    }
+
+    @Test fun aRefusalAfterSwitchingToItsServerStillReachesTheReplyBox() {
+        ServerFiles.stash(ctx, "server-a")
+        send(api { switchTo("server-a"); refused }, serverId = "server-a")
+        assertTrue(TextOutbox.forTask("t1").isEmpty())
+        assertEquals("Deploy tomorrow", Drafts.get(ctx, "t1"))
+    }
+
+    @Test fun anotherServersDeliveredReplyDoesNotStayInItsOutbox() {
+        ServerFiles.stash(ctx, "server-a")
+        val ok = LocalHttpStub.Action.Reply(200, mapOf("Content-Type" to "application/json"), """{"ok":true}""")
+        assertTrue(send(api { ok }, serverId = "server-a").isSuccess)
+        switchTo("server-a")
+        assertTrue(TextOutbox.forTask("t1").isEmpty())
     }
 
     @Test fun theChatsTimeComesFromThePush() {

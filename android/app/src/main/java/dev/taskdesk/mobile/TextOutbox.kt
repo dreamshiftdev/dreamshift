@@ -77,10 +77,10 @@ object TextOutbox {
         runCatching { File(d, "outbox.json").writeText(json.encodeToString(ListSerializer(Item.serializer()), list)) }
     }
 
-    /** Adds to the outbox saved in `folder`, another server's (ServerFiles), which loads it when it is current again. */
-    fun addTo(folder: File, item: Item) {
+    /** Changes the outbox saved in `folder`, another server's (ServerFiles), which loads it when it is current again. */
+    @Synchronized fun changeIn(folder: File, f: (List<Item>) -> List<Item>) {
         folder.mkdirs()
-        write(folder, read(folder) + item)
+        write(folder, f(read(folder)))
     }
 
     /** No answer at all, so not a refusal: the message waits here. */
@@ -138,7 +138,7 @@ object TextOutbox {
         items.value = emptyList()
     }
 
-    @Synchronized private fun update(f: (List<Item>) -> List<Item>) {
+    @Synchronized fun update(f: (List<Item>) -> List<Item>) {
         val next = f(items.value)
         items.value = next
         write(dir ?: return, next)

@@ -66,31 +66,30 @@ class NotificationActions : BroadcastReceiver() {
          *  Throws what the send threw. */
         suspend fun deliver(ctx: Context, api: Api, taskId: String, text: String, askId: String?, after: Double, server: String?) {
             TextOutbox.init(ctx)
-            val current = SavedServers.current(ctx)
-            val id = server ?: current
+            val id = server ?: SavedServers.current(ctx)
             val item = TextOutbox.Item(
                 id = UUID.randomUUID().toString(), taskId = taskId, text = text, askId = askId, key = SendKeys.fresh(),
                 at = System.currentTimeMillis(), after = after, server = id,
             )
-            // The loaded outbox is the current server's. Added before the send: if Android ends the app meanwhile, the
-            // message comes back as "Not sent".
-            val live = id == current
-            if (live) TextOutbox.add(item)
+            // Asked each time: the person can switch to or from that server while the send runs.
+            fun isCurrent() = id == SavedServers.current(ctx)
+            // The sending server's outbox, wherever it is now: the loaded one, or the one in its folder.
+            fun save(change: (List<TextOutbox.Item>) -> List<TextOutbox.Item>) {
+                if (isCurrent()) TextOutbox.update(change) else ServerFiles.changeOutbox(ctx, id!!, change)
+            }
+            // Kept before the send: if Android ends the app meanwhile, the message comes back as "Not sent".
+            save { it + item }
             try {
                 api.reply(taskId, text, askId = askId, key = item.key)
-                if (live) TextOutbox.remove(item.id)
+                save { list -> list.filterNot { it.id == item.id } }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (TextOutbox.noAnswer(e)) {
                     val failed = item.copy(state = OutboxRules.State.FAILED.id, error = e.message, failedAt = System.currentTimeMillis())
-                    if (live) TextOutbox.change(item.id) { failed } else ServerFiles.keepReply(ctx, id!!, failed)
+                    save { list -> list.map { if (it.id == item.id) failed else it } }
                 } else {
-                    if (live) {
-                        TextOutbox.remove(item.id)
-                        Drafts.restore(ctx, taskId, text)
-                    } else {
-                        ServerFiles.restoreReply(ctx, id!!, taskId, text)
-                    }
+                    save { list -> list.filterNot { it.id == item.id } }
+                    if (isCurrent()) Drafts.restore(ctx, taskId, text) else ServerFiles.restoreReply(ctx, id!!, taskId, text)
                 }
                 throw e
             }
