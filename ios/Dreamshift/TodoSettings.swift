@@ -354,9 +354,11 @@ struct TodoGroupView: View {
     private func save(_ fields: [String: Any]) async {
         guard let api = store.api else { return }
         error = nil
+        let known = fields["name"] as? String ?? group.name
         do {
             group = try await api.editIssueGroup(group.id, fields)
-            name = group.name
+            // A name typed but not saved yet stays when a colour is picked: Return or leaving the page saves it.
+            if name.trimmingCharacters(in: .whitespaces) == known { name = group.name }
             await store.loadIssues()
         } catch {
             self.error = error.localizedDescription
