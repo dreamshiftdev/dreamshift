@@ -30,6 +30,7 @@ import { defOf, exportCred } from './credseal.mjs'
 import { getSecret } from './secrets.mjs'
 import { APP_TOKEN_KEY, appTokenAt } from './github.mjs'
 import tokenretry from './tokenretry.cjs'
+import { allPages, isCursor } from './listpages.mjs'
 import { fromServiceUser, systemdFd } from './loopowner.mjs'
 
 const { retryToken, tokenFailure } = tokenretry
@@ -735,12 +736,27 @@ export async function renewKept(store, name, l, ms = 30_000) {
   if (!readCache(store, name)?.tools) return
   let tools = null
   try {
-    const r = await l.call('tools/list', undefined, ms)
-    if (Array.isArray(r?.result?.tools)) tools = r.result.tools
+    const { answer, whole } = await allPages('tools/list', cursor => l.call('tools/list', cursor === undefined ? undefined : { cursor }, ms))
+    if (whole) tools = answer.result.tools
   } catch {}
-  const { tools: _old, at: _at, ...rest } = readCache(store, name) ?? {}
+  const { tools: _old, at: _at, next: _next, ...rest } = readCache(store, name) ?? {}
   writeCache(store, name, tools ? { ...rest, tools, at: Date.now() } : rest)
 }
+
+/**
+ * Keeps a page of a connector's tool list for "Asks you" (readCache): a first page starts the kept list again, the page
+ * asked for with the cursor the kept list ends on (`next`) joins it. Dreamshift reads every page (`allPages` in
+ * server/vaultmcp.ts), so the kept list is whole once it did; only a whole one is answered from (`keptTools`).
+ */
+function keepTools(store, name, cursor, page) {
+  const { tools = [], at: _at, next, ...rest } = readCache(store, name) ?? {}
+  const more = isCursor(cursor)
+  if (more && cursor !== next) return
+  writeCache(store, name, { ...rest, tools: more ? [...tools, ...page.tools] : page.tools, at: Date.now(), ...(isCursor(page.nextCursor) ? { next: page.nextCursor } : {}) })
+}
+
+/** The kept tool list when no page of it is missing, else null. */
+const keptTools = cache => (cache?.tools && cache.next === undefined ? cache.tools : null)
 
 /** A local process's notifications: a changed list goes to every open stream of the connector, after the kept tool list
  *  is renewed (a client that lists again at once gets the new one). */
@@ -781,10 +797,8 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
     if (!grant) {
       if (!FREE.has(m.method)) return rpcError(m.id, `${name} asks you first (level "Asks you"): it runs only after its owner approves it on their phone (Dreamshift asks when a chat calls it).`)
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} }
-      if (cache?.[m.method === 'initialize' ? 'init' : 'tools']) {
-        if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { ...cache.init, protocolVersion: m.params?.protocolVersion ?? cache.init.protocolVersion ?? PROTOCOL } }
-        return { jsonrpc: '2.0', id: m.id, result: { tools: cache.tools } }
-      }
+      if (m.method === 'initialize' && cache?.init) return { jsonrpc: '2.0', id: m.id, result: { ...cache.init, protocolVersion: m.params?.protocolVersion ?? cache.init.protocolVersion ?? PROTOCOL } }
+      if (m.method === 'tools/list' && !isCursor(m.params?.cursor) && keptTools(cache)) return { jsonrpc: '2.0', id: m.id, result: { tools: keptTools(cache) } }
     }
     if (grant && grant.mode !== 'write' && m.method === 'tools/call' && !readOnlyTool(cache, m.params?.name)) {
       return rpcError(m.id, `${m.params?.name} changes data; this approval is read only. Ask again with write access.`)
@@ -808,7 +822,7 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
     }
     const r = await slot.l.handle(m)
     if (m.method === 'initialize' && r?.result) writeCache(store, name, { ...(readCache(store, name) ?? {}), init: r.result })
-    if (m.method === 'tools/list' && r?.result?.tools && !m.params?.cursor) writeCache(store, name, { ...(readCache(store, name) ?? {}), tools: r.result.tools, at: Date.now() })
+    if (m.method === 'tools/list' && Array.isArray(r?.result?.tools)) keepTools(store, name, m.params?.cursor, r.result)
     return r
   }
   const answers = (await Promise.all(list.map(answer))).filter(Boolean)
@@ -915,7 +929,7 @@ function freeFromCache(store, name, body) {
     if (m?.id === undefined) continue
     if (m.method === 'ping') answers.push({ jsonrpc: '2.0', id: m.id, result: {} })
     else if (m.method === 'initialize' && cache?.init) answers.push({ jsonrpc: '2.0', id: m.id, result: { ...cache.init, protocolVersion: m.params?.protocolVersion ?? cache.init.protocolVersion ?? PROTOCOL } })
-    else if (m.method === 'tools/list' && cache?.tools && !m.params?.cursor) answers.push({ jsonrpc: '2.0', id: m.id, result: { tools: cache.tools } })
+    else if (m.method === 'tools/list' && !isCursor(m.params?.cursor) && keptTools(cache)) answers.push({ jsonrpc: '2.0', id: m.id, result: { tools: keptTools(cache) } })
     else return null
   }
   if (!answers.length) return { status: 202, body: '' }
@@ -930,16 +944,15 @@ function keepFree(store, name, body, text) {
   } catch {
     return
   }
-  if (Array.isArray(msg) || (msg?.method !== 'initialize' && msg?.method !== 'tools/list') || msg.params?.cursor) return
+  if (Array.isArray(msg) || (msg?.method !== 'initialize' && msg?.method !== 'tools/list')) return
   let ans = null
   const t = text.trim()
   try {
     ans = t.startsWith('{') ? JSON.parse(t) : JSON.parse(t.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).find(Boolean) ?? 'null')
   } catch {}
   if (!ans?.result) return
-  const cache = readCache(store, name) ?? {}
-  if (msg.method === 'initialize') writeCache(store, name, { ...cache, init: ans.result })
-  else if (Array.isArray(ans.result.tools)) writeCache(store, name, { ...cache, tools: ans.result.tools, at: Date.now() })
+  if (msg.method === 'initialize') writeCache(store, name, { ...(readCache(store, name) ?? {}), init: ans.result })
+  else if (Array.isArray(ans.result.tools)) keepTools(store, name, msg.params?.cursor, ans.result)
 }
 
 /** For a connector at "Asks you" without an approval: the refusal of every message that is not initialize, ping,

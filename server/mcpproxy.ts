@@ -30,6 +30,7 @@ import { realPointerUse, realPointerRefusal, withPanelNote, PANEL_NOTE } from '.
 import { userName } from './settings.ts';
 import { DEFAULT_SERVICE, findSecret } from './secrets.ts';
 import { APP_TOKEN_KEY, loadToken } from '../kit/lib/github.mjs';
+import { allPages, isCursor } from '../kit/lib/listpages.mjs';
 import { placeholders } from '../kit/lib/util.mjs';
 import { homeConfig, homeData } from './datahome.ts';
 
@@ -599,18 +600,22 @@ async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd
     if (macOs(cfg)) init = { ...init, instructions: `${init.instructions ?? ''}\n\nDreamshift: ${PANEL_NOTE}`.trim() };
     return { result: { protocolVersion: (m.params?.protocolVersion as string) ?? '2025-06-18', ...init, ...(init.instructions ? {} : { instructions: undefined }) } };
   }
-  const isList = m.method.endsWith('/list') && !m.params?.cursor;
+  const isList = m.method.endsWith('/list') && !isCursor(m.params?.cursor);
   if (isList && fresh(cached) && cached!.lists[m.method]) return { result: cached!.lists[m.method] };
-  const result = await request(key, cacheKey, name, cfg, cwd, m, signal);
-  if (isList) {
+  if (!isList) return { result: await request(key, cacheKey, name, cfg, cwd, m, signal) };
+  // Every page at once (`allPages`): the own loop and call_tool ask once, and a kept cursor would not outlive the
+  // server's run. A list that broke off on a later page is answered as far as it goes and not kept.
+  const page = async (cursor?: string) => ({ result: await request(key, cacheKey, name, cfg, cwd, cursor === undefined ? m : { ...m, params: { ...m.params, cursor } }, signal) });
+  const { answer: whole, whole: complete } = await allPages(m.method, page);
+  if (complete) {
     const entry = currentEntry(entries, cacheKey);
     // The same list again (the common case) changes nothing on disk: no rewrite of the whole file.
-    if (JSON.stringify(entry.lists[m.method]) !== JSON.stringify(result)) {
-      entry.lists[m.method] = result;
+    if (JSON.stringify(entry.lists[m.method]) !== JSON.stringify(whole.result)) {
+      entry.lists[m.method] = whole.result;
       saveCache();
     }
   }
-  return { result };
+  return whole;
 }
 
 type ToolCall = { name?: string; arguments?: Record<string, unknown> };

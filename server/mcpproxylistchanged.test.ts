@@ -18,7 +18,7 @@ after(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-// A local connector whose list grows on every call, and says so.
+// A local connector whose list grows on every call, and says so. It gives one tool a page: the proxy answers all (#7171).
 const server = `
   const tools = [{ name: 'grow', inputSchema: { type: 'object' } }];
   const out = (m) => console.log(JSON.stringify(m));
@@ -26,7 +26,10 @@ const server = `
     const { id, method, params } = JSON.parse(line);
     if (id === undefined) return;
     if (method === 'initialize') return out({ jsonrpc: '2.0', id, result: { protocolVersion: params.protocolVersion, ...${JSON.stringify(init)} } });
-    if (method === 'tools/list') return out({ jsonrpc: '2.0', id, result: { tools } });
+    if (method === 'tools/list') {
+      const i = Number(params?.cursor ?? 0);
+      return out({ jsonrpc: '2.0', id, result: { tools: [tools[i]], ...(i + 1 < tools.length ? { nextCursor: String(i + 1) } : {}) } });
+    }
     tools.push({ name: 'extra' + tools.length, inputSchema: { type: 'object' } });
     out({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
     out({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'grew' }] } });

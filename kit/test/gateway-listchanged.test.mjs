@@ -124,6 +124,38 @@ test('"Asks you": list_changed renews the kept tool list from the process that c
   }
 })
 
+// The same server with its tools in pages, one tool a page.
+const paged = path.join(root, 'paged-mcp.mjs')
+fs.writeFileSync(
+  paged,
+  `import readline from 'node:readline'
+const out = m => process.stdout.write(JSON.stringify(m) + '\\n')
+const tools = ['peek', 'poke'].map(name => ({ name, inputSchema: { type: 'object' } }))
+readline.createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l)
+  if (m.id === undefined) return
+  if (m.method === 'initialize') return out({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'paged', version: '1' } } })
+  if (m.method === 'tools/list') return out({ jsonrpc: '2.0', id: m.id, result: m.params?.cursor ? { tools: [tools[1]] } : { tools: [tools[0]], nextCursor: '1' } })
+  out({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'nope' } })
+})
+`,
+)
+
+test('"Asks you": a tool list in pages is kept whole once read to its end, and only a whole one is answered from (#7171)', async () => {
+  const { g, u, store } = await start({ priv: { type: 'stdio', command: 'x', protected: { provider: 'microsoft', email: 'a@b.example' } } }, { runCommand: () => [process.execPath, paged] })
+  try {
+    const url = `${u}/mcp/priv`
+    await rpc(url, init)
+    assert.equal((await rpc(url, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).result.nextCursor, '1')
+    assert.equal(readCache(store, 'priv').next, '1', 'a page is missing: not answered from')
+    await rpc(url, { jsonrpc: '2.0', id: 3, method: 'tools/list', params: { cursor: '1' } })
+    assert.deepEqual([readCache(store, 'priv').tools.map(t => t.name), readCache(store, 'priv').next], [['peek', 'poke'], undefined])
+    assert.deepEqual((await rpc(url, { jsonrpc: '2.0', id: 4, method: 'tools/list' })).result, { tools: readCache(store, 'priv').tools })
+  } finally {
+    await g.close()
+  }
+})
+
 test('renewKept: a process that cannot answer drops the kept list (never the old one); nothing kept, nothing asked', async () => {
   const { g, store } = await start({})
   try {
@@ -138,6 +170,9 @@ test('renewKept: a process that cannot answer drops the kept list (never the old
     writeCache(store, 'kept', { tools: [{ name: 'old' }], at: 1 })
     await gw.renewKept(store, 'kept', { call: async () => ({ result: { tools: [{ name: 'new' }] } }) })
     assert.deepEqual(readCache(store, 'kept').tools, [{ name: 'new' }])
+    // Every page of it (#7171).
+    await gw.renewKept(store, 'kept', { call: async (_m, p) => ({ result: p ? { tools: [{ name: 'two' }] } : { tools: [{ name: 'one' }], nextCursor: '2' } }) })
+    assert.deepEqual(readCache(store, 'kept').tools, [{ name: 'one' }, { name: 'two' }])
   } finally {
     await g.close()
   }
