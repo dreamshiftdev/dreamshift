@@ -29,7 +29,7 @@ fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\n
 // Fake Claude Code (session <unit>.<k>): reads a turn's first message at once (logged "read:<text>") and starts a Bash
 // call that runs until <unit>.<k>.release exists; messages that come meanwhile wait (logged "queued:<text>"). The
 // first session of a task does not end when its input closes, only on SIGTERM (exit 1 with <unit>.fail-on-stop).
-// <unit>.<k>.fail makes session k exit 1 during its step, with the file's text on stderr. <unit>.<k>.hold: session k
+// <unit>.<k>.fail makes session k exit 1 during its step (or while it holds a message, below), with the file's text on stderr. <unit>.<k>.hold: session k
 // (Codex: <unit>.codex.<k>) gets its first message and never reads it.
 const fakeClaude = path.join(dir, 'fake-claude.mjs');
 fs.writeFileSync(
@@ -43,6 +43,7 @@ const sid = 's-' + unit;
 const msg = (role, content) => ({ type: role, message: { id: 'm-' + Math.random(), type: 'message', role, model: 'x', content, stop_reason: null, usage: {} }, parent_tool_use_id: null, session_id: sid, uuid: 'u-' + Math.random() });
 const read = (m) => { out({ type: 'user', message: m.message, session_id: sid, parent_tool_use_id: null, uuid: m.uuid, isReplay: true }); ev('read:' + m.message.content); };
 let busy = false, inited = false;
+const failNow = () => { if (fs.existsSync(L + '/' + unit + '.fail')) { process.stderr.write(fs.readFileSync(L + '/' + unit + '.fail', 'utf8') + '\\n'); process.exit(1); } };
 const pending = [];
 const startTurn = (m) => {
   if (!inited) { inited = true; out({ type: 'system', subtype: 'init', session_id: sid, mcp_servers: [], tools: [], model: 'x', cwd: process.cwd(), permissionMode: 'bypassPermissions', apiKeySource: 'none', slash_commands: [], output_style: 'default', uuid: 'i-' + Math.random() }); }
@@ -51,7 +52,7 @@ const startTurn = (m) => {
   out(msg('assistant', [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'sleep' } }]));
   ev('tool-start');
   const timer = setInterval(() => {
-    if (fs.existsSync(L + '/' + unit + '.fail')) { process.stderr.write(fs.readFileSync(L + '/' + unit + '.fail', 'utf8') + '\\n'); process.exit(1); }
+    failNow();
     if (fs.existsSync(L + '/' + unit + '.limit')) {
       clearInterval(timer);
       out({ ...msg('assistant', [{ type: 'text', text: "You've hit your session limit" }]), error: 'rate_limit' });
@@ -79,7 +80,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   } else if (m.type === 'user') {
     if (busy) { pending.push(m); ev('queued:' + m.message.content); }
-    else if (fs.existsSync(L + '/' + unit + '.hold')) ev('held:' + m.message.content);
+    else if (fs.existsSync(L + '/' + unit + '.hold')) { ev('held:' + m.message.content); setInterval(failNow, 50); }
     else startTurn(m);
   }
 });
@@ -179,7 +180,7 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, sendNow, isRunning, runJobNow } = await import('./runner.ts');
+const { send, stop, cancelQueued, sendNow, isRunning, runJobNow, fireReminders } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -461,6 +462,25 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
       { queued, reads: reads('claude', unit, 1).length, after: after(read), held: times(read, 'and check the logs'), firstInHandover: times(read, 'start the long job') >= 1, firstResent: times(after(read), 'start the long job') },
       { queued: true, reads: 1, after: 'and check the logs  Continue where you stopped.', held: 1, firstInHandover: true, firstResent: 0 },
     );
+    await finish('claude', id, unit);
+  });
+
+  test('claude: a due reminder whose turn fails before the agent reads it is read by the next turn, once (#7964)', async () => {
+    // Given: a chat with a session. The next session gets its first message and never reads it.
+    const { id, unit } = await working('claude');
+    fs.writeFileSync(path.join(log, `${unit}.0.release`), '');
+    await until('the first turn ended', () => !isRunning(id));
+    put(path.join(log, `${unit}.1.hold`), '');
+    store.updateTask(id, { remindAt: Date.now() - 1, remindThen: { reply: 'Cancel the hotel in Lisbon', by: 'sam' } });
+    fireReminders();
+    await until('the session holds the follow-up unread', () => fs.existsSync(path.join(log, `${unit}.1.events`)) && fs.readFileSync(path.join(log, `${unit}.1.events`), 'utf8').includes('Cancel the hotel in Lisbon'));
+    // When: that session fails, and Sam writes before the retry.
+    put(path.join(log, `${unit}.1.fail`), 'API Error: Overloaded');
+    await until('the failed turn ended', () => !isRunning(id));
+    void send(id, 'hello', 'continue', 'person', undefined, SAM);
+    await until('the next turn read a message', () => reads('claude', unit, 2).length > 0);
+    // Then
+    assert.match(reads('claude', unit, 2).join(' '), /^\[The reminder \S+ set on this chat is due\.\]\s+Cancel the hotel in Lisbon\s+hello$/);
     await finish('claude', id, unit);
   });
 

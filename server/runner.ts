@@ -924,6 +924,12 @@ function moveToMac(taskId: string, reason: string): Task | undefined {
 /** The messages a turn is made of, one by one (`note`: Dreamshift's own). */
 const partsOf = (s: Start): Pushed[] => s.parts ?? [{ text: s.text, evIds: s.evIds, note: s.by === 'system' }];
 
+/** Dreamshift's own message that nobody misses when a turn fails before the agent reads it: the next turn writes its own
+ *  "continue" (`resume`), and a scheduled run has its own retry. Any other one (a due reminder's follow-up, an approval,
+ *  a note from another chat) is sent once, so it waits like the person's messages. */
+const isOwnNote = (task: Task, by: UserBy, evIds: string[]): boolean =>
+  by === 'system' && (!!task.incognito || !getEvents(task.id).some((e) => e.kind === 'user' && evIds.includes(e.id) && !e.resume && e.origin?.kind !== 'automation'));
+
 /** What the person wrote for a turn that has not started (being placed, or waiting for room): a Stop keeps it. */
 function waitingMessages(taskId: string): Pushed[] {
   const t = getTask(taskId);
@@ -2406,7 +2412,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // An Explain or a question on a card is kept too: a session that fails before it reads it (a busy unit, a crash at
   // the start) leaves it "Queued" for the next turn instead of dropping it (settleTurn's keepUnread).
   if (!command && (!fresh || engineOf(provider) === 'codex')) {
-    const mine = (parts ?? [{ text, evIds: ownIds }]).map((p) => ({ ...p, note: by === 'system' }));
+    const mine = (parts ?? [{ text, evIds: ownIds }]).map((p) => ({ ...p, note: isOwnNote(task, by, p.evIds) }));
     mine[mine.length - 1].text += turnText.slice(text.length); // the notes behind the text go with the last message
     run.first = { text: own, evIds, keep: [...taken, ...mine] };
   }
@@ -6546,7 +6552,7 @@ async function settleTurn(taskId: string, run: Run) {
     updateTask(taskId, { status: 'working', pending: null });
     goOn();
     try {
-      await send(taskId, freshInput.length ? [...freshInput, note].join('\n\n') : note, mode, 'system');
+      await send(taskId, freshInput.length ? [...freshInput, note].join('\n\n') : note, mode, 'system', undefined, { resume: true });
     } finally {
       retryingRestart.delete(taskId);
     }
@@ -6567,7 +6573,7 @@ async function settleTurn(taskId: string, run: Run) {
     addEvent(taskId, { kind: 'status', text: `${provider.name} failed before it answered. Trying again (${n}/${AGY_START_RETRIES}).` });
     updateTask(taskId, { status: 'working', pending: null });
     goOn();
-    await send(taskId, freshInput.length ? [...freshInput, note].join('\n\n') : note, mode, 'system');
+    await send(taskId, freshInput.length ? [...freshInput, note].join('\n\n') : note, mode, 'system', undefined, { resume: true });
     return;
   } else {
     setTries(taskId, 'agyStart', null);
