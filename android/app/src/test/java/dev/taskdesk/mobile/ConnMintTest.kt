@@ -51,6 +51,23 @@ class ConnMintTest {
     private val dummyKeep = Sealed(2, "AAAA", "BBBB", "0000-0000-0000-0000")
 
     @Test
+    fun rotateWritesTheNewTokenOnlyWhereTheOldOneWas() {
+        val google = """{"token":"AT","refresh_token":"RT-1","client_id":"cid"}"""
+        val cache = """{"RefreshToken":{"a":{"secret":"RT-1","home_account_id":"ann"},"b":{"secret":"RT-OTHER","home_account_id":"bob"}}}"""
+        val bundle = json.parseToJsonElement(
+            """{"v":1,"files":[{"env":"WORKSPACE_MCP_CREDENTIALS_DIR","name":"ann.json","content":${JsonPrimitive(google)}},{"env":"MS365_MCP_TOKEN_CACHE_PATH","content":${JsonPrimitive(cache)}}],"mint":{"kind":"oauth","refreshToken":"RT-1"}}""",
+        ).jsonObject
+        val next = ConnMint.rotate(bundle, ConnMint.RefreshResult("AT-2", 1, null, "RT-2"))
+        assertEquals("RT-2", next["mint"]!!.jsonObject["refreshToken"]!!.jsonPrimitive.content)
+        val files = next["files"]!!.jsonArray
+        val g = json.parseToJsonElement(files[0].jsonObject["content"]!!.jsonPrimitive.content).jsonObject
+        assertEquals("RT-2", g["refresh_token"]!!.jsonPrimitive.content)
+        val rts = json.parseToJsonElement(files[1].jsonObject["content"]!!.jsonPrimitive.content).jsonObject["RefreshToken"]!!.jsonObject
+        assertEquals("RT-2", rts["a"]!!.jsonObject["secret"]!!.jsonPrimitive.content)
+        assertEquals("a second account keeps its own", "RT-OTHER", rts["b"]!!.jsonObject["secret"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun publicKeyFromPrivateMatchesKeyPairGenerator() {
         val (_, priv, expectedPub) = makeVault("alice", "connector-sign-ins")
         assertEquals(expectedPub, Crypto.publicKeyFromPrivate(priv))

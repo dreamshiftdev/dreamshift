@@ -189,6 +189,7 @@ function rotate(bundle, got) {
   const old = next.mint.refreshToken;
   const rt = got.refreshToken;
   next.mint.refreshToken = rt;
+  if (!old) return next;
   if (next.logins && next.logins.refreshToken === old) next.logins.refreshToken = rt;
   for (const f of Array.isArray(next.files) ? next.files : []) {
     let j;

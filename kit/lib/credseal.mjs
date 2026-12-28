@@ -223,8 +223,9 @@ export function importCred(name, c, bundle, { dir = CONFIG_DIR, connectors } = {
   const place = f => files.find(x => x.env === f.env && (x.name ?? null) === (f.name ?? null))
   const lost = (bundle.files ?? []).filter(f => !place(f) || typeof f.content !== 'string')
   if (lost.length) throw new Error(`${name} changed since its sign-in was sealed (${lost.map(f => f.env).join(', ')})`)
-  // The refresh token a device rotated is only in the mint part (the devices change nothing else of the bundle): it
-  // replaces the one the sign-in was made from, in the OAuth entry and the token files, and no other.
+  // A device that rotated the refresh token wrote it where it could read the old one (electron/connmint.cjs rotate),
+  // not inside an encrypted Microsoft cache: by the same rule it replaces the one the sign-in was made from, in the
+  // OAuth entry and the token files, and no other (a second account in the same cache keeps its own).
   const old = mintOf(c, bundle, { dir })?.refreshToken
   const rt = bundle.mint?.refreshToken
   const rotated = typeof old === 'string' && old && typeof rt === 'string' && rt && rt !== old ? { old, rt } : null

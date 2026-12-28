@@ -297,7 +297,8 @@ function mintOf(person: string, name: string, reveal = false): LoginGrant['mint'
   // Every open request of the same earlier seal moves it to the same new item: the first approval moves it, the others
   // are pointed there (retargetMint) and their device checks the claim's answer against that item (claimedMint).
   const open = loginGrantsOf(person).find((g) => g.mint?.moveTo && g.mint.vault === si.vault.slug && g.mint.id === si.id && (g.state === 'pending' || g.state === 'approving' || g.state === 'active'));
-  const moveTo = si.vault.level === 'never' ? undefined : (open?.mint?.moveTo ?? { vault: signinVault(person).slug, id: newItemId() });
+  const to = open?.mint?.moveTo && storedVaults(person).find((x) => x.slug === open.mint!.moveTo!.vault);
+  const moveTo = si.vault.level === 'never' ? undefined : to && keepsOn(person, to).length ? open!.mint!.moveTo : { vault: signinVault(person).slug, id: newItemId() };
   return { vault: si.vault.slug, id: si.id, title: `${name} sign-in`, ...(reveal ? { reveal: true as const } : {}), ...(moveTo && !reveal ? { moveTo } : {}) };
 }
 

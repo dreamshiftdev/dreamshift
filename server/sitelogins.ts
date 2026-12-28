@@ -1596,7 +1596,8 @@ export async function approveLogin(person: string, grantId: string, tokens: unkn
       } catch {
         late = null;
       }
-      if (late?.resealed && lateResealed(g, late.resealed, g.claimBox, boxHash)) delete g.claimBox, save();
+      // Not while another approval or a write-back ("Fills at once") holds the sign-in: it writes its own.
+      if (late?.resealed && !refreshing(g) && lateResealed(g, late.resealed, g.claimBox, boxHash)) delete g.claimBox, save();
     }
     if (g.state !== 'approving' || !who || g.claimedBy !== who) throw new Error(g.state === 'approving' ? 'Approved on another device.' : `This request is ${g.state} already.`);
     let m: Minted;

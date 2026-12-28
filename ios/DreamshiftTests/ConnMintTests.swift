@@ -27,6 +27,25 @@ final class ConnMintTests: XCTestCase {
         SealedToken(v: 2, epk: "AAAA", box: "BBBB", kid: "0000-0000-0000-0000")
     }
 
+    func testRotateWritesTheNewTokenOnlyWhereTheOldOneWas() throws {
+        let google = #"{"token":"AT","refresh_token":"RT-1","client_id":"cid"}"#
+        let cache = #"{"RefreshToken":{"a":{"secret":"RT-1","home_account_id":"ann"},"b":{"secret":"RT-OTHER","home_account_id":"bob"}}}"#
+        let bundle: [String: Any] = [
+            "v": 1,
+            "files": [["env": "WORKSPACE_MCP_CREDENTIALS_DIR", "name": "ann.json", "content": google], ["env": "MS365_MCP_TOKEN_CACHE_PATH", "content": cache]],
+            "mint": ["kind": "oauth", "refreshToken": "RT-1"],
+        ]
+        let next = ConnMint.rotate(bundle, got: .init(accessToken: "AT-2", expiresAt: 1, scope: nil, refreshToken: "RT-2"))
+        XCTAssertEqual((next["mint"] as? [String: Any])?["refreshToken"] as? String, "RT-2")
+        let files = try XCTUnwrap(next["files"] as? [[String: Any]])
+        let g = try JSONSerialization.jsonObject(with: Data((files[0]["content"] as! String).utf8)) as! [String: Any]
+        XCTAssertEqual(g["refresh_token"] as? String, "RT-2")
+        let c = try JSONSerialization.jsonObject(with: Data((files[1]["content"] as! String).utf8)) as! [String: Any]
+        let rts = try XCTUnwrap(c["RefreshToken"] as? [String: [String: Any]])
+        XCTAssertEqual(rts["a"]?["secret"] as? String, "RT-2")
+        XCTAssertEqual(rts["b"]?["secret"] as? String, "RT-OTHER", "a second account keeps its own")
+    }
+
     func testVaultKeyParsesAndRejectsInvalid() throws {
         let v = makeVault(person: "alice", slug: "connector-sign-ins")
         let parsed = try ConnMint.vaultKey(v.token)

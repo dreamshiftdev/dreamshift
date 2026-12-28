@@ -375,8 +375,8 @@ test('the computer approves the same way; a rotated refresh token is sealed agai
 });
 
 test('two requests of the same sign-in: one refresh at a time, the next claim brings the rotated sign-in, a lost claim frees it but keeps its refresh', async () => {
-  const tasks = [1, 2, 3].map(() => store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]));
-  const [a, b, c] = tasks.map((t) => sl.getLoginGrant(v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((x) => x.connector === 'gmail')!, reason: 'read mail' }).linked!)!);
+  const tasks = [1, 2, 3, 4].map(() => store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]));
+  const [a, b, c, d] = tasks.map((t) => sl.getLoginGrant(v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((x) => x.connector === 'gmail')!, reason: 'read mail' }).linked!)!);
   const shown = cm.readMint((sl.phoneView('ann').grants.find((x) => x.id === b.id) as unknown as { mint: unknown }).mint)!;
   // Nothing is claimed for a device without a box of its own, nor while the sign-in is written back ("Fills at once").
   await assert.rejects(sl.claimMint('ann', b.id, b.rev, 'mac', 'computer:other', 'other-key', 0), /cannot open/);
@@ -397,19 +397,31 @@ test('two requests of the same sign-in: one refresh at a time, the next claim br
   assert.notDeepEqual(fresh.mint.box, shown.box);
   assert.match(signinValue('ann', 'gmail', 'computer').mint.refreshToken, /^RT-rotated-/);
   assert.throws(() => cm.claimedMint(fresh.mint, { ...mint, reveal: true }), /changed since it was shown/);
-  // B refreshes (the provider rotates) but answers after its lease, C's claim ended it: its new sign-in is still kept.
+  // B refreshes (the provider rotates) but answers after its lease (a device that claims and goes away holds the
+  // sign-in for CLAIM_LEASE_MS at most). C was approved meanwhile and wrote its own: B's late one is not written.
   const keepOpen = (box: unknown, slug: string) => sealed.open(mac.getPrivateKey(), macPub, box as Parameters<typeof sealed.open>[2], sealed.aadFor('keep', 'ann', slug));
-  const m = fresh.mint;
-  provider.rotate = true;
-  const late = await cm.mintFromAsk({ person: 'ann', mint: m, vaultToken: keepOpen(m.keep, m.vault), targetToken: m.moveTo ? keepOpen(m.moveTo.keep, m.moveTo.vault) : undefined }, { open: sealed.open, seal: sealed.seal, fetch: providerFetch });
-  provider.rotate = false;
-  const before = signinValue('ann', 'gmail', 'computer').mint.refreshToken;
-  // A device that claims and goes away holds the sign-in for CLAIM_LEASE_MS at most.
-  sl.claimLogin('ann', c.id, c.rev, 'phone', 'phone', Date.now() + sl.CLAIM_LEASE_MS + 1);
+  const refreshOn = async (x: ReturnType<typeof cm.readMint> & object) => {
+    provider.rotate = true;
+    const r = await cm.mintFromAsk({ person: 'ann', mint: x, vaultToken: keepOpen(x.keep, x.vault), targetToken: x.moveTo ? keepOpen(x.moveTo.keep, x.moveTo.vault) : undefined }, { open: sealed.open, seal: sealed.seal, fetch: providerFetch });
+    provider.rotate = false;
+    return r;
+  };
+  const lateB = await refreshOn(fresh.mint);
+  sl.sweep(Date.now() + sl.CLAIM_LEASE_MS + 1);
   assert.equal(sl.getLoginGrant(b.id)!.state, 'ended');
-  await assert.rejects(sl.approveLogin('ann', b.id, {}, b.rev, undefined, 'mac', undefined, late.answer, who('computer')), /ended already/);
+  provider.rotate = true;
+  await approveOn('ann', c, 'phone');
+  provider.rotate = false;
+  const byC = signinValue('ann', 'gmail', 'computer').mint.refreshToken;
+  await assert.rejects(sl.approveLogin('ann', b.id, {}, b.rev, undefined, 'mac', undefined, lateB.answer, who('computer')), /ended already/);
+  assert.equal(signinValue('ann', 'gmail', 'computer').mint.refreshToken, byC, 'a newer sign-in is never overwritten');
+  // D answers late too, and nothing was written since its claim: its rotated sign-in is kept.
+  const { mint: forD } = await sl.claimMint('ann', d.id, d.rev, 'mac', who('computer'), macPub, 0);
+  const lateD = await refreshOn(cm.claimedMint(cm.readMint(forD)!, forD).mint);
+  sl.sweep(Date.now() + sl.CLAIM_LEASE_MS + 1);
+  await assert.rejects(sl.approveLogin('ann', d.id, {}, d.rev, undefined, 'mac', undefined, lateD.answer, who('computer')), /ended already/);
   const after = signinValue('ann', 'gmail', 'computer').mint.refreshToken;
-  assert.notEqual(after, before);
+  assert.notEqual(after, byC);
   assert.match(after, /^RT-rotated-/);
   for (const t of tasks) v.endTaskGrants(t.id);
 });
