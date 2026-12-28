@@ -163,14 +163,18 @@ export function linkify(text: string): Seg[] {
     // It starts where its letters start, which also keeps a very long word fast.
     const re = new RegExp(`(${WEB_URL})|((?<![${MAIL_CHAR}.+])[${MAIL_CHAR}.+]+(?:'[${MAIL_CHAR}.+]+)*@[${MAIL_CHAR}]+(?:\\.[${MAIL_CHAR}]+)+)`, "giu");
     let last = 0;
-    for (const m of t.matchAll(re)) {
-      const i = m.index ?? 0;
-      // The signs after a web address (urlEnd) stay text, with the text after them.
+    for (let m = re.exec(t); m; m = re.exec(t)) {
+      const i = m.index;
+      // The signs after a web address (urlEnd) stay text, and the search goes on right after it, so an address in
+      // what it left ("https://example.com'jo@example.com") is still found.
       const url = m[1] ? urlEnd(m[1]) : "";
-      if (m[1] && !/^https?:\/\/./i.test(url)) continue;
+      if (m[1] && !/^https?:\/\/./i.test(url)) {
+        re.lastIndex = i + 1;
+        continue;
+      }
       if (i > last) out.push({ text: t.slice(last, i) });
       out.push(m[1] ? { text: url, href: url } : { text: m[2], href: `mailto:${m[2]}` });
-      last = i + (m[1] ? url.length : m[0].length);
+      last = re.lastIndex = i + (m[1] ? url.length : m[0].length);
     }
     if (last < t.length) out.push({ text: t.slice(last) });
   };

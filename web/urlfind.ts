@@ -1,7 +1,8 @@
 // Where a web address in plain text ends, for every finder of links in running text: mail (mailview.ts linkify), the
 // calendar's meeting links (inboxcalendar.ts urlsIn), the terminal (termlinks.ts), the chat's link list (panellinks.ts
-// URL_RE, the Outputs list in Artifacts.tsx, also iPhone and Android ChatLinks), invite links (joinpaste.ts), Slack
-// replies (slackview.ts) and the messenger channels (server/channels.ts asideUrls). Outside ASCII the rule is one:
+// URL_RE, the Outputs list in Artifacts.tsx), invite links (joinpaste.ts), Slack
+// replies (slackview.ts), the messenger channels (server/channels.ts asideUrls), a card's links (server/asks.ts), a
+// webhook's links (server/store.ts linksIn) and Microsoft's sign-in page (server/msdevice.ts). Outside ASCII the rule is one:
 // punctuation ends an address, letters do not (urlChar). Its last ASCII signs are one rule too (urlEnd). Each finder
 // keeps only the signs it never takes into an address at all (quotes in the terminal, brackets of a Markdown link).
 
