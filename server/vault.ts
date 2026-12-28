@@ -36,6 +36,7 @@ import { googleClient } from '../kit/lib/googleclient.mjs';
 import { microsoftClient } from '../kit/lib/msclient.mjs';
 import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import { asciiFold } from '../kit/lib/letters.mjs';
+import { isEmail } from '../kit/lib/mailaddr.mjs';
 
 export type ProviderId = 'microsoft' | 'google';
 export type Mode = 'read' | 'write';
@@ -292,7 +293,6 @@ function save() {
 }
 
 const id = (p: string) => `${p}_${randomBytes(6).toString('hex')}`;
-const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 const CONNECTOR = /^[a-z0-9][a-z0-9-]{1,39}$/;
 
 /** The person's protected accounts (their sign-in on the phone). */
@@ -358,7 +358,7 @@ function connectorName(provider: ProviderId, email: string, label?: unknown, tak
 export function _addAccount(person: string, provider: unknown, email: unknown, opts: { write?: unknown; label?: unknown; taken?: string[] } = {}): Account {
   if (provider !== 'microsoft' && provider !== 'google') throw new Error('Unknown provider.');
   const mail = String(email ?? '').trim().toLowerCase();
-  if (!EMAIL.test(mail)) throw new Error('No valid email address.');
+  if (!isEmail(mail)) throw new Error('No valid email address.');
   const s = load();
   const list = (s.accounts[person] ??= []);
   const write = opts.write === true;

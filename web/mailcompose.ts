@@ -3,6 +3,7 @@
 import { parseAddrs, formatAddr, splitAddressList } from "./mailview.ts";
 import type { Remind } from "./sendlater.ts";
 import { norm } from "./inboxsearch.ts";
+import { isEmail } from "../kit/lib/mailaddr.mjs";
 import type { InboxSource, InboxThread } from "./inbox-rules.ts";
 
 /** One person the person mailed with: how often (`n`, their own mail to them counts 3) and when last. */
@@ -20,8 +21,7 @@ export function composePayload(draft: MailDraft) {
   return { body: { to: clean(to), cc: clean(cc), bcc: clean(bcc), subject, text }, remind, snapshot: { ...draft } };
 }
 
-const EMAIL = /^[^\s@<>",;()\\[\]]+@[^\s@<>",;()\\[\]]+\.[^\s@<>",;()\\[\]]+$/;
-export const isEmail = (e: string) => EMAIL.test(e);
+export { isEmail };
 
 /** The people of the synced mail threads, most mailed first: whom the person wrote to (their own mail's To and Cc),
  *  who wrote to them (the sender's address) and who else was on the mail. Never the person's own addresses, and never

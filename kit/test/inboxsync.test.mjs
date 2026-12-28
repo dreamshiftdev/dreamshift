@@ -569,10 +569,18 @@ test('gmailReply: reply all to the newest message from someone else, never to me
   assert.match(mime, /^References: <a@mail>$/m)
   const body = mime.split('\r\n\r\n')[1]
   assert.equal(Buffer.from(body.replace(/\r\n/g, ''), 'base64').toString('utf8'), 'Passt, 20 % sind ok.\r\nGrüße')
-  // A recipient the draft names replaces To, no Cc; a header with a line break cannot add a header.
-  const own = s.gmailReply(th, 'me@example.com', 'x', 'Boss <boss@example.com>\r\nBcc: evil@example.com')
-  assert.deepEqual(own.cc, [])
-  assert.doesNotMatch(Buffer.from(own.raw, 'base64url').toString('utf8'), /^Bcc:/m)
+  // A recipient the draft names replaces To, no Cc; a header with a line break cannot add a header (it is no address).
+  const own = s.gmailReply(th, 'me@example.com', 'x', 'Boss <boss@example.com>')
+  assert.deepEqual([own.to, own.cc], [['Boss <boss@example.com>'], []])
+  assert.throws(() => s.gmailReply(th, 'me@example.com', 'x', 'Boss <boss@example.com>\r\nBcc: evil@example.com'), /not a mail address/)
+  assert.throws(() => s.gmailReply(th, 'me@example.com', 'x', 'boss@example.com', { cc: 'bob@example.com, Carol' }), /not a mail address: Carol/, 'a typed Cc that is no address is refused, never left out')
+  // The recipient limit is for typed lists; a Reply all to a thread of 120 goes to all of them.
+  const many = Array.from({ length: 120 }, (_, i) => `p${i}@example.com`).join(', ')
+  const big = { messages: [{ id: 'm', labelIds: ['INBOX'], payload: { headers: [h('From', 'jane@example.com'), h('To', `me@example.com, ${many}`), h('Subject', 'All hands')] } }] }
+  assert.equal(s.gmailReply(big, 'me@example.com', 'x', '', { mode: 'all' }).cc.length, 120)
+  assert.throws(() => s.gmailReply(big, 'me@example.com', 'x', 'jane@example.com', { cc: many }), /at most 100 recipients/)
+  assert.equal(s.recipientsError({ cc: many }), 'at most 100 recipients')
+  assert.equal(s.recipientsError({ to: 'a@example.com', cc: '"bob@example.com"' }), 'not a mail address: "bob@example.com"')
   assert.match(Buffer.from(s.gmailReply({ messages: [{ id: 'u', labelIds: ['INBOX'], payload: { headers: [h('From', 'a@example.com'), h('Subject', 'Grüße aus Köln')] } }] }, 'me@example.com', 'x').raw, 'base64url').toString('utf8'), /^Subject: =\?UTF-8\?B\?/m)
 })
 
@@ -581,7 +589,7 @@ test('gmailReply: an encoded name with a comma stays one recipient', () => {
   const enc = '=?UTF-8?Q?M=C3=BCller=2C_Anna?= <anna@example.com>'
   const th = { messages: [{ id: 'a', labelIds: ['INBOX'], payload: { headers: [h('From', enc), h('To', 'me@example.com'), h('Cc', `${enc}, bob@example.com`), h('Subject', 'Hi')] } }] }
   const r = s.gmailReply(th, 'me@example.com', 'x')
-  assert.deepEqual(r.to, ['Müller, Anna <anna@example.com>'])
+  assert.deepEqual(r.to, ['"Müller, Anna" <anna@example.com>'], 'quoted as the thread view shows it')
   assert.deepEqual(r.cc, ['bob@example.com'])
   assert.match(Buffer.from(r.raw, 'base64url').toString('utf8'), /^To: =\?UTF-8\?Q\?M=C3=BCller=2C_Anna\?= <anna@example\.com>$/m)
 })
@@ -1475,7 +1483,7 @@ test('readMail: a message gives its Reply-To, where a reply goes (the compose sh
   assert.equal(r.ok, true)
   assert.equal(r.messages[0].replyTo, 'acme/app <reply+abc@reply.github.com>')
   assert.equal(r.messages[1].replyTo, undefined)
-  assert.equal(r.messages[1].to, 't'.repeat(1999), 'a long To header is cut without half an emoji')
+  assert.equal(r.messages[1].to, `${'t'.repeat(1999)}📅tail`, 'a long To header is never cut')
   assert.equal(r.messages[2].from, '"Müller, Jürgen" <juergen@example.com>', 'an encoded name with a comma stays one person')
 })
 

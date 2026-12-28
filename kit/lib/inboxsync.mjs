@@ -11,6 +11,7 @@
 // Tokens stay in this process (a cached Google access token in ~/.cache/taskdesk/inbox-sync, mode 600); nothing logs them.
 import fs from 'node:fs'
 import path from 'node:path'
+import { isEmail } from './mailaddr.mjs'
 import { decodeEntities, tidyText } from './mailtext.mjs'
 import { ORIGINAL_MESSAGE, outlookHeadAt, quoteHeadAt, sentFromAt } from './quotehead.mjs'
 import { getSecret } from './secrets.mjs'
@@ -1069,11 +1070,13 @@ const noBreaks = s => String(s ?? '').replace(/[\r\n]+/g, ' ').trim()
 function addressHeader(p, name) {
   const raw = rawHeader(p, name)
   if (!raw.includes('=?')) return raw
-  return splitAddresses(noBreaks(raw)).map(a => {
-    const d = decodeWords(a)
-    const m = /^([^"].*?)\s*<([^<>]+)>$/.exec(d)
-    return m && /[",:;<>@]/.test(m[1]) ? `"${m[1].replace(/["\\]/g, '')}" <${m[2]}>` : d
-  }).join(', ')
+  return splitAddresses(noBreaks(raw)).map(shownAddress).join(', ')
+}
+/** One address of a header as the person reads it: decoded, a name with a comma or other special quoted. */
+function shownAddress(a) {
+  const d = decodeWords(a)
+  const m = /^([^"].*?)\s*<([^<>]+)>$/.exec(d)
+  return m && /[",:;<>@]/.test(m[1]) ? `"${m[1].replace(/["\\]/g, '')}" <${m[2]}>` : d
 }
 
 /** Gmail's plain-text "Forwarded message" block of one message (headers + body), as Gmail writes it. Pure. */
@@ -1125,18 +1128,25 @@ export function gmailReply(th, me, text, to, opts = {}) {
   // Address headers split while still encoded: a name like =?UTF-8?Q?M=C3=BCller=2C_Anna?= holds a comma once decoded.
   const addrs = n => splitAddresses(noBreaks(rawHeader(last.payload, n)))
   const key = a => parseAddress(decodeWords(a)).email
-  const typedCc = opts.cc ? splitAddresses(noBreaks(opts.cc)).filter(a => key(a) && key(a).includes('@')) : null
+  // Typed To and Cc go through New mail's one check (`recipients`): each an address (else the send stops: left out, the
+  // person would think it went there), none twice, never the person themselves.
+  const seen = new Set([me])
   // Reply to all, never to the person themselves (their own newest message: its recipients again, as Gmail does).
-  let primary = (to ? splitAddresses(noBreaks(to)) : mode === 'forward' ? [] : (addrs('Reply-To').length ? addrs('Reply-To') : addrs('From'))).filter(a => key(a) && key(a) !== me)
+  let primary = to ? recipients(to, seen) : mode === 'forward' ? [] : (addrs('Reply-To').length ? addrs('Reply-To') : addrs('From')).filter(a => key(a) && key(a) !== me)
   if (!primary.length && !to && mode !== 'forward') primary = addrs('To').filter(a => key(a) && key(a) !== me)
-  const seen = new Set([me, ...primary.map(key)])
-  const cc = []
-  for (const a of typedCc ?? (to || mode !== 'all' ? [] : [...addrs('To'), ...addrs('Cc')])) {
-    const k = key(a)
-    if (!k || seen.has(k)) continue
-    seen.add(k)
-    cc.push(a)
+  for (const a of primary) seen.add(key(a))
+  const cc = opts.cc ? recipients(opts.cc, seen) : []
+  if (!opts.cc && !to && mode === 'all') {
+    for (const a of [...addrs('To'), ...addrs('Cc')]) {
+      const k = key(a)
+      if (!k || seen.has(k)) continue
+      seen.add(k)
+      cc.push(a)
+    }
   }
+  // The limit is for what the person typed (as recipientsError counts it at Send); the thread's own people a reply
+  // adds go to all of them, as before.
+  if ((to ? primary.length : 0) + (opts.cc ? cc.length : 0) > MAX_RECIPIENTS) throw new Error(`at most ${MAX_RECIPIENTS} recipients`)
   if (!primary.length) throw new Error(mode === 'forward' ? 'name who to forward it to' : 'no one to reply to in this mail thread')
   const subject0 = noBreaks(header(msgs[0].payload, 'Subject'))
   const bare = subject0.replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '')
@@ -1161,7 +1171,7 @@ export function gmailReply(th, me, text, to, opts = {}) {
     ...content,
   ]
   const mime = lines.join('\r\n')
-  return { raw: Buffer.from(mime, 'utf8').toString('base64url'), mime, to: primary.map(decodeWords), cc: cc.map(decodeWords) }
+  return { raw: Buffer.from(mime, 'utf8').toString('base64url'), mime, to: primary.map(shownAddress), cc: cc.map(shownAddress) }
 }
 
 export const UNSURE = 'Not sure it went out'
@@ -1255,7 +1265,6 @@ async function sendSlack(s, c, { fetcher }) {
 
 /** At most this many recipients in To, Cc and Bcc together. */
 export const MAX_RECIPIENTS = 100
-const EMAIL = /^[^\s@<>",;()\\[\]]+@[^\s@<>",;()\\[\]]+\.[^\s@<>",;()\\[\]]+$/
 
 /** The recipients the person typed in one field: each a plain address or "Name <address>", never the same address
  *  twice across the fields (`seen`). Throws on one that is not an address. Pure. */
@@ -1263,7 +1272,7 @@ function recipients(v, seen) {
   const out = []
   for (const a of splitAddresses(noBreaks(v))) {
     const { name, email: e } = parseAddress(a)
-    if (!EMAIL.test(e)) throw new Error(`not a mail address: ${cutText(a, 80)}`)
+    if (!isEmail(e)) throw new Error(`not a mail address: ${cutText(a, 80)}`)
     if (seen.has(e)) continue
     seen.add(e)
     // The name as typed, quoted when it has specials, as an RFC 2047 word when it is not plain ASCII.
@@ -1271,6 +1280,18 @@ function recipients(v, seen) {
     out.push(!n ? e : /^[\x20-\x7e]*$/.test(n) ? `${/[(),.:;<>@[\]]/.test(n) ? `"${n}"` : n} <${e}>` : `${mimeWord(n)} <${e}>`)
   }
   return out
+}
+
+/** Why typed recipients would be refused when the mail goes out (gmailNew, gmailReply), or null: the same parse, the
+ *  same address rule, the same limit. The outbox asks this at Send, while the person still has the draft. Pure. */
+export function recipientsError(f) {
+  try {
+    const seen = new Set()
+    const n = ['to', 'cc', 'bcc'].reduce((sum, k) => sum + recipients(f?.[k], seen).length, 0)
+    return n > MAX_RECIPIENTS ? `at most ${MAX_RECIPIENTS} recipients` : null
+  } catch (e) {
+    return e.message
+  }
 }
 
 /** A new mail as Gmail's raw message: To, Cc, Bcc (Gmail delivers to Bcc and leaves the header out of what the others
@@ -1506,8 +1527,9 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
         from: cutText(addressHeader(m.payload, 'From'), 400),
         // Where a reply goes (gmailReply answers Reply-To before From): the compose shows it in To.
         replyTo: cutText(addressHeader(m.payload, 'Reply-To'), 400) || undefined,
-        to: cutText(addressHeader(m.payload, 'To'), 2000) || undefined,
-        cc: cutText(addressHeader(m.payload, 'Cc'), 2000) || undefined,
+        // Never cut: a reply all sends the list the compose shows (a send refuses one that is too long).
+        to: addressHeader(m.payload, 'To') || undefined,
+        cc: addressHeader(m.payload, 'Cc') || undefined,
         files: parts.files.slice(0, 30).map(f => ({ name: f.name, size: f.size, mime: f.mime })),
       })
     }

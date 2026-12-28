@@ -31,6 +31,7 @@ import { isServer } from './mode.ts';
 import { getProvider } from './providers.ts';
 import { clip, clipDots } from '../shared/text/clip.ts';
 import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
+import { isEmail } from '../kit/lib/mailaddr.mjs';
 
 export const SCHEMA = 'taskdesk.bug-report/1';
 export const DEFAULT_REPORT_URL = 'https://reports.taskdesk.dev/api/taskdesk-reports';
@@ -356,7 +357,7 @@ export function buildReport(input: BuildInput): Report {
   };
   if (input.summary?.trim()) report.summary = clip(m(input.summary.trim()), 500);
   const contact = input.contact?.trim();
-  if (contact && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contact) && contact.length <= 254) report.contact = contact;
+  if (contact && isEmail(contact)) report.contact = contact;
   if (include.system) {
     report.app = { version: appVersion(), commit: commit(), mode: isServer() ? 'server' : 'mac', multiplayer: isMultiplayer() };
     report.system = { os: os.platform(), release: os.release(), arch: os.arch(), node: process.version, claude_code: claudeCodeVersion(), memory_gb: Math.round(os.totalmem() / 1e9) };

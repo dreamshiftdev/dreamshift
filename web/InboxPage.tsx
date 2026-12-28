@@ -1965,7 +1965,10 @@ export function InboxThreadPane(props: {
   const worked = answered && compose.mode !== "forward" ? replyRecipients(mailMsg(answered)?.from || answered.from, mailMsg(answered)?.to ?? answered.to, mailMsg(answered)?.cc, me, compose.mode === "all", mailMsg(answered)?.replyTo) : { to: "", cc: "" };
   const cTo = compose.edited || compose.mode === "forward" ? (compose.to ?? "") : worked.to;
   const cCc = compose.edited || compose.mode === "forward" ? (compose.cc ?? "") : worked.cc;
-  const editRcpt = (f: { to?: string; cc?: string }) => setCompose((c) => ({ ...c, to: cTo, cc: cCc, ...f, edited: true }));
+  // The synced copy of To and Cc is shortened: the recipients can be changed once the answered message's Gmail read is
+  // here, so an edit never sends the shortened list (unchanged, the send takes them from the message itself).
+  const rcptReady = compose.mode === "forward" || !answered || !!mailMsg(answered);
+  const editRcpt = (f: { to?: string; cc?: string }) => rcptReady && setCompose((c) => ({ ...c, to: cTo, cc: cCc, ...f, edited: true }));
   const fwd = compose.mode === "forward";
   const fwdFiles = (fwd && answered && mail?.get(answered.id)?.files) || [];
   return (
@@ -2141,12 +2144,12 @@ export function InboxThreadPane(props: {
               </div>
               <div className="ib-rcpt-row">
                 <Label htmlFor={`${t.id}-to`}>{tr("To")}</Label>
-                <Input bare id={`${t.id}-to`} ref={toBox} value={cTo} onChange={(e) => editRcpt({ to: e.target.value })} placeholder={fwd ? tr("Name or address") : ""} spellCheck={false} />
+                <Input bare id={`${t.id}-to`} ref={toBox} value={cTo} readOnly={!rcptReady} onChange={(e) => editRcpt({ to: e.target.value })} placeholder={fwd ? tr("Name or address") : ""} spellCheck={false} />
               </div>
               {(cCc || compose.edited) && (
                 <div className="ib-rcpt-row">
                   <Label htmlFor={`${t.id}-cc`}>{tr("Cc")}</Label>
-                  <Input bare id={`${t.id}-cc`} className="ib-cc-in" value={cCc} onChange={(e) => editRcpt({ cc: e.target.value })} spellCheck={false} />
+                  <Input bare id={`${t.id}-cc`} className="ib-cc-in" value={cCc} readOnly={!rcptReady} onChange={(e) => editRcpt({ cc: e.target.value })} spellCheck={false} />
                 </div>
               )}
             </div>

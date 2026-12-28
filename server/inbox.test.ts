@@ -353,7 +353,7 @@ test('Send on Gmail and Slack: Dreamshift sends in code, Slack always into the t
 test('a Send too long for one message is refused before anything changes: the draft stays, nothing is cut', async () => {
   const src = (await api('POST', '/api/inbox/sources', { channel: 'slack', account: 'Long send', connector: 'slack-long-send' })).body.source;
   const th = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'D6', messages: [{ id: '100.6', from: 'Ann', at: 1000, text: 'ok?' }], draft: { text: 'keep me' } })).body;
-  for (const body of [{ text: 'a'.repeat(20_001) }, { text: 'x', to: 'a'.repeat(2001) }, { mode: 'forward', to: 'b@example.com', text: 'a'.repeat(20_001) }]) {
+  for (const body of [{ text: 'a'.repeat(20_001) }, { text: 'x', to: 'a'.repeat(4001) }, { mode: 'forward', to: 'b@example.com', text: 'a'.repeat(20_001) }]) {
     const r = await api('POST', `/api/inbox/threads/${th.id}/send`, body);
     assert.equal(r.status, 400);
     assert.match(r.body.error, /too long|Too many/);

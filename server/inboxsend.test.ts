@@ -558,3 +558,19 @@ test('a send later and its reminder keep their conversation when 800 newer archi
   await out.tickOut(null, now);
   assert.equal(out.readOut(null).followups.find((f) => f.thread === id)?.state, 'due');
 });
+
+test('a reply\'s typed recipients: one the send would refuse is refused at Send; a Cc of 60 goes out whole', async () => {
+  const id = await thread('t-rcpt');
+  const typo = await api('POST', '/api/inbox/outbox', { key: 'typo-cc-01', kind: 'reply', thread: id, body: { text: 'Numbers attached', mode: 'all', to: 'ann@example.com', cc: 'bob@example.com, carol.example.com' } });
+  assert.deepEqual([typo.status, typo.body.error], [400, 'Not a mail address: carol.example.com']);
+  const quoted = await api('POST', '/api/inbox/outbox', { key: 'quoted-cc-1', kind: 'reply', thread: id, body: { text: 'x', mode: 'all', to: 'ann@example.com', cc: '"bob@example.com"' } });
+  assert.equal(quoted.status, 400, 'what the send would refuse is refused at Send already');
+  const cc = Array.from({ length: 60 }, (_, i) => `Person Number ${i} <person.number.${i}@example.org>`).join(', ');
+  assert.ok(cc.length > 2000, 'longer than the old cut');
+  const before = sent.length;
+  await api('POST', '/api/inbox/outbox', { key: 'many-cc-01', kind: 'reply', thread: id, body: { text: 'To all of you', mode: 'all', to: 'ann@example.com', cc } });
+  now += 10_000;
+  await out.tickOut(null, now);
+  assert.equal(sent.length, before + 1);
+  assert.equal(Buffer.from(sent.at(-1)!.raw, 'base64url').toString('utf8').match(/person\.number\.\d+@example\.org/g)?.length, 60);
+});

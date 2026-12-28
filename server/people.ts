@@ -10,6 +10,7 @@ import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { clip } from '../shared/text/clip.ts';
+import { GIT_EMAIL } from '../kit/lib/mailaddr.mjs';
 
 export type PersonId = string;
 export type Person = {
@@ -29,8 +30,6 @@ export const PEOPLE_FILE = path.join(DATA_DIR, 'people.json');
 
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const LINUX_USER = /^td-[a-z0-9-]+$/;
-// An email address (git.email): no whitespace, commas or control characters.
-const EMAIL = /^[^\s,\u0000-\u001f\u007f]+@[^\s,\u0000-\u001f\u007f]+$/;
 const COLOR = /^#[0-9a-fA-F]{3,8}$/;
 const WAKE = ['yes', 'notify', 'no'] as const;
 // `logins` (sign-in names of an older version) is still in older files: allowed and ignored.
@@ -51,7 +50,7 @@ function invalid(p: unknown): string | null {
   if (p.color !== undefined && (typeof p.color !== 'string' || !COLOR.test(p.color))) return 'color must be a hex color like #3b82f6';
   if (!isObj(p.git) || Object.keys(p.git).some((k) => k !== 'name' && k !== 'email')) return 'git must be { name, email }';
   if (!line(p.git.name)) return 'git.name must be a non-empty string';
-  if (typeof p.git.email !== 'string' || !EMAIL.test(p.git.email)) return 'git.email must be an email address';
+  if (typeof p.git.email !== 'string' || !GIT_EMAIL.test(p.git.email)) return 'git.email must be an email address';
   if (!isObj(p.gateway) || Object.keys(p.gateway).some((k) => k !== 'port')) return 'gateway must be { port }';
   const port = p.gateway.port;
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return 'gateway.port must be a port number';
