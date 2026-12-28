@@ -22,7 +22,6 @@ const { setSpeechPrefs } = await import('./speech/prefs.ts');
 
 test('an Apple Speech helper built after the service started is found without a restart', async () => {
   setSpeechPrefs(null, { engine: 'auto', languages: ['de'], cloud: null });
-  await new Promise((r) => setTimeout(r, 20)); // let the import-time check see no helper
   assert.equal(speechRoute(null).engine, 'none');
   assert.equal(dictationStatus(null).installed, false);
   fs.writeFileSync(bin, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
