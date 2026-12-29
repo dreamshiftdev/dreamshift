@@ -14,6 +14,7 @@ import { relayStatus } from './relaystatus.ts';
 import net from 'node:net';
 import path from 'node:path';
 import { personHome } from './authz.ts';
+import { forwardedHost } from './identity.ts';
 import { getPerson } from './people.ts';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
@@ -417,11 +418,18 @@ export function deleteShare(id: string, person: string | null | undefined, multi
   return 'deleted';
 }
 
-/** Builds clean upstream headers, stripping hop-by-hop and Dreamshift credential/identity headers. */
+/** The origin of a share's own pages as their requests name it: the address in the browser or, through the desktop
+ *  app's network proxy, `<id>.share.<server name>` (mesh/meshclient `rewrite`). */
+function ownOrigin(req: http.IncomingMessage): string {
+  const id = req.headers[SHARE_HEADER];
+  return `http://${id ? `${id}.share.` : ''}${forwardedHost(req)}`;
+}
+
+/** Builds clean upstream headers, stripping hop-by-hop and Dreamshift credential/identity headers. `own`: ownOrigin. */
 export function forwardHeaders(
   inHeaders: http.IncomingHttpHeaders,
   port: number,
-  opts: { upgrade?: boolean; cookies?: boolean } = {},
+  opts: { upgrade?: boolean; cookies?: boolean; own?: string } = {},
 ): Record<string, string | string[]> {
   const connNamed = new Set(
     String(inHeaders.connection ?? '')
@@ -443,7 +451,11 @@ export function forwardHeaders(
     if (opts.upgrade && HOP_BY_HOP.has(low) && low !== 'connection' && low !== 'upgrade') continue;
     out[low] = v;
   }
-  out.host = `127.0.0.1:${port}`;
+  // As in a normal browser on the server itself, the app and its own page are both at localhost:<port> (Next.js in dev
+  // refuses a page at 127.0.0.1). Many apps compare the two and refuse a form, a fetch or a WebSocket when they differ
+  // (Next.js, Django, SvelteKit, Streamlit). Any other origin goes on as it came, so the app still refuses other sites.
+  out.host = `localhost:${port}`;
+  if (opts.own && out.origin === opts.own) out.origin = `http://${out.host}`;
   return out;
 }
 
@@ -480,7 +492,7 @@ const ORIGIN_WIDE = ['set-cookie', 'clear-site-data', 'strict-transport-security
 
 /**
  * A redirect to the shared app's own loopback address, as a path. Some frameworks (FastAPI, Rails) build redirects
- * from the Host header, which is `127.0.0.1:<port>` here (forwardHeaders); on a visitor's device that is the device itself.
+ * from the Host header, which is `localhost:<port>` here (forwardHeaders); on a visitor's device that is the device itself.
  * Every other address stays as it is, and so does a path that starts with `//`: alone it would name another host.
  */
 function shareRedirect(location: string, port: number): string {
@@ -532,7 +544,7 @@ export function proxyShare(
       port: share.port,
       method: req.method,
       path: upstreamPath,
-      headers: forwardHeaders(req.headers, share.port, { cookies: !opts.sandbox }),
+      headers: forwardHeaders(req.headers, share.port, opts.sandbox ? {} : { cookies: true, own: ownOrigin(req) }),
       timeout: 30_000,
     },
     (upRes) => {
@@ -620,7 +632,7 @@ export function proxyShareUpgrade(
       return;
     }
   }
-  const headers = forwardHeaders(req.headers, share.port, { upgrade: true, cookies: true });
+  const headers = forwardHeaders(req.headers, share.port, { upgrade: true, cookies: true, own: ownOrigin(req) });
   const lines = [`${req.method || 'GET'} ${req.url || '/'} HTTP/1.1`];
   for (const [k, v] of Object.entries(headers)) {
     if (Array.isArray(v)) for (const item of v) lines.push(`${k}: ${item}`);
@@ -664,5 +676,8 @@ export function servePhoneShare(req: http.IncomingMessage, res: http.ServerRespo
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('Forbidden');
     return;
   }
+  // The phone's listener lets only the share's own page through and does not send its Origin on (mesh/meshclient/preview.go
+  // `sameOrigin`, `previewForward`): a form gets it back here, for apps that want one (SvelteKit).
+  if (req.method !== 'GET' && req.method !== 'HEAD') req.headers.origin ??= ownOrigin(req);
   proxyShare(req, res, share, parsed.rest, url.search, { prefix: false, multi, person });
 }

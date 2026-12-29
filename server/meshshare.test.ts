@@ -27,6 +27,7 @@ const {
   parseSharePath,
   pauseShare,
   proxyShare,
+  proxyShareUpgrade,
   resetShareCache,
   sendShareNotFound,
   servePhoneShare,
@@ -170,7 +171,7 @@ test('forwardHeaders strips Dreamshift credentials, forwarded headers, and hop-b
   assert.equal(h.connection, undefined);
   assert.equal(h['x-custom-hop'], undefined);
   assert.equal(h.accept, 'text/html');
-  assert.equal(h.host, '127.0.0.1:5173');
+  assert.equal(h.host, 'localhost:5173');
 });
 
 test('forwardHeaders passes on only the app\'s own cookies, never Dreamshift\'s or the bearer token', () => {
@@ -251,6 +252,57 @@ test('servePhoneShare passes the app\'s own cookies on to the app, and still nev
     assert.equal(body, 'cookie=sess=abc auth=none');
   } finally {
     front.close();
+    upstream.close();
+  }
+});
+
+test('an app gets the Origin of its own page as its own address, for requests and WebSockets, and any other Origin as it came', async () => {
+  const seen = (req: http.IncomingMessage) => `${req.headers.host} ${req.headers.origin}`;
+  const upstream = http.createServer((req, res) => res.end(seen(req)));
+  upstream.on('upgrade', (req, socket) => socket.end(`HTTP/1.1 200 OK\r\n\r\n${seen(req)}`));
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const port = (upstream.address() as { port: number }).port;
+  const share = createShare({ port, owner: 'td-alice' });
+  const front = () =>
+    http
+      .createServer((req, res) => {
+        if (req.url!.startsWith('/s/')) return servePhoneShare(req, res, new URL(req.url!, 'http://x'), 'td-alice', false);
+        proxyShare(req, res, share, '/', '');
+      })
+      .on('upgrade', (req, socket, head) => proxyShareUpgrade(req, socket, head, share));
+  const web = front();
+  await new Promise<void>((r) => web.listen(0, '127.0.0.1', r));
+  const fport = (web.address() as { port: number }).port;
+  // The Dreamshift network's serve: Host is always localhost there, the name asked for is in X-Forwarded-Host.
+  const mesh = front();
+  const socketPath = path.join(dataDir, 'mesh.sock');
+  await new Promise<void>((r) => mesh.listen(socketPath, r));
+  const ask = (to: http.RequestOptions, headers: http.OutgoingHttpHeaders) =>
+    new Promise<string>((resolve, reject) => {
+      const req = http.request({ ...to, headers }, (res) => {
+        let b = '';
+        res.on('data', (d) => (b += d));
+        res.on('end', () => resolve(b));
+      });
+      req.on('error', reject).end();
+    });
+  const browser = { host: `${share.id}.share.localhost:${fport}` };
+  const desktop = { host: 'localhost', 'x-forwarded-host': 'taskdesk.mesh.internal', 'x-taskdesk-share': share.id };
+  const own = `localhost:${port} http://localhost:${port}`;
+  try {
+    for (const ws of [{}, { connection: 'Upgrade', upgrade: 'websocket' }]) {
+      assert.equal(await ask({ port: fport }, { ...browser, ...ws, origin: `http://${browser.host}` }), own);
+      assert.equal(await ask({ socketPath }, { ...desktop, ...ws, origin: `http://${share.id}.share.taskdesk.mesh.internal` }), own);
+      // Another share, Dreamshift itself, a page without an origin, another site: the app must still see who asks.
+      for (const origin of ['http://0123456789abcdef.share.taskdesk.mesh.internal', 'http://taskdesk.mesh.internal', 'null', 'https://evil.example']) {
+        assert.equal(await ask({ socketPath }, { ...desktop, ...ws, origin }), `localhost:${port} ${origin}`);
+      }
+    }
+    // The phone's listener checks the Origin itself and does not send it on.
+    assert.equal(await ask({ port: fport, path: `/s/${share.id}/`, method: 'POST' }, {}), own);
+  } finally {
+    web.close();
+    mesh.close();
     upstream.close();
   }
 });
