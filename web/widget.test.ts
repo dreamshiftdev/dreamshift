@@ -72,8 +72,8 @@ test('comments: a picked element from the frame, and the text for the reply box'
   assert.equal(commentsText('Entwürfe', [{ n: 1, label: 'div "Retry payment"', text: ' make it amber ' }, { n: 2, label: 'button "OK"', text: '  ' }]), 'Comments on "Entwürfe":\n1. div "Retry payment": make it amber');
   assert.equal(fileName('Felix-Hinweis (nur Admins): vier Entwürfe'), 'felix-hinweis-nur-admins-vier-entwürfe.html');
   assert.equal(fileName('***'), 'visual.html');
-  // Letters NFKD does not split are spelled, not dropped.
-  assert.equal(fileName('Søren Łódź'), 'soren-lodz.html');
+  // Every Latin letter stays as it is, as in a chat export's name.
+  assert.equal(fileName('Søren Łódź'), 'søren-łódź.html');
 });
 
 test('the download name keeps the letters of every script', () => {
