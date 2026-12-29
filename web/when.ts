@@ -187,6 +187,11 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8, tr: Tr = 
     add(cap(s.replace(typed, (t) => clock(h + 12, mm, `${t} PM`))), resolveReminder({ ...intent, time: [h + 12, mm] }, nowMs));
   }
 
+  // A morning that has passed rolls into next year. Keep today's afternoon first
+  // without changing the preferred AM/PM order when both choices fall on the same day.
+  if (intent?.kind === 'wall' && intent.day?.kind === 'date' && intent.day.year === undefined) {
+    out.sort((a, b) => new Date(a.at).getFullYear() - new Date(b.at).getFullYear());
+  }
   return out.slice(0, max);
 
   /** `prefix`: the row's day as shown, or the typed text; null for a bare hour. */
