@@ -655,6 +655,10 @@ extension KeyedDecodingContainer {
     }
 }
 
+/// One row of a task's chat as the server serves it. Every field costs in every row: `ChatModel.compute` copies events on
+/// a worker thread's 512 KB stack (ChatStackTests holds the size). The fields only cards use sit in one box (`card`,
+/// ChatEventCoding.swift), and the decode and encode are written out there: a new field goes into `CodingKeys` and
+/// both switches, a new card-only field into `CardFields` (.claude/rules/chat-items.md).
 struct ChatEvent: Codable, Identifiable, Equatable {
     let id: String
     let at: Double
@@ -678,12 +682,12 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// Server mode: the sign-in page the agent wants signed in to, in the server browser (ask_user `browser`).
     var browser: String?
     /// A passkey OK on a page of another site (ask_user `approval`, server/approval.ts): opens in a Safari sheet.
-    var approval: ApprovalInfo?
+    var approval: ApprovalInfo? { get { cardFields.approval } set { cardFields.approval = newValue } }
     var media: [String]?
     /// Questions on an ask card's options or a done card's next steps, and the agent's answers (server/cardqa.ts).
     var qa: [CardQuestion]?
     /// A person's question on a card (server/cardqa.ts): the card shows it with its answer, so the chat leaves the bubble out.
-    var cardQ: CardQRef?
+    var cardQ: CardQRef? { get { cardFields.cardQ } set { cardFields.cardQ = newValue } }
     var answered: Bool?
     /// The orchestrator answered it in the person's place, not the person: "Answered by Dreamshift".
     var byOrchestrator: Bool?
@@ -724,10 +728,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// Dreamshift's note of a person's act (a merge): closes the done card like their message (web/dock.ts `movesOn`).
     var handover: Bool?
     /// A merge or split card ("merge" / "split"): only its buttons answer it.
-    var proposal: Proposal?
+    var proposal: Proposal? { get { cardFields.proposal } set { cardFields.proposal = newValue } }
     /// A tickbox under a card's buttons (a blocked-site card's Report to Dreamshift, server/siteblock.ts): the person's
     /// own tap sets it (`card-tick`), the pick sends the report only when it is on.
-    var tick: Tick?
+    var tick: Tick? { get { cardFields.tick } set { cardFields.tick = newValue } }
     struct Tick: Codable, Equatable { var label: String; var on: Bool; var hint: String? }
     /// An activity row (kind "activity"): what happened (its icon), the other task it names, who did it.
     var act: String?
@@ -782,6 +786,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// A server-folded finished turn placeholder (GET /api/tasks/:id/events?folded=1): loads on demand via `?fold=<foldId>`.
     var foldId: String?
     var ms: Double?
+    /// A fold row's times: when the earliest and the latest of its steps happened (server foldEventsForWire), for the
+    /// poll's deltas (ChatDelta.foldChanged). Only a fold row has them.
+    var start: Double?
+    var end: Double?
     var stopped: Bool?
     var count: Int?
     var from: String?
@@ -879,6 +887,9 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// it is decoded (ItemFields.swift), and some views read it directly (keep, a thought, an exit code, a file change,
     /// a notice's action, a message's origin). A broken or unknown item reads as `.unknown` and never fails the chat.
     var item: ChatItem?
+
+    /// The fields only cards use (approval, cardQ, proposal, tick above), boxed: nil for a row without a card.
+    var card: CardBox? = nil
 
     var date: Date { Date(timeIntervalSince1970: at / 1000) }
 }
@@ -1966,7 +1977,7 @@ struct API {
     /// A poll's answer: a delta (`{events, removed, version}`), a reset (`{reset}`: start again without `since`) or a
     /// page (`{events, older, from, version}`, or the plain list of a server from before pages).
     static func chatPoll(_ data: Data, etag: String?) throws -> ChatPoll {
-        struct Answer: Decodable { var events: [ChatDelta.Row]?; var removed: [String]?; var reset: Bool?; var version: String?; var older: Int?; var from: String? }
+        struct Answer: Decodable { var events: [ChatEvent]?; var removed: [String]?; var reset: Bool?; var version: String?; var older: Int?; var from: String? }
         guard data.first == UInt8(ascii: "{") else {
             let page = try chatPage(data)
             return ChatPoll(events: page.events, etag: etag, older: page.older, from: page.from, version: page.version)
@@ -1975,23 +1986,18 @@ struct API {
         let a = try JSONDecoder().decode(Answer.self, from: data)
         if a.reset == true { return ChatPoll(etag: etag, reset: true) }
         let rows = a.events ?? []
-        if let removed = a.removed { return ChatPoll(etag: etag, version: a.version, delta: .init(events: rows.map { $0.event.filledFromItem() }, removed: removed)) }
-        FoldSpans.record(rows)
-        return ChatPoll(events: rows.map { $0.event.filledFromItem() }, etag: etag, older: a.older ?? 0, from: a.from, version: a.version)
+        if let removed = a.removed { return ChatPoll(etag: etag, version: a.version, delta: .init(events: rows.map { $0.filledFromItem() }, removed: removed)) }
+        return ChatPoll(events: rows.map { $0.filledFromItem() }, etag: etag, older: a.older ?? 0, from: a.from, version: a.version)
     }
     /// COMPAT-UNTIL 2027-07-12: servers before chat pages (a plain list)
     /// A page (`{events, older, from}`) or the whole chat as a plain list (no `limit`, or a server from before pages).
     static func chatPage(_ data: Data) throws -> (events: [ChatEvent], older: Int, from: String?, version: String?) {
-        // Each row with its fold times (ChatDelta.Row, kept in FoldSpans for the poll's deltas).
-        struct Page: Decodable { var events: [ChatDelta.Row]; var older: Int?; var from: String?; var version: String? }
+        struct Page: Decodable { var events: [ChatEvent]; var older: Int?; var from: String?; var version: String? }
         if data.first == UInt8(ascii: "{") {
             let p = try JSONDecoder().decode(Page.self, from: data)
-            FoldSpans.record(p.events)
-            return (p.events.map { $0.event.filledFromItem() }, p.older ?? 0, p.from, p.version)
+            return (p.events.map { $0.filledFromItem() }, p.older ?? 0, p.from, p.version)
         }
-        let rows = try JSONDecoder().decode([ChatDelta.Row].self, from: data)
-        FoldSpans.record(rows)
-        return (rows.map { $0.event.filledFromItem() }, 0, nil, nil)
+        return (try JSONDecoder().decode([ChatEvent].self, from: data).map { $0.filledFromItem() }, 0, nil, nil)
     }
     /// The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold).
     func foldEvents(_ id: String, fold: String) async throws -> [ChatEvent] {

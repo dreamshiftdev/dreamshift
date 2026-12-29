@@ -4,7 +4,8 @@ import XCTest
 /// What one chat event costs on a thread's stack. `ChatModel.compute` runs on a worker of the cooperative pool (512 KB
 /// of stack) and copies events through deep helpers (TurnFold.rows → groupFileOverlaps → editedFilesOf); in the Debug
 /// build every copy takes its own slot. When `ChatItem` was inline (#8420 made its largest case bigger), opening a large
-/// chat overflowed that stack. Gen/ChatItem.swift is `indirect` now (scripts/gen-contracts.ts); these tests keep it so.
+/// chat overflowed that stack. Gen/ChatItem.swift is `indirect` now (scripts/gen-contracts.ts) and the fields only cards
+/// use sit in one box (ChatEventCoding.swift); these tests keep it so (.claude/rules/chat-items.md).
 final class ChatStackTests: XCTestCase {
     func testTheItemIsOnePointerInTheEvent() {
         XCTAssertLessThanOrEqual(MemoryLayout<ChatItem?>.size, MemoryLayout<UnsafeRawPointer>.size,
@@ -12,10 +13,13 @@ final class ChatStackTests: XCTestCase {
     }
 
     func testAnEventStaysSmall() {
-        // 1,536 bytes when this was written (1,880 with the item inline). A new field that only cards use belongs in a
-        // boxed value, not inline in every row.
+        // 1,296 bytes (1,880 with the item inline, 1,536 before the card's fields went into their box and a fold row's
+        // times onto the event); the budget leaves ~5% for a few small fields. A new field that only cards use goes into
+        // `ChatEvent.CardFields` (ChatEventCoding.swift), not inline in every row.
         let size = MemoryLayout<ChatEvent>.size
-        XCTAssertLessThanOrEqual(size, 1_600, "ChatEvent is \(size) bytes; every row of every chat pays it on the stack")
+        XCTAssertLessThanOrEqual(size, 1_360, "ChatEvent is \(size) bytes; every row of every chat pays it on the stack")
+        XCTAssertLessThanOrEqual(MemoryLayout<ChatEvent.CardBox?>.size, MemoryLayout<UnsafeRawPointer>.size,
+                                 "the card's fields stay one pointer in the event")
     }
 
     /// Every row kind of shared/items/itemonly.cases.json (tools, edits, cards, stacks, notes), many turns of them.
