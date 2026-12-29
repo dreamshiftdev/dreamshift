@@ -243,6 +243,34 @@ test('forget moves to the trash with a tombstone; restore brings it back', () =>
   assert.match(store.indexText(), new RegExp(`${name}\\.md`))
 })
 
+test('save: an update keeps the replaced text in the trash, and restore swaps it back (#8764)', () => {
+  const { store } = fresh()
+  const { name } = store.save(fb)
+  store.save({ ...fb, body: 'Deploy only on Tuesdays.' }, { now: 5000 })
+  assert.match(store.get(name).body, /^Deploy only on Tuesdays\./)
+  assert.deepEqual(store.trash().map((t) => t.name), [name])
+  const old = fs.readFileSync(path.join(store.dir, '.trash', `5000-${name}.md`), 'utf8')
+  assert.match(old, /Merge and deploy after CI is green/)
+  store.restore(name)
+  assert.match(store.get(name).body, /^Merge and deploy after CI is green\./, 'the older text comes back')
+  const now = fs.readdirSync(path.join(store.dir, '.trash')).filter((x) => x.endsWith(`-${name}.md`)).map((x) => fs.readFileSync(path.join(store.dir, '.trash', x), 'utf8'))
+  assert.ok(now.some((t) => t.includes('Deploy only on Tuesdays.')), 'the replaced text is kept in the trash')
+})
+
+test('save: an unchanged save keeps no copy; an update that removes a secret keeps the old text nowhere (#8764)', () => {
+  const { store } = fresh()
+  const { name } = store.save(fb)
+  store.save(fb, { now: 6000 })
+  assert.deepEqual(store.trash(), [])
+  const p = store.file(name)
+  fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('Merge and deploy after CI is green.', 'token: sk-1234567890abcdef'))
+  store.save({ ...fb, body: 'Rotated; the key is in the key store.' }, { now: 7000 })
+  assert.match(store.get(name).body, /^Rotated; the key is in the key store\./)
+  assert.deepEqual(store.trash(), [], 'the text with the secret does not go to the trash')
+  const all = fs.readdirSync(store.dir, { recursive: true }).map((f) => String(f))
+  assert.ok(!all.some((f) => f.endsWith('.md') && fs.readFileSync(path.join(store.dir, f), 'utf8').includes('sk-1234567890abcdef')))
+})
+
 test('save: a note saved again after a forget is dated past the tombstone, so the next sync keeps it (#6154)', () => {
   const { store } = fresh()
   const { name } = store.save(fb)

@@ -438,6 +438,14 @@ export class Store {
       source: input.source ?? existing?.source ?? null,
       project: input.project === undefined ? (existing?.project ?? null) : input.project || null,
     }
+    // An update keeps the version it replaces in the trash (undo in Settings › Memory), like an import or a forget
+    // does. A note whose old text held a secret keeps nothing: removing the secret may be why it is updated.
+    if (existing && (existing.description !== description || existing.body !== text) && !secretIn(existing.text)) {
+      const trash = path.join(this.dir, '.trash')
+      fs.mkdirSync(trash, { recursive: true })
+      fs.copyFileSync(this.file(name), path.join(trash, `${now}-${name}.md`))
+      pruneTrash(trash, now)
+    }
     writeFileAtomic(this.file(name), renderNote(meta, text), { mode: 0o600 })
     // The index: the note's line with its description now (a title given now wins, else the title the line had), so the
     // index agents get never keeps a description the note no longer has.
@@ -484,7 +492,12 @@ export class Store {
     const trash = path.join(this.dir, '.trash')
     const hit = (fs.existsSync(trash) ? fs.readdirSync(trash) : []).filter((x) => x.replace(/^\d+-/, '') === f).sort().pop()
     if (!hit) throw new Error(`${name} is not in the trash`)
-    if (fs.existsSync(this.file(f))) throw new Error(`A note named ${name} exists again`)
+    if (fs.existsSync(this.file(f))) {
+      // The note was updated since this copy went to the trash: swap the two, so the current text is kept there.
+      let at = Date.now()
+      while (fs.existsSync(path.join(trash, `${at}-${f}`))) at += 1
+      fs.renameSync(this.file(f), path.join(trash, `${at}-${f}`))
+    }
     fs.renameSync(path.join(trash, hit), this.file(f))
     // Newer than every tombstone (here and on the other side of the sync, which is never newer than ours, plus the
     // sync's clock tolerance), so the next sync keeps it and passes it on.

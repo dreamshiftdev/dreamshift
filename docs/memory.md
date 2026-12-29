@@ -52,7 +52,7 @@ The four tools are taskdesk tools (`server/tools.ts`), so every engine has them,
 - no near duplicate: a note that says nearly the same is refused with its name, so the agent updates that one (same name = update), unless it says `new: true`;
 - at most 300 notes.
 
-A forgotten note goes to `.trash/` (restore in Settings › Memory; the last 200 for 180 days) and leaves a tombstone in `.tombstones.json`. A restored note gets a time newer than its tombstone, so the sync keeps it and brings it back on the other side too.
+A forgotten note goes to `.trash/` (restore in Settings › Memory; the last 200 for 180 days) and leaves a tombstone in `.tombstones.json`. An update that changes a note's description or body keeps the text it replaces in `.trash/` too, unless the old text held a secret. `restore` brings the newest trash copy back; when the note still exists, it swaps the two, so the current text goes to the trash. A restored note gets a time newer than its tombstone, so the sync keeps it and brings it back on the other side too.
 
 ## Each model's own memory comes in
 
