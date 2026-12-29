@@ -119,7 +119,7 @@ test("focusDm: a Slack DM opens on the newest message from the other side, the r
   assert.equal(isSlackDm("email", "abc"), false);
 });
 
-import { sourceCounts, type InboxThread } from "./inbox-rules.ts";
+import { sourceCounts, viewThreads, type InboxThread } from "./inbox-rules.ts";
 test("sourceCounts: a chip counts every thread its Inbox list shows, FYI too, not Done or snoozed", () => {
   const now = 1_000_000;
   const th = (id: string, source: string, state: InboxThread["state"], snoozeUntil?: number) =>
@@ -128,6 +128,17 @@ test("sourceCounts: a chip counts every thread its Inbox list shows, FYI too, no
   assert.equal(c.get("a"), 3);
   assert.equal(c.get("b"), 1);
   assert.equal(c.get("c"), undefined);
+});
+
+test("viewThreads: changing a snoozed conversation's reminder keeps it in Later", () => {
+  const now = 1_000;
+  const thread = { id: "later", source: "mail", state: "needs", snoozeUntil: now + 100, messages: [] } as unknown as InboxThread;
+  const retimed = { ...thread, snoozeUntil: now + 200 };
+  assert.deepEqual(viewThreads([retimed], "snoozed", now).map((t) => t.id), ["later"]);
+  assert.deepEqual(viewThreads([retimed], "inbox", now).map((t) => t.id), []);
+  const { snoozeUntil: _snoozeUntil, ...unsnoozed } = retimed;
+  assert.deepEqual(viewThreads([unsnoozed], "snoozed", now).map((t) => t.id), []);
+  assert.deepEqual(viewThreads([unsnoozed], "inbox", now).map((t) => t.id), ["later"]);
 });
 
 import { keptThreads } from "./inbox-rules.ts";
