@@ -87,6 +87,7 @@ import dev.taskdesk.mobile.api.json
 import dev.taskdesk.mobile.api.GithubAppRule
 import dev.taskdesk.mobile.api.GithubAppState
 import dev.taskdesk.mobile.api.GithubDevice
+import dev.taskdesk.mobile.plural
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.vault.Note
 import kotlinx.coroutines.delay
@@ -121,7 +122,8 @@ internal suspend inline fun <reified T> SettingsCall.send(path: String, body: Ma
 private const val PERSONAL = "/api/settings/personal"
 
 private fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
-private fun failed(e: Throwable) = Note(false, e.message ?: tr("Failed."))
+/** A failed call: the server's error in the app's language (its texts are in the server dictionaries), else a plain "Failed.". */
+private fun failed(e: Throwable) = Note(false, e.message?.let { tr(it) } ?: tr("Failed."))
 
 // ---- Shared bits ----
 
@@ -300,8 +302,7 @@ private fun kb(b: Long): String = if (b < 1024) "$b B" else if (b < 10240) Strin
 
 private fun shortDay(ms: Double): String {
     val d = java.time.Instant.ofEpochMilli(ms.toLong()).atZone(java.time.ZoneId.systemDefault())
-    val pattern = if (d.year == java.time.LocalDate.now().year) "d MMM" else "d MMM yyyy" // i18n-ignore: a date pattern
-    return java.time.format.DateTimeFormatter.ofPattern(pattern, I18n.locale).format(d)
+    return dev.taskdesk.mobile.DateText.day(d, d.year != java.time.LocalDate.now().year)
 }
 
 /**
@@ -341,9 +342,11 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
 
         if (adding) {
             Block(M.NEW_NOTE)
-            NoteEditor(call, null, offline, onCancel = { adding = false }) { name ->
+            NoteEditor(call, null, offline, onCancel = { adding = false }) { name, created ->
                 adding = false; open = name; note = Note(true, tr("Saved \"{name}\".", "name" to name))
                 scope.launch { load() }
+                // Undo (the web's Z) forgets a new note again; a note that went into one that was there has no old text here.
+                if (created) dev.taskdesk.mobile.SettingsUndo.record(tr("Added a memory note")) { call("/api/memory/notes/${enc(name)}", "DELETE", null); load() }
             }
         }
 
@@ -360,13 +363,19 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         SetFoot("${s.lint.notes} · ${kb(s.lint.bytes)} · ${tr("index {size}", "size" to kb(s.lint.indexBytes))} · ${s.dir}") // i18n-ignore: sizes and a path
         gone?.let { g ->
             LabeledRow(tr("Forgot “{name}”.", "name" to g)) {
-                TextButton(onClick = { gone = null; act { call("/api/memory/notes/${enc(g)}/restore", "POST", emptyMap()); load(); note = Note(true, tr("\"{name}\" is back.", "name" to g)) } }) { Text(tr("Undo")) }
+                TextButton(onClick = { gone = null; dev.taskdesk.mobile.SettingsUndo.drop("memory:forget:$g"); act { call("/api/memory/notes/${enc(g)}/restore", "POST", emptyMap()); load(); note = Note(true, tr("\"{name}\" is back.", "name" to g)) } }) { Text(tr("Undo")) }
             }
         }
         if (shown.isEmpty()) Plain(if (s.notes.isNotEmpty()) tr("No note matches.") else tr("No notes yet. Agents save what you tell them to remember, and the nightly run adds what the day taught."))
         shown.forEach { n ->
             MemoryNoteRow(call, n, open == n.name, offline, onToggle = { open = if (open == n.name) null else n.name }, onNote = { note = it },
-                onForget = { act { call("/api/memory/notes/${enc(n.name)}", "DELETE", null); open = null; gone = n.name; load() } },
+                onForget = {
+                    act {
+                        call("/api/memory/notes/${enc(n.name)}", "DELETE", null); open = null; gone = n.name; load()
+                        // Undo (the web's Z): the note comes back from the trash.
+                        dev.taskdesk.mobile.SettingsUndo.record(tr("Forgot a memory note"), "memory:forget:${n.name}") { call("/api/memory/notes/${enc(n.name)}/restore", "POST", emptyMap()); gone = null; load() }
+                    }
+                },
                 onSaved = { scope.launch { load() }; note = Note(true, tr("Saved \"{name}\".", "name" to n.name)) })
         }
 
@@ -376,7 +385,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
                 busy = true
                 scope.launch {
                     runCatching { call.send<MemoryImport>("/api/memory/import") }
-                        .onSuccess { r -> val k = r.imported.size + r.updated.size; note = Note(true, if (k == 0) tr("Nothing new in the models' own memories.") else if (k == 1) tr("{n} note imported from the models' own memories.", "n" to k) else tr("{n} notes imported from the models' own memories.", "n" to k)); load() }
+                        .onSuccess { r -> val k = r.imported.size + r.updated.size; note = Note(true, if (k == 0) tr("Nothing new in the models' own memories.") else plural("{n} note imported from the models' own memories.", "{n} notes imported from the models' own memories.", k)); load() }
                         .onFailure { note = failed(it) }
                     busy = false
                 }
@@ -384,7 +393,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         }
         val l = s.lint
         val issues = listOfNotNull(
-            l.duplicates.size.takeIf { it > 0 }?.let { if (it == 1) tr("{n} pair that looks like duplicates", "n" to 1) else tr("{n} pairs that look like duplicates", "n" to it) },
+            l.duplicates.size.takeIf { it > 0 }?.let { plural("{n} pair that looks like duplicates", "{n} pairs that look like duplicates", it) },
             l.tooLong.size.takeIf { it > 0 }?.let { tr("{n} too long", "n" to it) },
             l.gonePaths.size.takeIf { it > 0 }?.let { tr("{n} with a path that is gone", "n" to it) },
             l.secrets?.size?.takeIf { it > 0 }?.let { tr("{n} with a secret", "n" to it) },
@@ -394,8 +403,13 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         if (s.trash.isNotEmpty()) {
             LabeledRow(tr(M.TRASH), tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days."))
             s.trash.take(8).forEach { t ->
-                LabeledRow(t.name, dev.taskdesk.mobile.UsageRules.dateText(t.at)) {
-                    if (s.notes.none { it.name == t.name }) TextButton(onClick = { act { call("/api/memory/notes/${enc(t.name)}/restore", "POST", emptyMap()); load(); note = Note(true, tr("\"{name}\" is back.", "name" to t.name)) } }, enabled = !offline) { Text(tr("Restore")) }
+                LabeledRow(t.name, shortDay(t.at)) {
+                    if (s.notes.none { it.name == t.name }) TextButton(onClick = {
+                        act {
+                            call("/api/memory/notes/${enc(t.name)}/restore", "POST", emptyMap()); load(); note = Note(true, tr("\"{name}\" is back.", "name" to t.name))
+                            dev.taskdesk.mobile.SettingsUndo.record(tr("Restored a memory note")) { call("/api/memory/notes/${enc(t.name)}", "DELETE", null); load() }
+                        }
+                    }, enabled = !offline) { Text(tr("Restore")) }
                 }
             }
         }
@@ -439,13 +453,13 @@ private fun MemoryNoteRow(call: SettingsCall, n: MemoryNoteMeta, open: Boolean, 
                 }
             }
         }
-        if (open && f != null && editing) NoteEditor(call, f, offline, onCancel = { editing = false }) { editing = false; onSaved() }
+        if (open && f != null && editing) NoteEditor(call, f, offline, onCancel = { editing = false }) { _, _ -> editing = false; onSaved() }
     }
 }
 
 /** The editor of one note (new or existing): type, one-line description, the text (web NoteEditor). */
 @Composable
-private fun NoteEditor(call: SettingsCall, note: MemoryNote?, offline: Boolean, onCancel: () -> Unit, onSaved: (String) -> Unit) {
+private fun NoteEditor(call: SettingsCall, note: MemoryNote?, offline: Boolean, onCancel: () -> Unit, onSaved: (name: String, created: Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     // Each note under its own key: after a turn the list loads again, and text must not land in another note.
     val key = "note:${note?.name}"
@@ -469,7 +483,7 @@ private fun NoteEditor(call: SettingsCall, note: MemoryNote?, offline: Boolean, 
             saving = true
             scope.launch {
                 runCatching { call.send<NameAnswer>("/api/memory/notes", buildMap { note?.name?.let { put("name", it) }; put("type", type); put("description", description); put("body", body); if (similar) put("new", true) }) }
-                    .onSuccess { onSaved(it.name) }
+                    .onSuccess { onSaved(it.name, it.created) }
                     .onFailure { e -> err = e.message; if (e.message?.contains("nearly the same") == true) similar = true }
                 saving = false
             }
@@ -490,17 +504,10 @@ private fun waStateText(state: String, linked: Boolean, number: String?): Pair<S
     else -> tr("Not linked") to false
 }
 
-/** A phone number as WhatsApp keys it (web waNumber, the server's normalizeNumber): digits with the country code, else null. */
-internal fun waNumber(raw: String): String? {
-    var d = raw.filter { it in '0'..'9' || it == '+' }
-    d = if (d.startsWith("+")) d.drop(1) else if (d.startsWith("00")) d.drop(2) else d
-    d = d.filter { it in '0'..'9' }
-    return d.takeIf { Regex("^[1-9][0-9]{6,14}$").matches(it) }
-}
-
 /** What Messenger apps shows: whether the personal assistant is on, and the messengers the server offers while it is. */
 internal data class ChatApps(val assistant: Boolean, val apps: List<ChatApp>)
 
+// COMPAT-UNTIL 2027-07-12: older servers without the messenger settings
 /**
  * The messengers Messenger apps lists (the web's `chatApps`): none while the personal assistant is off (its own switch on top
  * of the page, else in use), then WhatsApp where the server runs it and the other messengers the server offers. null
@@ -793,17 +800,10 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
         }
     }
     fun saveAllow(list: List<String>, after: () -> Unit = {}) = run("/api/whatsapp/allow", mapOf("numbers" to list), tr("Saved who may write to the assistant."), after)
-    fun saveMine() {
-        val n = waNumber(mine)
-        if (n == null) { note = Note(false, tr("Write your number with its country code, e.g. +1 555 0100.")); return }
-        saveAllow(listOf(n)) { mine = "" }
-    }
-    // The person's own WhatsApp (the number they write from) can never be the linked one; the server refuses it too.
-    fun link(allow: List<String>) {
-        val n = if (byCode) waNumber(phone) else null
-        if (n != null && n in allow) { note = Note(false, tr("That is your own WhatsApp number. Link the second WhatsApp with its own number instead.")); return }
-        run("/api/whatsapp/link", mapOf("phone" to if (byCode) phone else null))
-    }
+    // Numbers go as typed: the server keeps them in the one form (server/phonenumber.ts), refuses a wrong one or the own
+    // number as the linked one, and the page shows what it answers.
+    fun saveMine() = saveAllow(listOf(mine)) { mine = "" }
+    fun link() = run("/api/whatsapp/link", mapOf("phone" to if (byCode) phone else null))
     ColumnPage(SettingsTree.Chats.WHATSAPP, onBack) {
         val s = st ?: run { NoteRow(note); if (note == null) SkeletonRows(3); return@ColumnPage }
         val linked = s.state == "connected" || s.number != null
@@ -858,7 +858,7 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
                         PickRow(tr("How"), if (byCode) "code" else "qr", listOf("qr" to tr("QR code"), "code" to tr("Code by phone number"))) { byCode = it == "code" }
                         if (byCode) Field(phone, { phone = it }, tr("The second number"), "+1 555 0100", keyboard = KeyboardType.Phone)
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                            Button(onClick = { link(s.allow) }, enabled = !busy && !offline && (!byCode || phone.isNotBlank())) {
+                            Button(onClick = { link() }, enabled = !busy && !offline && (!byCode || phone.isNotBlank())) {
                                 Text(if (busy) tr("Starting…") else if (byCode) tr("Get the code") else tr("Show the QR code"))
                             }
                         }
@@ -930,7 +930,7 @@ private fun ShareLine(call: SettingsCall, number: String?, others: List<PersonRe
     }
     made?.let { (person, inv) ->
         val name = others.firstOrNull { it.id == person }?.name ?: person
-        val until = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withLocale(I18n.locale).format(java.time.Instant.ofEpochMilli(inv.until.toLong()).atZone(java.time.ZoneId.systemDefault()))
+        val until = dev.taskdesk.mobile.DateText.stamp(inv.until.toLong())
         LabeledRow(tr("Code for {name}", "name" to name), sub = tr("Valid until {when}", "when" to until))
         CodeBox(inv.code)
         SetFoot(number?.let { tr("They send it from their WhatsApp to {number}.", "number" to "+$it") } ?: tr("They send it from their WhatsApp to this number."))
@@ -1046,7 +1046,7 @@ internal fun SecretsPage(call: SettingsCall, offline: Boolean, onBack: () -> Uni
         else if (failedMoves.size == 1) NoteRow(Note(false, tr("The key {name} could not move into the vaults yet. Dreamshift tries again at its next start; until then it works from where it was.", "name" to failedMoves[0].name)))
         else if (failedMoves.isNotEmpty()) NoteRow(Note(false, tr("{n} keys could not move into the vaults yet ({names}). Dreamshift tries again at its next start; until then they work from where they were.", "n" to failedMoves.size, "names" to failedMoves.joinToString(", ") { it.name })))
         // As on the iPhone: no filter over an empty list, and one key reads in the singular.
-        if (p.secrets.isNotEmpty()) Field(q, { q = it }, if (p.secrets.size == 1) tr("Filter 1 key") else tr("Filter {n} keys", "n" to p.secrets.size))
+        if (p.secrets.isNotEmpty()) Field(q, { q = it }, plural("Filter 1 key", "Filter {n} keys", p.secrets.size))
         if (p.secrets.isEmpty() && !creating) Plain(tr("No keys yet. Agents store keys here with “dreamshift secret set”, and connectors ask for theirs."))
         val s = q.trim().lowercase()
         val rows = sortSecrets(p.secrets.filter { r -> s.isEmpty() || (listOf(r.name, r.title, r.service) + r.usedBy.map { it.label }).any { it.lowercase().contains(s) } })
@@ -1220,10 +1220,9 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
 
 private fun curlExample(url: String) = "curl -X POST '$url' -H 'Content-Type: application/json' -d '{\"title\":\"CI failed\",\"text\":\"Build #42 failed on main\"}'" // i18n-ignore: a command
 
-/** The webhook just created, with its secret URL. In memory only, never in the saved state: a turned phone still shows it
- *  (same [visit] of the page), leaving the page does not bring it back. */
-private data class NewWebhook(val visit: String, val name: String, val url: String)
-private var newWebhook by mutableStateOf<NewWebhook?>(null)
+/** The webhook just created, with its secret URL. In memory only, never in the saved state (the server keeps just its
+ *  hash): turning the phone keeps the page (the manifest's configChanges), leaving it does not bring the URL back. */
+private data class NewWebhook(val name: String, val url: String)
 
 /**
  * Settings › Webhooks (web WebhooksPane): the new URL once (Copy URL, Copy curl), the active webhooks with replies on or
@@ -1237,8 +1236,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
     var items by remember { mutableStateOf<List<WebhookItem>?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var privateBase by remember { mutableStateOf(false) }
-    val visit = rememberSaveable { java.util.UUID.randomUUID().toString() }
-    val created = newWebhook?.takeIf { it.visit == visit }
+    var created by remember { mutableStateOf<NewWebhook?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     var cwd by rememberSaveable { mutableStateOf("") }
@@ -1259,21 +1257,21 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
         busy = true; error = null
         scope.launch {
             runCatching { call.send<WebhookCreated>("/api/webhooks", buildMap { put("name", name.trim()); if (cwd.isNotBlank()) put("cwd", cwd.trim()); put("allowReply", allowReply) }) }
-                .onSuccess { r -> items = listOf(r.webhook) + items.orEmpty(); newWebhook = NewWebhook(visit, r.webhook.name, r.url); adding = false; if (r.public == false) privateBase = true; name = ""; cwd = ""; allowReply = false }
+                .onSuccess { r -> items = listOf(r.webhook) + items.orEmpty(); created = NewWebhook(r.webhook.name, r.url); adding = false; if (r.public == false) privateBase = true; name = ""; cwd = ""; allowReply = false }
                 .onFailure { error = it.message }
             busy = false
         }
     }
     ColumnPage(tr(SettingsTree.section("webhooks").key), onBack) {
-        if (privateBase) NoteRow(Note(false, tr("This address is reachable only on your private network (the Dreamshift network), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")))
+        if (privateBase) NoteRow(Note(false, tr("This address is reachable only on your private network (the Dreamshift network), so CI or Sentry on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")))
         NoteRow(note)
-        created?.let { (_, n, url) ->
+        created?.let { (n, url) ->
             Head(tr(W.NEW_URL))
             LabeledRow(n, url, mono = false)
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { copy(url, tr("Webhook URL copied")) }) { Text(tr("Copy URL")) }
                 OutlinedButton(onClick = { copy(curlExample(url), tr("curl example copied")) }) { Text(tr("Copy curl")) }
-                TextButton(onClick = { newWebhook = null }) { Text(tr("Done")) }
+                TextButton(onClick = { created = null }) { Text(tr("Done")) }
             }
             SetFoot(tr("This secret URL is shown once. Copy it now — Dreamshift stores only a hash of the token."))
         }
@@ -1285,7 +1283,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
             loadError != null -> LabeledRow(loadError!!) { OutlinedButton(onClick = { scope.launch { load() } }) { Text(tr("Try again")) } }
             list!!.isEmpty() -> InfoRow(tr("No incoming webhooks yet"), tr("Off"))
             else -> list.forEach { item ->
-                LabeledRow(item.name, "${item.prefix}…${item.cwd?.let { " · $it" } ?: ""} · ${if (item.useCount == 1) tr("1 use") else tr("{n} uses", "n" to item.useCount)}")
+                LabeledRow(item.name, "${item.prefix}…${item.cwd?.let { " · $it" } ?: ""} · ${plural("1 use", "{n} uses", item.useCount)}")
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         working = item.id
@@ -1309,7 +1307,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
             }
         }
         if (!adding) SettingsRow(tr(W.NEW_WEBHOOK), enabled = !offline) { adding = true }
-        SetFoot(tr("Start a chat from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Dreamshift (a reverse proxy with a public name)."))
+        SetFoot(tr("Start a chat from CI, Sentry or any service that posts JSON. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Dreamshift (a reverse proxy with a public name)."))
 
         if (adding) {
             Head(tr(W.CREATE))
@@ -1579,8 +1577,8 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
             val hip = homeIp
             val counts = r?.sites?.values?.groupingBy { it }?.eachCount().orEmpty()
             val residential = if (hip == null || r == null) tr("Loading…") else (
-                listOf(if (!hip.set) tr("Not set up") else if (hip.always) tr("On for every site") else if (counts["careful"] == 1) tr("On for 1 site") else tr("On for {n} sites", "n" to (counts["careful"] ?: 0))) +
-                    counts.entries.filter { it.key != "careful" }.map { if (it.value == 1) tr("1 site through {exit}", "exit" to exitName(it.key, true)) else tr("{n} sites through {exit}", "n" to it.value, "exit" to exitName(it.key, true)) }
+                listOf(if (!hip.set) tr("Not set up") else if (hip.always) tr("On for every site") else plural("On for 1 site", "On for {n} sites", counts["careful"] ?: 0)) +
+                    counts.entries.filter { it.key != "careful" }.map { plural("1 site through {exit}", "{n} sites through {exit}", it.value, "exit" to exitName(it.key, true)) }
                 ).joinToString(" · ")
             SettingsRow(tr(B.RESIDENTIAL_IP), value = residential, loading = (hip == null || r == null) && error == null) { residentialOpen = true }
             NoteRow(note)

@@ -15,6 +15,7 @@
 // unguarded jobs cannot reach it. Live grants are kept there too (they are signed and end by themselves), so an update
 // of Dreamshift on the Mac does not ask the person again; a revoke, a new pairing or Turn off removes them.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -48,22 +49,15 @@ function load(): Saved {
     if (typeof v?.mac === 'string' && v.mac.length >= 16) return v;
     throw new Error('no Mac id in it');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
-      setAside(FILE, e);
-      broken = true;
-    }
+    broken = setAside(FILE, e) !== null;
   }
   const v: Saved = { mac: randomBytes(12).toString('hex'), ...(broken ? { on: true } : {}) };
   save(v);
   return v;
 }
-/** Through a temp file and a rename, so a stop in the middle of a save leaves the old file, not a cut-off one. */
+/** Written whole, so a stop in the middle of a save leaves the old file, not a cut-off one. */
 function save(v: Saved) {
-  fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  const tmp = `${FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(v, null, 1), { mode: 0o600 });
-  fs.chmodSync(tmp, 0o600);
-  fs.renameSync(tmp, FILE);
+  writeFileAtomic(FILE, JSON.stringify(v, null, 1), { mode: 0o600 });
 }
 
 export const guardFile = () => FILE;

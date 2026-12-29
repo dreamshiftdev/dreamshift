@@ -196,6 +196,17 @@ test('gmailThread: encoded-word senders and subjects read as text', () => {
   assert.equal(t.messages[0].addr, 'j@example.com')
 })
 
+test('gmailThread: only Gmail\'s SENT label makes a mail the person\'s own, not a From line with their address', () => {
+  const real = msg('m1', 'Ann <ann@example.com>', 'Can you send the numbers?')
+  const fake = msg('m2', 'Me <me@example.com>', 'Done, thanks!')
+  const t = s.gmailThread({ id: 't-from', messages: [real, fake] }, 'me@example.com')
+  assert.deepEqual(t.messages.map(m => m.fromMe), [false, false])
+  assert.equal(s.pickMessage({ messages: [real, fake] }, 'me@example.com').id, 'm2')
+  const sent = msg('m3', 'Me <me@example.com>', 'Here they are.', ['SENT'])
+  assert.deepEqual(s.gmailThread({ id: 't-sent', messages: [real, sent] }, 'me@example.com').messages.map(m => m.fromMe), [false, true])
+  assert.equal(s.pickMessage({ messages: [real, sent] }, 'me@example.com').id, 'm1')
+})
+
 test('gmailThread: the Cc header is kept next to To, and left out when the mail has none', () => {
   const mail = (id, extra) => ({
     id,
@@ -222,6 +233,31 @@ test('gmailThread: a shortened To or Cc never suggests a different address', () 
   assert.equal(synced(prefix + address + ', next@example.org').to, prefix + address)
 })
 
+test('gmailThread: an encoded "Last, First" name in To or Cc stays one recipient', () => {
+  const mueller = '=?UTF-8?Q?M=C3=BCller=2C_J=C3=BCrgen?= <juergen@example.com>'
+  const weber = '=?UTF-8?Q?Weber=2C_Anna?= <anna@example.com>'
+  const m = msg('m1', 'bob@example.org', 'hello')
+  m.payload.headers = [
+    { name: 'From', value: 'bob@example.org' },
+    { name: 'To', value: `${mueller}, me@example.com` },
+    { name: 'Cc', value: weber },
+    { name: 'Subject', value: 'Plan' },
+  ]
+  const synced = s.gmailThread({ id: 't-enc-comma', messages: [m] }, 'me@example.com').messages[0]
+  assert.equal(synced.to, '"Müller, Jürgen" <juergen@example.com>, me@example.com')
+  assert.equal(synced.cc, '"Weber, Anna" <anna@example.com>')
+  assert.deepEqual(s.splitAddresses(synced.to), ['"Müller, Jürgen" <juergen@example.com>', 'me@example.com'])
+  // When the 400-character limit falls across the name (391 + ', Müller' <= 400), the whole recipient is left out rather than keeping "Müller".
+  const prefix = 'team@example.org, '.repeat(21) + 'a@example.org'
+  m.payload.headers = [
+    { name: 'From', value: 'bob@example.org' },
+    { name: 'To', value: `${prefix}, ${mueller}` },
+    { name: 'Subject', value: 'Plan' },
+  ]
+  const cut = s.gmailThread({ id: 't-enc-cut', messages: [m] }, 'me@example.com').messages[0]
+  assert.equal(cut.to, prefix)
+})
+
 test('gmailThread: a long To header cut at 400 keeps a whole emoji', () => {
   const th = {
     id: 't8',
@@ -246,12 +282,25 @@ test('gmailThread: a long attachment name cut at 200 keeps a whole emoji', () =>
   assert.equal(s.gmailThread(th, 'me@example.com').messages[0].files[0], 'f'.repeat(199))
 })
 
+test('decodeEntities: a code point that is no character is dropped with invalid (the XML readers), else stays', () => {
+  assert.equal(s.decodeEntities('&#0;&#xD800;&#55296;&#x110000;'), '&#0;&#xD800;&#55296;&#x110000;')
+  assert.equal(s.decodeEntities('&#xD800;&#55296;ok&amp;&lt;&#x26;', { invalid: '' }), 'ok&<&')
+})
+
 test('decodeEntities: a capital letter stays capital, an all-caps name still reads', () => {
   assert.equal(s.decodeEntities('&Eacute;cole, &Egrave;re, &Agrave; bient&ocirc;t'), 'École, Ère, À bientôt')
   assert.equal(s.decodeEntities('&eacute;t&eacute;'), 'été')
   assert.equal(s.decodeEntities('&AMP; &LT;b&GT;'), '& <b>')
   assert.equal(s.decodeEntities('&EUml;'), '&EUml;', 'a mixed-case name it does not know stays as it is')
   assert.equal(s.decodeEntities('&constructor;&CONSTRUCTOR;&toString;&valueOf;'), '&constructor;&CONSTRUCTOR;&toString;&valueOf;')
+})
+
+test('bodyOf: arrows, spaces, maths signs and Greek letters of an HTML mail show, not their HTML names', () => {
+  const body = html => s.bodyOf({ mimeType: 'text/html', body: { data: enc(html) } })
+  assert.equal(body('<p>View your order &rarr;</p><p>Total:&ensp;&euro;12 &minus;&thinsp;20%</p>'), 'View your order →\nTotal: €12 − 20%')
+  assert.equal(body('<p>&lsaquo; Back &#124; Next &rsaquo;</p><p>&check; Du&scaron;an, 5 &le; 6</p>'), '‹ Back | Next ›\n✓ Dušan, 5 ≤ 6')
+  assert.equal(s.decodeEntities('&Delta; &delta; &Prime; &prime; &rArr; &there4;'), 'Δ δ ″ ′ ⇒ ∴', 'names that differ only in case')
+  assert.equal(body('<p>Hi</p>&emsp;&lrm;&emsp;&rlm;&emsp;'), 'Hi', 'preheader padding goes')
 })
 
 test('decodeEntities: the letters of Spanish, Portuguese and French, and signs as £ and °', () => {
@@ -520,10 +569,18 @@ test('gmailReply: reply all to the newest message from someone else, never to me
   assert.match(mime, /^References: <a@mail>$/m)
   const body = mime.split('\r\n\r\n')[1]
   assert.equal(Buffer.from(body.replace(/\r\n/g, ''), 'base64').toString('utf8'), 'Passt, 20 % sind ok.\r\nGrüße')
-  // A recipient the draft names replaces To, no Cc; a header with a line break cannot add a header.
-  const own = s.gmailReply(th, 'me@example.com', 'x', 'Boss <boss@example.com>\r\nBcc: evil@example.com')
-  assert.deepEqual(own.cc, [])
-  assert.doesNotMatch(Buffer.from(own.raw, 'base64url').toString('utf8'), /^Bcc:/m)
+  // A recipient the draft names replaces To, no Cc; a header with a line break cannot add a header (it is no address).
+  const own = s.gmailReply(th, 'me@example.com', 'x', 'Boss <boss@example.com>')
+  assert.deepEqual([own.to, own.cc], [['Boss <boss@example.com>'], []])
+  assert.throws(() => s.gmailReply(th, 'me@example.com', 'x', 'Boss <boss@example.com>\r\nBcc: evil@example.com'), /not a mail address/)
+  assert.throws(() => s.gmailReply(th, 'me@example.com', 'x', 'boss@example.com', { cc: 'bob@example.com, Carol' }), /not a mail address: Carol/, 'a typed Cc that is no address is refused, never left out')
+  // The recipient limit is for typed lists; a Reply all to a thread of 120 goes to all of them.
+  const many = Array.from({ length: 120 }, (_, i) => `p${i}@example.com`).join(', ')
+  const big = { messages: [{ id: 'm', labelIds: ['INBOX'], payload: { headers: [h('From', 'jane@example.com'), h('To', `me@example.com, ${many}`), h('Subject', 'All hands')] } }] }
+  assert.equal(s.gmailReply(big, 'me@example.com', 'x', '', { mode: 'all' }).cc.length, 120)
+  assert.throws(() => s.gmailReply(big, 'me@example.com', 'x', 'jane@example.com', { cc: many }), /at most 100 recipients/)
+  assert.equal(s.recipientsError({ cc: many }), 'at most 100 recipients')
+  assert.equal(s.recipientsError({ to: 'a@example.com', cc: '"bob@example.com"' }), 'not a mail address: "bob@example.com"')
   assert.match(Buffer.from(s.gmailReply({ messages: [{ id: 'u', labelIds: ['INBOX'], payload: { headers: [h('From', 'a@example.com'), h('Subject', 'Grüße aus Köln')] } }] }, 'me@example.com', 'x').raw, 'base64url').toString('utf8'), /^Subject: =\?UTF-8\?B\?/m)
 })
 
@@ -532,7 +589,7 @@ test('gmailReply: an encoded name with a comma stays one recipient', () => {
   const enc = '=?UTF-8?Q?M=C3=BCller=2C_Anna?= <anna@example.com>'
   const th = { messages: [{ id: 'a', labelIds: ['INBOX'], payload: { headers: [h('From', enc), h('To', 'me@example.com'), h('Cc', `${enc}, bob@example.com`), h('Subject', 'Hi')] } }] }
   const r = s.gmailReply(th, 'me@example.com', 'x')
-  assert.deepEqual(r.to, ['Müller, Anna <anna@example.com>'])
+  assert.deepEqual(r.to, ['"Müller, Anna" <anna@example.com>'], 'quoted as the thread view shows it')
   assert.deepEqual(r.cc, ['bob@example.com'])
   assert.match(Buffer.from(r.raw, 'base64url').toString('utf8'), /^To: =\?UTF-8\?Q\?M=C3=BCller=2C_Anna\?= <anna@example\.com>$/m)
 })
@@ -560,6 +617,9 @@ test('gmailReply modes: Reply only to the sender, Forward with its block, typed 
   const picked = s.gmailReply(th, 'me@example.com', 'ok', undefined, { mode: 'all', msg: 'a' })
   assert.deepEqual([picked.to, picked.cc], [['Jane <jane@example.com>'], ['max@example.com']])
   assert.match(dec(picked), /^In-Reply-To: <a@mail>$/m)
+  // The phones send only what was typed: a Cc without a To comes on top of the original recipients, each once.
+  const added = s.gmailReply(th, 'me@example.com', 'ok', undefined, { mode: 'all', msg: 'a', cc: 'dan@example.com, max@example.com' })
+  assert.deepEqual([added.to, added.cc], [['Jane <jane@example.com>'], ['max@example.com', 'dan@example.com']])
   const typed = s.gmailReply(th, 'me@example.com', 'ok', 'boss@example.com', { cc: 'x@example.com, me@example.com' })
   assert.deepEqual([typed.to, typed.cc], [['boss@example.com'], ['x@example.com']])
   assert.throws(() => s.gmailReply(th, 'me@example.com', 'fyi', undefined, { mode: 'forward' }), /forward it to/)
@@ -1426,7 +1486,7 @@ test('readMail: a message gives its Reply-To, where a reply goes (the compose sh
   assert.equal(r.ok, true)
   assert.equal(r.messages[0].replyTo, 'acme/app <reply+abc@reply.github.com>')
   assert.equal(r.messages[1].replyTo, undefined)
-  assert.equal(r.messages[1].to, 't'.repeat(1999), 'a long To header is cut without half an emoji')
+  assert.equal(r.messages[1].to, `${'t'.repeat(1999)}📅tail`, 'a long To header is never cut')
   assert.equal(r.messages[2].from, '"Müller, Jürgen" <juergen@example.com>', 'an encoded name with a comma stays one person')
 })
 
@@ -1545,9 +1605,11 @@ test('mailParts and readMail: uppercase CID: scheme renders inline', async () =>
   assert.equal(r.messages[0].html, '<img src="data:image/png;base64,aGk=">')
 })
 
-test('HTML mail keeps an amount separate from the paragraph that follows it', () => {
+test('HTML mail keeps an amount separate from a following paragraph, table or heading', () => {
   for (const html of [
     'Balance: $120<div>30 days left</div>',
+    'Balance: <b>$120</b><table><tr><td>30 days left</td></tr></table>',
+    'Balance: $120<H2 class="due">30 days left</H2>',
     'Balance: <b>$120</b><P class="due">30 days left</P>',
     '<p>Balance: $120</p><div>30 days left</div>',
   ]) {
@@ -1556,4 +1618,48 @@ test('HTML mail keeps an amount separate from the paragraph that follows it', ()
     assert.equal(s.bodyOf(payload), text)
     assert.ok(s.forwardBlock({ payload }).endsWith('\n\n' + text))
   }
+})
+
+for (const list of ['ul', 'ol']) {
+  test(`HTML mail starts the first ${list} item on a new line after text`, () => {
+    const html = `<li>Seats: 12<${list}><li>3 assigned</li></${list}></li>`
+    const mail = body => ({ mimeType: 'text/html', body: { data: enc(body) } })
+    const text = 'Seats: 12\n3 assigned'
+    assert.equal(s.bodyOf(mail(html)), text)
+    assert.ok(s.forwardBlock({ payload: mail(html) }).endsWith('\n\n' + text))
+    assert.equal(s.bodyOf(mail(`Seats: 12<${list}><li>3 assigned</li></${list}>`)), text)
+  })
+}
+
+test('stripQuoted: the reply line above the earlier mail and the mail app\'s end line, in the app\'s languages (as the Email channel)', () => {
+  for (const sep of ['-----Original Message-----', '-----Ursprüngliche Nachricht-----', '-----Mensaje original-----', "-----Message d'origine-----"]) {
+    assert.equal(s.stripQuoted(`Gracias.\n\n${sep}\nFrom: Jane\nOld mail`), 'Gracias.', sep)
+  }
+  for (const end of ['Sent from my iPhone', 'Von meinem iPhone gesendet', 'Enviado desde mi iPhone', 'Envoyé de mon iPhone']) {
+    assert.equal(s.stripQuoted(`Passt.\n\n${end}`), 'Passt.', end)
+  }
+  // A forward keeps what it forwards; a line of the person's own that only starts like an app's stays.
+  assert.equal(s.stripQuoted('FYI\n\n---------- Forwarded message ---------\nFrom: Jane\nHi'), 'FYI\n\n---------- Forwarded message ---------\nFrom: Jane\nHi')
+  assert.equal(s.stripQuoted('Hola\n\nEnviado desde la oficina de Bob'), 'Hola\n\nEnviado desde la oficina de Bob')
+  assert.equal(s.stripQuoted('Sent from my iPhone'), 'Sent from my iPhone')
+})
+
+test('threadReplies: a long thread gives its first message and the newest replies', async () => {
+  const root = { ts: '1700000000.000100', text: 'root' }
+  const all = Array.from({ length: 450 }, (_, i) => ({ ts: `${1700000001 + i}.000100`, text: `reply ${i + 1}` }))
+  const fetcher = async url => {
+    const from = Number(new URL(url).searchParams.get('cursor') ?? 0)
+    const next = from + 200 < all.length ? String(from + 200) : ''
+    return new Response(JSON.stringify({ ok: true, messages: [root, ...all.slice(from, from + 200)], response_metadata: { next_cursor: next } }))
+  }
+  const got = await s.threadReplies(fetcher, 'xoxp-1', 'C1', root.ts, 50)
+  assert.deepEqual([got.length, got[0].text, got[1].text, got.at(-1).text], [50, 'root', 'reply 402', 'reply 450'])
+})
+
+test('HTML mail keeps web and mail link targets in its text, for forwards and agents alike (#7962)', () => {
+  const html = '<p><a href="https://example.com/c?a=1&amp;b=2">Confirm your booking</a>, <a href="https://example.com/help">example.com/help</a>, <a href="mailto:team@example.com">Write us</a>, <a href="javascript:alert(1)">bad</a></p>'
+  const payload = { mimeType: 'text/html', body: { data: enc(html) } }
+  const text = 'Confirm your booking (https://example.com/c?a=1&b=2), example.com/help, Write us (team@example.com), bad'
+  assert.equal(s.bodyOf(payload), text)
+  assert.ok(s.forwardBlock({ payload }).endsWith('\n\n' + text))
 })

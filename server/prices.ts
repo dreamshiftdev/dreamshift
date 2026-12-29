@@ -5,12 +5,13 @@
 // A built-in table for the Claude models is the fallback while no list was fetched. Pure parts tested in
 // prices.test.ts.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 
 /** $ per million tokens: new input, output, cache read, cache write (5 min), cache write (1 h). */
 export type Price = { i: number; o: number; cr: number; cw: number; c1: number };
-/** A model's price, and a higher one from `min` prompt tokens on (OpenRouter's `overrides`). */
-export type ModelPrice = Price & { over?: Price & { min: number } };
+/** A model's price, and the next one from `min` prompt tokens on (OpenRouter's `overrides`), which may have a next one too. */
+export type ModelPrice = Price & { over?: ModelPrice & { min: number } };
 export type PriceList = { fetched: number; source: string; models: Record<string, ModelPrice> };
 
 export const SOURCE = 'https://openrouter.ai/api/v1/models';
@@ -52,8 +53,11 @@ export function parseOpenRouter(body: unknown, now = Date.now()): PriceList {
     if (!m?.id || !m.pricing || m.id.includes(':')) continue;
     const base = fromOr(m.pricing);
     if (base.i <= 0 && base.o <= 0) continue;
-    const ov = m.pricing.overrides?.find((x) => typeof x.min_prompt_tokens === 'number');
-    models[m.id.replace(/^~/, '')] = ov ? { ...base, over: { ...fromOr({ ...m.pricing, ...ov }), min: ov.min_prompt_tokens! } } : base;
+    // From the highest threshold down, so each price holds the next one.
+    let over: ModelPrice['over'];
+    for (const ov of (m.pricing.overrides ?? []).filter((x) => typeof x.min_prompt_tokens === 'number').sort((a, b) => b.min_prompt_tokens! - a.min_prompt_tokens!))
+      over = { ...fromOr({ ...m.pricing, ...ov }), min: ov.min_prompt_tokens!, ...(over ? { over } : {}) };
+    models[m.id.replace(/^~/, '')] = over ? { ...base, over } : base;
   }
   return { fetched: now, source: SOURCE, models };
 }
@@ -98,23 +102,24 @@ const lookups = new WeakMap<object, Map<string, ModelPrice | null>>();
 
 function lookup(list: PriceList | null, model: string): ModelPrice | null {
   if (isFree(model)) return FREE;
-  for (const c of candidates(model)) {
+  const names = candidates(model);
+  for (const c of names) {
     const hit = list?.models[c];
     if (hit) return hit;
   }
-  const normalized = model.trim().toLowerCase().replace(/\[1m\]$/, '');
-  if (!isClaude(normalized)) {
+  // The model's own name, as candidates makes it (no [1m], no :variant).
+  const bare = names[0];
+  if (!isClaude(bare)) {
     // An OpenRouter id the list names under its vendor only (`kimi-k3.1-pro` for `moonshotai/kimi-k3.1-pro`).
-    const tail = normalized.replace(/:[\w-]+$/, '');
-    const key = list && !tail.includes('/') ? Object.keys(list.models).find((k) => k.endsWith(`/${tail}`)) : undefined;
+    const key = list && !bare.includes('/') ? Object.keys(list.models).find((k) => k.endsWith(`/${bare}`)) : undefined;
     return key ? list!.models[key] : null;
   }
-  return BUILTIN.find(([re]) => re.test(normalized))?.[1] ?? null;
+  return BUILTIN.find(([re]) => re.test(bare))?.[1] ?? null;
 }
 
-/** The price that applies to one call: the long-prompt price once the prompt reaches its threshold. */
+/** The price that applies to one call: the long-prompt price with the highest threshold the prompt reaches. */
 export function priceFor(mp: ModelPrice, promptTokens: number): Price {
-  return mp.over && promptTokens >= mp.over.min ? mp.over : mp;
+  return mp.over && promptTokens >= mp.over.min ? priceFor(mp.over, promptTokens) : mp;
 }
 
 // ---- the list on disk and its refresh ----
@@ -151,12 +156,7 @@ export async function refreshPrices(fetcher: typeof fetch = fetch): Promise<void
       const list = parseOpenRouter(await r.json());
       if (Object.keys(list.models).length < 20) throw new Error('too few models');
       cached = list;
-      if (dataDir) {
-        fs.mkdirSync(path.dirname(fileOf(dataDir)), { recursive: true });
-        const tmp = `${fileOf(dataDir)}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(list));
-        fs.renameSync(tmp, fileOf(dataDir));
-      }
+      if (dataDir) writeFileAtomic(fileOf(dataDir), JSON.stringify(list));
     } catch (e) {
       console.error(`[prices] could not fetch the price list: ${(e as Error).message}`);
     } finally {

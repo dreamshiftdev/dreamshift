@@ -76,6 +76,20 @@ test('Windows starts one process for the server: Cua Driver\'s MCP server, by it
   assert.equal(a.toolSpawn({ script: 'cua-driver mcp' }, exe), null);
 });
 
+test('Linux starts Cua Driver by the path the app found, with no login shell; everything else through the shell', () => {
+  const exe = '/home/alice/.local/share/taskdesk/cua-driver/0.76.3/cua-driver';
+  const fish = '/usr/bin/fish';
+  // No shell: a login profile that prints would break the MCP server's JSON-RPC on stdout, and fish has no `c=$(…)`.
+  assert.deepEqual(a.procSpawn({ argv: ['cua-driver', 'mcp'], cuaPath: exe, shell: fish }), { bin: exe, args: ['mcp'] });
+  assert.deepEqual(a.procSpawn({ argv: ['cua-driver', '--version'], cuaPath: exe, shell: fish }), { bin: exe, args: ['--version'] });
+  // No driver found: the shell looks for one on the PATH, as before.
+  const none = a.procSpawn({ argv: ['cua-driver', 'mcp'], cuaPath: null, shell: '/bin/bash' });
+  assert.equal(none.bin, '/bin/bash');
+  assert.deepEqual(none.args.slice(-3), ['taskdesk', 'cua-driver', 'mcp']);
+  assert.deepEqual(a.procSpawn({ script: 'cua-driver mcp', argv: [], cuaPath: exe, shell: '/bin/bash' }), { bin: '/bin/bash', args: ['-lc', 'cua-driver mcp'] });
+  assert.equal(a.procSpawn({ argv: ['claude', '-p'], cuaPath: exe, shell: '/bin/bash' }).bin, '/bin/bash');
+});
+
 test('file actions only; the kit\'s actions need the Mac', () => {
   assert.match(a.checkFileAction('kit.doctor', {}).error, /needs Dreamshift on a Mac/);
   assert.match(a.checkFileAction('file.write', { path: '/x' }).error, /content/);
@@ -594,4 +608,11 @@ test('awake: desktop app reports keep awake in hello and switches it on channel 
 test('a job task title cut at 200 keeps a whole emoji', () => {
   const a = require('./computeragent.cjs');
   assert.deepEqual(a.taskOf({ task: { id: 't1', title: `${'a'.repeat(199)}📅tail` } }), { id: 't1', title: 'a'.repeat(199) + '📅' });
+});
+
+test('a job from an older server without a task: the task id from its TASKDESK_TASK, else none', () => {
+  const a = require('./computeragent.cjs');
+  assert.deepEqual(a.taskOf({ t: 'run', command: 'ls', env: { TASKDESK_TASK: 't7' } }), { id: 't7', title: '' });
+  assert.deepEqual(a.taskOf({ t: 'run', command: 'ls' }), { id: '', title: '' });
+  assert.deepEqual(a.taskOf({ t: 'run', command: 'ls', task: 'not an object', env: null }), { id: '', title: '' });
 });

@@ -49,7 +49,7 @@ test('a file gets an address under its folder; the same folder keeps its token',
   const b = pv.localBrowserUrlFor(task, path.join(work, 'site/notes.md'));
   assert.match(a, /^\/local-browser\/[\w-]{22}\/index\.html$/);
   assert.equal(a.split('/')[2], b.split('/')[2]);
-  assert.match(pv.localBrowserUrlFor(task, `file://${work}/site`), /^\/local-browser\/[\w-]{22}\/$/);
+  assert.match(pv.localBrowserUrlFor(task, path.join(work, 'site')), /^\/local-browser\/[\w-]{22}\/$/);
   // Another task: a token of its own.
   assert.notEqual(pv.localBrowserUrlFor({ id: 't2', cwd: work }, 'site/index.html').split('/')[2], a.split('/')[2]);
   assert.ok(JSON.parse(fs.readFileSync(path.join(data, 'local-browser.json'), 'utf8')).length >= 2);
@@ -188,6 +188,26 @@ test('a video or a sound opens in a player that does not start by itself and can
   assert.match(song.body, /<audio controls[^>]*src="song\.mp3\?raw=1"/);
 });
 
+test('a video or sound opened alone from a home folder loads its media from ?raw=1', async () => {
+  fs.writeFileSync(path.join(work, 'lone-clip.mp4'), 'solo video');
+  fs.writeFileSync(path.join(work, 'lone-song.mp3'), 'solo audio');
+  for (const [file, tag, type, content] of [
+    ['lone-clip.mp4', 'video', 'video/mp4', 'solo video'],
+    ['lone-song.mp3', 'audio', 'audio/mpeg', 'solo audio'],
+  ] as const) {
+    const url = pv.localBrowserUrlFor(task, file, [work]);
+    const page = await get(url, { 'sec-fetch-dest': 'iframe' });
+    assert.equal(page.status, 200);
+    const src = new RegExp(`<${tag}[^>]*src="([^"]+)"`).exec(page.body)?.[1];
+    assert.equal(src, '?raw=1');
+    const resolved = new URL(src!, `http://x${url}`);
+    const media = await get(resolved.pathname + resolved.search, { 'sec-fetch-dest': tag });
+    assert.equal(media.status, 200);
+    assert.equal(media.h.get('content-type'), type);
+    assert.equal(media.body, content);
+  }
+});
+
 test('secret names', () => {
   for (const n of ['.git/config', 'a/.ssh/id_rsa', 'id_ed25519', 'x.key', 'prod.env', 'credentials.json', 'node_modules/x/index.js', 'secrets.yaml', 'db.sqlite'])
     assert.ok(pv.secretName(n), n);
@@ -264,12 +284,21 @@ test('a Markdown page is titled by its first heading, never by a # comment in a 
   assert.equal(title('Intro.\n\n```python\n# load the data\nimport csv\n```\n\n# Sales report\n'), 'Sales report');
   assert.equal(title('Sales report\n============\n'), 'Sales report');
   assert.equal(title('## Steps\n\n```bash\n# install the tools\npnpm install\n```\n'), 'notes.md');
+  const withHeader = pv.markdownPage('SKILL.md', '---\nname: release-notes\n---\n\n# Release notes\n', '');
+  assert.deepEqual([/<title>([^<]*)<\/title>/.exec(withHeader)?.[1], /<h2\b/.test(withHeader)], ['Release notes', false]);
 });
 
 test('a UTF-16 text file reads as text, as a UTF-16 CSV does (what Windows PowerShell writes for >) (#4715)', async () => {
   fs.writeFileSync(path.join(work, 'site/files.txt'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Grüße aus Köln\r\n', 'utf16le')]));
   const { body } = await get(pv.localBrowserUrlFor(task, 'site/files.txt'));
   assert.match(body, /<pre>Grüße aus Köln\r?\n/);
+});
+
+test('a text or Markdown file from an old Windows editor (Windows-1252) shows its umlauts and € (web/csvtext.ts)', async () => {
+  fs.writeFileSync(path.join(work, 'site/ansi.txt'), Buffer.from([0x4b, 0xf6, 0x6c, 0x6e, 0x20, 0x80, 0x35, 0x0d, 0x0a])); // "Köln €5"
+  assert.match((await get(pv.localBrowserUrlFor(task, 'site/ansi.txt'))).body, /<pre>Köln €5\r?\n/);
+  fs.writeFileSync(path.join(work, 'site/ansi.md'), Buffer.from([0x23, 0x20, 0x47, 0x72, 0xfc, 0xdf, 0x65, 0x0a])); // "# Grüße"
+  assert.match((await get(pv.localBrowserUrlFor(task, 'site/ansi.md'))).body, /<h1[^>]*>Grüße<\/h1>/);
 });
 
 test('unreadable parent folders or files report a permission error instead of "does not exist"', (t) => {

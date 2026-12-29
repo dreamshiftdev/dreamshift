@@ -17,10 +17,12 @@ import { getPerson, isMultiplayer } from './people.ts';
 import { isServer } from './mode.ts';
 import { cleanEnv } from './env.ts';
 import { devLogs, runAs, stopRunAs, tmpKeyForTask, unitActive, wrapperHasDev } from './runas.ts';
+import { signalGroup } from './capout.ts';
 import { getPlace, isMacPlace, isRemote } from './places.ts';
 import { previewCommand, previewStopCommand } from './prompts.ts';
 import { meshConfig } from './mesh.ts';
 import { createShare, deleteShare, devShareId, listShares, pauseShare, shareDeepLink } from './meshshare.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type DevConfig = {
   name: string;
@@ -167,9 +169,7 @@ function load(): DevEntry[] {
   }
 }
 function save(list: DevEntry[]) {
-  fs.mkdirSync(path.dirname(FILE()), { recursive: true });
-  fs.writeFileSync(FILE() + '.tmp', JSON.stringify(list, null, 2));
-  fs.renameSync(FILE() + '.tmp', FILE());
+  writeFileAtomic(FILE(), JSON.stringify(list, null, 2));
 }
 const put = (e: DevEntry) => save([...load().filter((x) => x.unit !== e.unit), e]);
 const drop = (unit: string) => save(load().filter((x) => x.unit !== unit));
@@ -254,20 +254,26 @@ export async function portAnswers(port: number, timeout = 1000): Promise<boolean
   return (await at('127.0.0.1')) || (await at('::1'));
 }
 
-/** Whether another running dev server was given this port: while it boots, nothing answers there yet. */
-async function portGiven(port: number, unit: string): Promise<boolean> {
-  for (const e of load()) if (e.port === port && e.unit !== unit && (await running(e))) return true;
-  return false;
+// Which ports belong to a dev server already: one still being started (claimed here until put(entry) or its failure;
+// a shared server waits for taskdesk-as in between) and running ones saved with their port (while one boots, nothing
+// answers there yet).
+const claimedPorts = new Set<number>();
+
+/** Claims `port` for `unit` unless it belongs to another dev server already (running saved ones always count, also for
+ *  a fixed port: while one boots, nothing answers there yet). The in-memory check and the claim run without yielding in
+ *  between, so two starts never both get the port. */
+async function claimPort(port: number, unit: string, saved: boolean): Promise<boolean> {
+  if (saved) for (const e of load()) if (e.port === port && e.unit !== unit && (await running(e))) return false;
+  if (claimedPorts.has(port)) return false;
+  claimedPorts.add(port);
+  return true;
 }
 
-// A shared server waits for taskdesk-as before put(entry). Claim the port without yielding after the last check.
-const reservedPorts = new Set<number>();
+const releasePort = (port: number) => claimedPorts.delete(port);
+
+/** Claims a port nothing answers on and no other dev server holds. */
 async function reservePort(port: number, unit: string, autoPort: boolean, timeout?: number): Promise<boolean> {
-  if (await portAnswers(port, timeout)) return false;
-  if (autoPort && (await portGiven(port, unit))) return false;
-  if (reservedPorts.has(port)) return false;
-  reservedPorts.add(port);
-  return true;
+  return !(await portAnswers(port, timeout)) && claimPort(port, unit, autoPort);
 }
 
 async function reserveNextPort(from: number, unit: string): Promise<number | null> {
@@ -289,23 +295,13 @@ async function running(e: DevEntry): Promise<boolean> {
   return e.pid ? pidAlive(e.pid) : unitActive(e.unit);
 }
 
-/** Signals a dev server's whole process group (0 only asks); false when nothing of it is left. */
-const signalGroup = (pid: number, sig: NodeJS.Signals | 0) => {
-  try {
-    process.kill(-pid, sig);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 async function stopEntry(e: DevEntry) {
   if (e.pid) {
     // The group, not its first process: a wrapper (npm, a script) can be gone while the server it started still
     // holds the port. After SIGKILL a moment too, so a restart finds the port free.
     for (const [sig, tries] of [['SIGTERM', 50], ['SIGKILL', 10]] as const) {
-      if (!signalGroup(e.pid, sig)) break;
-      for (let i = 0; i < tries && signalGroup(e.pid, 0); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!signalGroup({ pid: e.pid }, sig)) break;
+      for (let i = 0; i < tries && signalGroup({ pid: e.pid }, 0); i++) await new Promise((r) => setTimeout(r, 100));
     }
   } else {
     await stopRunAs(e.unit).catch((err) => console.log(`[devservers] stop ${e.unit}: ${(err as Error).message}`));
@@ -397,8 +393,8 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
     for (const o of others) if (await running(o)) activeCount++;
     if (activeCount >= MAX_TASK_SERVERS) throw new DevError(429, `This chat already has ${MAX_TASK_SERVERS} running dev servers. Stop one first.`);
     let port = c.port;
-    if (port && !(await reservePort(port, unit, c.autoPort))) {
-      if (!c.autoPort) return { ok: false, name, url: null, port, error: `Port ${port} is already in use by another process. Stop it, or set "autoPort": true.` };
+    if (port && !(await reservePort(port, unit, true))) {
+      if (!c.autoPort) return { ok: false, name, url: null, port, error: `Port ${port} is already in use by another process or a dev server that is starting. Stop it, or set "autoPort": true.` };
       const p = await reserveNextPort(port + 1, unit);
       if (!p) return { ok: false, name, url: null, port, error: `No free port after ${port}.` };
       port = p;
@@ -451,7 +447,7 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
       }
       put(entry);
     } finally {
-      if (port) reservedPorts.delete(port);
+      if (port) releasePort(port);
     }
     const { url } = entry;
     if (!port) return { ok: true, name, url, port: null };
