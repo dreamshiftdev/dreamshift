@@ -132,7 +132,8 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
   the description, `StackDecision.description`). `Task.stackDue` keeps the time across a restart (`resumeStackFlushes`).
 - **Undo** (`stack-undo {stack, card}`): before it went out, the pick is gone without a word; after, a decided card
   waits again and the agent hears it was taken back; once running or done, the agent is asked whether it can still be
-  undone and answers with the card's status.
+  undone and answers with the card's status. Cancel on the queued message with the picks opens their cards again without
+  a word, since the agent never read them.
 - **The agent** keeps the stack right with the same tool: `update` (a new question, options or items void a decision
   not started yet; the card shows "Changed"), `withdraw`, `order`, `status`; without arguments it reads the stack back
   (`stackSummary`: a decided, running or failed card with its chosen option's description and reply in full, so a new
@@ -157,7 +158,8 @@ the rules, `server/cardqaflow.ts` the effects; tests `server/cardqa.test.ts`).
   `stack-ask {stack, card, text, index?}`; both are person-only, also on the phone listener.
 - **To the agent:** the person's text as a message with `explain` (it answers no card, the chat stays where it is, a
   running turn gets it live) and `cardQ {card, stackCard?, q}` on the chat event, plus a note only the agent reads with
-  the question id. The chat leaves these messages out (the card shows them).
+  the question id. The chat leaves these messages out (the card shows them). Taken back from the queue before the agent
+  read it, the question leaves the card too.
 - **The answer:** the agent calls `card_answer {question, text, media?}`; the answer shows under the option. On a stack
   card the same call also says whether the card still fits: `still_fits: true`, or `update` (context, options, question,
   links, with `why`) or `withdraw` (why) when the agent did or changed something for it; without one of them the call

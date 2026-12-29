@@ -1,7 +1,7 @@
 // The decision stack's effects (pure rules in stack.ts): the stack event in a task's chat, the person's picks, and the
 // answers that go to the agent a few seconds after a pick (Undo in that time takes one back without a word). A pick
 // never waits for the agent: the next card shows at once, and the agent gets the answers while the person goes on.
-import { addEvent, getEvents, getTask, listTasks, onLeaveArchive, patchEvent, setStackDue, type ChatEvent } from './store.ts';
+import { addEvent, getEvents, getTask, listTasks, onLeaveArchive, patchEvent, setStackDue, type ChatEvent, type SentPick } from './store.ts';
 import { applyChange, stackWaits, decisionsLine, decisionsText, decisionsTextMany, flushAt, pick, undo, unsent, type Change, type PickInput, type Stack, type StackCard } from './stack.ts';
 import { clip } from '../shared/text/clip.ts';
 import { unsentPick } from '../web/stack.ts';
@@ -9,7 +9,7 @@ import { unsentPick } from '../web/stack.ts';
 export type StackEv = Extract<ChatEvent, { kind: 'stack' }>;
 
 /** How the answers reach the agent: runner.ts `send` (set at startup, so this file imports nothing of runner.ts). */
-type Sender = (taskId: string, text: string) => Promise<unknown> | unknown;
+type Sender = (taskId: string, text: string, picks?: SentPick[]) => Promise<unknown> | unknown;
 let sender: Sender | null = null;
 export function setStackSender(fn: Sender) {
   sender = fn;
@@ -148,12 +148,27 @@ export async function flushStacks(taskId: string, now = Date.now()) {
   await sendStack(taskId, parts.join('\n\n'), marked, now);
 }
 
+const sentPicks = (taskId: string, marked: Map<string, Set<string>>): SentPick[] =>
+  stacksOf(taskId).flatMap((ev) => ev.cards.filter((c) => marked.get(ev.id)?.has(c.id) && c.decision).map((c) => ({ stack: ev.id, card: c.id, at: c.decision!.at })));
+
+/** The person took a bundle back before the agent read it: its cards wait again, without a word to the agent. A card
+ *  picked again since keeps that pick, and one the agent already works on stays as it is. */
+export function reopenPicks(taskId: string, picks: SentPick[]) {
+  for (const p of picks) {
+    const ev = stackById(taskId, p.stack);
+    const c = ev?.cards.find((x) => x.id === p.card);
+    if (!ev || c?.state !== 'decided' || c.decision?.at !== p.at) continue;
+    const r = undo(asStack(ev), c.id);
+    if (!('error' in r)) patchEvent(taskId, ev.id, { cards: r.stack.cards });
+  }
+}
+
 /** Hands a bundle to the agent. When that fails the agent never got it: the picks it had marked sent are marked unsent
  *  again (they stay decided, Undo still works) and tried again `SEND_RETRY_MS` later, instead of losing the person's
  *  answers as "sent". */
 async function sendStack(taskId: string, text: string, marked: Map<string, Set<string>>, now: number) {
   try {
-    await sender?.(taskId, text);
+    await sender?.(taskId, text, sentPicks(taskId, marked));
   } catch (e) {
     for (const ev of stacksOf(taskId)) {
       const ids = marked.get(ev.id);

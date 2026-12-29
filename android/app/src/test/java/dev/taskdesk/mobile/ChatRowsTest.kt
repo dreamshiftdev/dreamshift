@@ -33,4 +33,12 @@ class ChatRowsTest {
         val next = ChatEvent("n", kind = "assistant", text = "EU it is.")
         assertEquals(listOf("a", "q", "n"), chatRows(listOf(q, said, pick, next), picks = setOf("p")).map { it.id })
     }
+
+    /** A pick the agent has not read yet stays as a row with its Cancel, as on the web and the iPhone. */
+    @Test fun aQueuedPickStaysToBeTakenBack() {
+        val q = ChatEvent("q", kind = "ask", question = "Region?", answered = true)
+        val pick = ChatEvent("p", kind = "user", text = "EU", by = "person", mode = "continue", queued = true)
+        assertEquals(listOf("q", "p"), chatRows(listOf(q, pick), picks = setOf("p")).map { it.id })
+        assertEquals(listOf("q"), chatRows(listOf(q, pick.copy(queued = false)), picks = setOf("p")).map { it.id })
+    }
 }

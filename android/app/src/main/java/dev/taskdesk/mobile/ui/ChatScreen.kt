@@ -145,8 +145,8 @@ fun shownEvents(events: List<ChatEvent>): List<ChatEvent> = events.filter(::isSh
 /**
  * The chat's rows in order (web/chatitems.ts toItems, the iPhone's ChatModel.compute; cases in web/chatrows.cases.json,
  * run by ChatRowsTest, the web and the iPhone: change them together). Shown events without the open card
- * (`dockCardId`), the messages that only picked an option (`picks`, their card shows them), rewound and cancelled ones
- * and someone else's Bot takeover offer. An answered card stays where it was while it was open: right above the message
+ * (`dockCardId`), the messages that only picked an option (`picks`, their card shows them; one still in the queue stays,
+ * to be taken back), rewound and cancelled ones and someone else's Bot takeover offer. An answered card stays where it was while it was open: right above the message
  * that answered it, not above what the agent wrote after asking. A question card counts as answered once the service
  * marks it or a message of the person below it answers it (Cards.answeredBelow); a decision stack once it is closed or
  * waits for nothing. Held cards come before the next reply (also one that is not a row of its own, like a pick) or at
@@ -164,7 +164,7 @@ fun chatRows(events: List<ChatEvent>, dockCardId: String? = null, picks: Set<Str
             out.addAll(held)
             held.clear()
         }
-        if (!isShown(e) || e.id == dockCardId || e.id in picks || e.id in cancelled || (e.kind == "ask" && !Cards.proposalShown(e.proposal, me))) continue
+        if (!isShown(e) || e.id == dockCardId || (e.id in picks && e.queued != true) || e.id in cancelled || (e.kind == "ask" && !Cards.proposalShown(e.proposal, me))) continue
         when {
             e.kind == "ask" && (e.answered == true || e.id in below) && lastReply > i -> held.add(e)
             e.kind == "stack" && (!e.closed.isNullOrEmpty() || e.cards.orEmpty().none(dev.taskdesk.mobile.Stacks::waiting)) -> held.add(e)
