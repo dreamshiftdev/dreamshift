@@ -5,6 +5,7 @@
 // claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens a new browser tab.
 import { createElement, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Link } from "./api.ts";
+import { clip } from "../shared/text/clip.ts";
 import { I } from "./icons.tsx";
 import { Button, Dot, Empty, IconButton, Select, Kbd } from "./ui.tsx";
 import { Omnibox } from "./Omnibox.tsx";
@@ -538,7 +539,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
         }
         if (hiddenRef.current) h.quiet(true);
         rememberPreview(u, t);
-        if (t) setTitle(t.slice(0, 200));
+        if (t) setTitle(clip(t, 200));
         const hs = hist.current;
         const page = u.split("#")[0];
         if (hs.jump === page) hs.jump = null;
