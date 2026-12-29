@@ -20,7 +20,11 @@ process.env.TASKDESK_DATA = data;
 process.env.HOME = dir;
 process.env.TASKDESK_MODE = 'server';
 process.env.TASKDESK_MOBILE = '0';
-process.env.SHELL = '/bin/sh';
+// The Mac's end runs a command in the person's login shell (`$SHELL -lc`, macagent.ts), and a login shell reads the
+// system's profile. Debian's /etc/profile sets PATH anew, which drops the kit's bin folder the agent put first, so
+// `taskdesk account list` ended with "taskdesk: not found". This shell runs the same command without the profile.
+fs.writeFileSync(path.join(dir, 'sh'), '#!/bin/sh\n[ "$1" = "-lc" ] && shift\nexec /bin/sh -c "$@"\n', { mode: 0o755 });
+process.env.SHELL = path.join(dir, 'sh');
 // The Mac's end asks keep awake after every hello and command (`awakeHere` in macagent.ts): on Linux a synchronous
 // `systemd-inhibit` with a 5 s timeout, then `systemd-run`. Where systemd is only half there (WSL) each ask can hang
 // that long and the file ran past the 120 s limit (#7122): stand-ins that answer at once, so the host's systemd plays no part.
