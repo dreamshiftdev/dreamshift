@@ -67,7 +67,8 @@ and its caps, so the UI hides what the engine cannot do.
   a child started in the background (`server &`) keeps running and does not hold the call; the process group is
   killed only on timeout or Stop), `Read` (a binary file, one with a NUL byte in its first 8000 bytes as git tests it,
   is an error that names its size and kind instead of mojibake; a long file stops at the last whole line that fits and
-  names the offset to read on from), `Write`, `Edit`
+  names the offset to read on from; an image file goes to the model as an image part when the provider reports that the
+  model takes images (`loopModel`), up to 3.75 MiB, the newest three of the turn, never into the session file), `Write`, `Edit`
   (exact replacement, unique unless `replace_all`; `\n` in `old_string` matches CRLF and LF, also in a file that mixes
   them, and new text gets the line end found at its place; all three refuse a pipe, socket or device), `Glob`
   (`fs.globSync` in a worker thread, so the service goes on answering and Stop terminates it), `Grep` (ripgrep, else grep -rnE; both search hidden files, not `.git` or `node_modules`). Other output
@@ -173,8 +174,8 @@ OpenRouter counts as paid per use. OpenRouter's own cost (`usage.include`) also 
 
 - Shared servers: tools would need to run as the task's owner (the run-as wrapper has no plain shell mode for this; a
   `bash` mode plus file tools through it is the next step). Until then `ownLoop` is off in multiplayer.
-- Live messages during a turn, code rewind (file checkpoints), images in tool results (they become `[image]`), web search,
-  subagents, skills, a step list (TaskCreate).
+- Live messages during a turn, code rewind (file checkpoints), images in tool results other than
+  Read's (they become `[image]`), web search, subagents, skills, a step list (TaskCreate).
 - Hooks: only PreToolUse command hooks (no PostToolUse, UserPromptSubmit, SessionStart, prompt hooks).
 - A turn does not survive a restart of the service in the middle: the next turn resumes the saved session.
 - No UI switch yet: the setting is the API (`loop` on the provider) or `TASKDESK_OWN_LOOP`.

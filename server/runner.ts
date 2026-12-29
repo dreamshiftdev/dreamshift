@@ -111,7 +111,7 @@ import { CRASH_RETRIES, ENGINE_MISSING, LIMIT_ERROR, LIMIT_TEXT, NOT_YOUR_LIMIT,
 import { LoopHttpError, apiMessage, askOnce, lineCount, orAbort, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { claudeCodeContextProblem } from './ollamacontext.ts';
-import { loopHttpText, loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
+import { loopHttpText, loopFunctionName, loopEndpoint, loopInstructions, loopModel, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { levelHooks, loopGuard } from './loophooks.ts';
 import { codexHooks } from './codexhooks.ts';
 import { kitDir } from './kitcmd.ts';
@@ -4573,11 +4573,8 @@ function loopTarget(task: Task, provider: Provider, model = task.model || provid
   return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: OPENROUTER_LOOP_BODY } : {}) };
 }
 
-/** The window of a loop turn: the model's (loopWindow), or the smaller one the person picked for the chat. */
-async function loopTaskWindow(task: Task, provider: Provider, target: { model: string; apiKey: string | null }): Promise<number> {
-  const raw = await loopWindow(provider, target.model, target.apiKey);
-  return task.contextWindow ? Math.min(raw, task.contextWindow) : raw;
-}
+/** The window of a loop turn: the model's, or the smaller one the person picked for the chat. */
+const loopTaskWindow = (task: Task, raw: number) => (task.contextWindow ? Math.min(raw, task.contextWindow) : raw);
 
 function loopUsage(task: Task, kind: 'task' | 'workflow' | 'orchestrator' | 'taskdesk', provider: Provider) {
   return (u: LoopUsage) => {
@@ -4615,7 +4612,8 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     const toolEvents = new Map<string, string>();
     run.toolEvents = toolEvents;
     const system = loopIntro(task.cwd, ownerName(task), personZone(task.owner)) + agentAppend(ownerName(task), agentDevices(task), LOOP_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
-    const window = await loopTaskWindow(task, provider, target);
+    const told = await loopModel(provider, target.model, target.apiKey);
+    const window = loopTaskWindow(task, told.window);
     const env = loopEnv(task);
     const sessionFile = path.join(DATA_DIR, 'loop', `${sessionId}.json`);
     const opts: LoopOptions = {
@@ -4637,6 +4635,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
         return next.map((p) => p.text);
       },
       contextWindow: window,
+      images: told.images,
       // Ollama gets the window as its num_ctx: else it runs the model with its default (often 4k) and cuts the prompt.
       ...(provider.kind === 'ollama' ? { ollamaContext: window } : {}),
       onText: (text) => {
@@ -4718,7 +4717,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
 async function loopOneShot(task: Task, p: Provider, o: { system: string; prompt: string; small?: boolean; abort?: AbortController }): Promise<string> {
   const target = loopTarget(task, p);
   // The same num_ctx as the chat's turns: another one would make Ollama load the model again for each question.
-  const ollama = p.kind === 'ollama' ? { ollamaContext: await loopTaskWindow(task, p, target) } : {};
+  const ollama = p.kind === 'ollama' ? { ollamaContext: loopTaskWindow(task, await loopWindow(p, target.model, target.apiKey)) } : {};
   return askOnce({ ...target, ...ollama, signal: o.abort?.signal, maxTokens: 4000, onUsage: loopUsage(task, o.small ? 'taskdesk' : 'orchestrator', p) }, o.system, o.prompt);
 }
 
