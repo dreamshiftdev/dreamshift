@@ -9043,6 +9043,10 @@ export async function checkWaitingSignIns(probe: (p: Provider, person: string | 
   }));
 }
 
+/** A due job's next time after `now`: the cron's next time at least MIN_GAP away (an hourly run due at 09:59 goes on at
+ *  11:00, not a minute later), or in an hour when the cron has none. The one rule for tick and Run now. */
+const nextTime = (t: Task, j: WorkflowJob, now: number) => nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000), jobZone(t, j)) ?? now + 3_600_000;
+
 export function tick() {
   const now = Date.now();
   if (now - lastTick > 5 * 60_000) wokeAt = now;
@@ -9056,6 +9060,7 @@ export function tick() {
   // A takeover that waited for a turn whose end never came (a placement that failed, a restart): it moves now.
   for (const t of listTasks()) if (t.ownerOffer?.taken && !t.busy) afterTurnHandover(t.id);
   startRepairs(now);
+  dropEndedWaits();
   for (const t of clockTasks()) {
     const jobs = t.workflow?.jobs;
     // Archived tasks run too: Archive only puts a done card away; "End this workflow" (unschedule) stops it.
@@ -9074,7 +9079,7 @@ export function tick() {
     const lastRun = job.lastRunAt ?? undefined;
     const limitReached = free && !!t.bot?.aiLimit && botAiLimitReached(t, now);
     const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : checkingGate || runJobs.has(t.id) || gateSaidYes(j)) && now - Math.max(j.nextRunAt, wokeAt) < 2 * 3_600_000;
-    const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000), jobZone(t, j)) ?? now + 3_600_000, lastRunAt: free && !limitReached && !j.gate ? now : j.lastRunAt } : j));
+    const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextTime(t, j, now), lastRunAt: free && !limitReached && !j.gate ? now : j.lastRunAt } : j));
     updateTask(t.id, { workflow: { jobs: next } });
     if (!free) continue;
     if (limitReached) {
@@ -9117,7 +9122,7 @@ export function runJobNow(taskId: string, jobId: string): string | null {
   const yes = waitingYes(t.id, job);
   const at = Date.now();
   // A waiting run that goes now also ends its wait: its next time as usual, so tick does not ask the gate again for it.
-  const nextRunAt = job.nextRunAt <= at ? (nextCron(job.cron, at, jobZone(t, job)) ?? job.nextRunAt) : job.nextRunAt;
+  const nextRunAt = job.nextRunAt <= at ? nextTime(t, job, at) : job.nextRunAt;
   updateTask(t.id, { workflow: { jobs: cur.map((j) => (j.id === job.id ? { ...j, lastRunAt: at, nextRunAt } : j)) } });
   startRun(t.id, job, `${yes?.note ?? ''}\n\n[${ownerName(t)} started this run by hand ("Run now"); the gate was not asked.]`);
   return null;
@@ -9164,6 +9169,17 @@ function waitingYes(taskId: string, job: WorkflowJob): { note: string; launch: L
   yesWaits.delete(key);
   if (!yes || yes.due !== job.nextRunAt) return { note: '\n\n[Dreamshift: the gate of this run said yes while the chat was busy; its output was lost in a restart, so look for what is new yourself.]', launch: startRun };
   return yes.gate === job.gate ? yes : null;
+}
+
+/** Kept outputs whose wait ended without a run (2 h passed, a new time from an edit or Resume, Pause, the chat or the
+ *  routine deleted): gone, so the map holds only waits that still are. */
+function dropEndedWaits() {
+  for (const key of yesWaits.keys()) {
+    const cut = key.indexOf('/');
+    const taskId = key.slice(0, cut), jobId = key.slice(cut + 1);
+    const job = getTask(taskId)?.workflow?.jobs.find((j) => j.id === jobId);
+    if (!job || job.paused || !gateSaidYes(job) || yesWaits.get(key)!.due !== job.nextRunAt) yesWaits.delete(key);
+  }
 }
 
 export async function gated(t: Task, job: WorkflowJob, check = runGate, launch = startRun) {
