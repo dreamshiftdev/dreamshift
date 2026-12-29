@@ -24,6 +24,7 @@ async function fakeServer(script: Reply[]) {
   const seen: { req: Req; auth: string | undefined; url: string }[] = [];
   let n = 0;
   const server = http.createServer((req, res) => {
+    req.setEncoding('utf8');
     let body = '';
     req.on('data', (d) => (body += d));
     req.on('end', () => {
