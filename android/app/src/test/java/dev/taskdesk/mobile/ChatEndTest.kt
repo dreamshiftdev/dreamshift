@@ -22,6 +22,9 @@ class ChatEndTest {
             assertEquals(name, c["kept"]!!.jsonArray.map { it.jsonPrimitive.content }, end.at.map { events[it].id })
             assertEquals(name, c["from"]!!.jsonPrimitive.content, events[end.start].id)
             assertEquals(name, c["older"]!!.jsonPrimitive.int, end.older)
+            // What the cache saves (encodeEvents): the kept events in chat order, or the list as it is when it is short.
+            val trimmed = ChatEnd.trim(events, c["keep"]!!.jsonPrimitive.int)
+            assertEquals(name, if (events.size <= c["keep"]!!.jsonPrimitive.int) events.map { it.id } else end.at.map { events[it].id }, trimmed.map { it.id })
         }
     }
 }

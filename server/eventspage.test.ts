@@ -42,6 +42,22 @@ test("the chat's end: the last events, and how many are older", () => {
   assert.equal(all.older, 0);
 });
 
+// The wiring of the shared rule (web/chattail.ts chatEnd, cases web/chatend.cases.json): the end brings the open cards
+// along, `from` is where the page's own run starts, and an older page brings none.
+test('the end brings the newest older question and done card along; an older page brings no card', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  store.addEvent(t.id, card);
+  store.addEvent(t.id, done);
+  store.addEvent(t.id, card);
+  for (let i = 0; i < 3; i++) say(t.id, `m${i}`);
+  const p = store.eventsPage(t.id, { limit: 2 });
+  assert.deepEqual(texts(p.events), ['done', 'ask', 'm1', 'm2']);
+  assert.equal(p.older, 2);
+  // The next older page starts before the page's own run, not before the cards it brought along.
+  assert.equal(p.from, p.events[2].id);
+  assert.deepEqual(texts(store.eventsPage(t.id, { limit: 2, before: p.from }).events), ['ask', 'm0']);
+});
+
 test('older pages: the events before an event, until the start', () => {
   const id = chat(10);
   const end = store.eventsPage(id, { limit: 4 });
