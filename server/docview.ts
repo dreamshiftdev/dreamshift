@@ -1080,7 +1080,10 @@ const IMG_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/
 type Rels = ReturnType<typeof rels>;
 type Box = { x: number; y: number; w: number; h: number };
 type ShapeBox = Box & { rotation: number };
-type Ph = { box?: ShapeBox; size?: number; anchor?: string; algn?: string; color?: string };
+type Ph = { box?: ShapeBox; anchor?: string; list?: XmlNode };
+/** What a list style (a shape's `lstStyle`, the master's `txStyles`) gives one paragraph level: its size, alignment and
+ *  colour. */
+type LevelStyle = { size?: number; algn?: string; color?: string };
 
 function xfrmOf(n: XmlNode | undefined): ShapeBox | undefined {
   const x = n && (n.name === 'xfrm' ? n : child(child(n, 'spPr') ?? child(n, 'grpSpPr') ?? n, 'xfrm'));
@@ -1247,30 +1250,57 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   const major = child(find(themeTree, 'majorFont'), 'latin')?.attrs.typeface;
   const minor = child(find(themeTree, 'minorFont'), 'latin')?.attrs.typeface;
   const family = (f: string | undefined) => (f ? `font-family:${fontStack(f)}` : '');
-  // Placeholders of the layout and master: their place and default text size, by idx and by type.
+  // The one lookup per paragraph level for size, alignment and colour: each list style gives a level its own
+  // `lvlNpPr`, else its `defPPr`; the first list that sets a property wins. The order: the shape's own list style, its
+  // placeholder's on the layout, the master's placeholder, `fallback` (a table cell's size), the master's text styles.
+  // A text box that is no placeholder takes only the size from the master's otherStyle.
   const masterStyles = find(master?.tree, 'txStyles');
-  const defSize = (kind: string, lvl: number): number | undefined => {
-    const st = child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle');
-    const v = child(child(st, `lvl${lvl + 1}pPr`), 'defRPr')?.attrs.sz;
-    return v ? Number(v) : undefined;
+  const ofLevel = (list: XmlNode | undefined, lvl: number): LevelStyle => {
+    const out: LevelStyle = {};
+    for (const pPr of [child(list, `lvl${lvl + 1}pPr`), child(list, 'defPPr')]) {
+      if (!pPr) continue;
+      const r = child(pPr, 'defRPr');
+      out.size ??= r?.attrs.sz ? Number(r.attrs.sz) : undefined;
+      out.algn ??= pPr.attrs.algn;
+      out.color ??= color(r);
+    }
+    return out;
   };
-  const defColor = (kind: string): string | undefined =>
-    color(child(child(child(masterStyles, kind === 'title' ? 'titleStyle' : 'bodyStyle'), 'lvl1pPr'), 'defRPr'));
-  const defAlgn = (kind: string, lvl: number): string | undefined =>
-    child(child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle'), `lvl${lvl + 1}pPr`)?.attrs.algn;
+  const levels = (body: XmlNode | undefined, kind: string, lists: XmlNode[], fallback: LevelStyle = {}) => {
+    const own = [child(body, 'lstStyle'), ...lists].filter((l): l is XmlNode => !!l);
+    const txs = child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle');
+    const memo = new Map<number, LevelStyle>();
+    return (lvl: number): LevelStyle => {
+      let s = memo.get(lvl);
+      if (s) return s;
+      s = {};
+      for (const l of own) {
+        const v = ofLevel(l, lvl);
+        s.size ??= v.size;
+        s.algn ??= v.algn;
+        s.color ??= v.color;
+      }
+      const m = ofLevel(txs, lvl);
+      s.size ??= fallback.size ?? m.size;
+      if (kind !== 'other') {
+        s.algn ??= m.algn;
+        s.color ??= m.color;
+      }
+      // A level nothing sizes takes the size a list gives level 1 (a section title's second line, whose layout sizes only
+      // level 1), before the plain default.
+      if (lvl > 0) s.size ??= own.map((l) => ofLevel(l, 0).size).find((v) => v !== undefined);
+      memo.set(lvl, s);
+      return s;
+    };
+  };
+  // Placeholders of the layout and master: their place, anchor and list style, by idx and by type.
   const phs = (tree: XmlNode | undefined) => {
     const byIdx = new Map<string, Ph>();
     const byType = new Map<string, Ph>();
     for (const sp of findAll(find(tree, 'spTree'), 'sp')) {
       const ph = find(child(sp, 'nvSpPr'), 'ph');
       if (!ph) continue;
-      const info: Ph = { box: xfrmOf(sp), anchor: find(child(sp, 'txBody'), 'bodyPr')?.attrs.anchor };
-      const s = find(find(child(sp, 'txBody'), 'lstStyle'), 'defRPr')?.attrs.sz;
-      if (s) info.size = Number(s);
-      const al = find(find(child(sp, 'txBody'), 'lstStyle'), 'lvl1pPr')?.attrs.algn;
-      if (al) info.algn = al;
-      const c = color(find(find(child(sp, 'txBody'), 'lstStyle'), 'defRPr'));
-      if (c) info.color = c;
+      const info: Ph = { box: xfrmOf(sp), anchor: find(child(sp, 'txBody'), 'bodyPr')?.attrs.anchor, list: child(child(sp, 'txBody'), 'lstStyle') };
       if (ph.attrs.idx) byIdx.set(ph.attrs.idx, info);
       byType.set(ph.attrs.type ?? 'body', info);
     }
@@ -1278,31 +1308,35 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   };
   const lay = phs(layout?.tree);
   const mas = phs(master?.tree);
-  const lookup = (ph: XmlNode): Ph => {
+  const lookup = (ph: XmlNode): { box?: ShapeBox; anchor?: string; lists: XmlNode[] } => {
     const type = ph.attrs.type ?? 'body';
     const alt = type === 'ctrTitle' ? 'title' : type === 'subTitle' ? 'body' : type;
     // What its own placeholder on the layout leaves open comes from the master, never from another one of the layout: text
     // under a subtitle would take the subtitle's colour, size and place.
     const own = (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx) : undefined) ?? lay.byType.get(type) ?? lay.byType.get(alt);
-    const pick = (k: 'box' | 'size' | 'anchor' | 'algn' | 'color') =>
-      own?.[k] ?? mas.byType.get(type)?.[k] ?? mas.byType.get(alt)?.[k];
-    return { box: pick('box') as ShapeBox | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, color: pick('color') as string | undefined };
+    const from = [own, mas.byType.get(type), mas.byType.get(alt)];
+    const box = from.find((x) => x?.box)?.box;
+    const anchor = from.find((x) => x?.anchor)?.anchor;
+    return { box, anchor, lists: from.map((x) => x?.list).filter((l): l is XmlNode => !!l) };
   };
   const fs = (hundredths: number) => `${((hundredths / 100) * 12700 * 100) / cx}cqw`;
   const pct = (b: Box) => `left:${(b.x / cx) * 100}%;top:${(b.y / cy) * 100}%;width:${(b.w / cx) * 100}%;height:${(b.h / cy) * 100}%`;
   const rotationCss = (box: ShapeBox) => box.rotation ? `;transform:rotate(${box.rotation}deg)` : '';
 
-  const paras = (body: XmlNode | undefined, partRels: Rels, kind: string, phSize: number | undefined, bullets: boolean, phAlgn?: string): string => {
+  // `at`: the paragraph levels' style (`levels`); `shapeColor`: the colour the shape's box has. A level with another colour
+  // sets its own on its paragraph, unless the shape's style fixes the colour (`fixed`, its fontRef).
+  const paras = (body: XmlNode | undefined, partRels: Rels, kind: string, at: (lvl: number) => LevelStyle, bullets: boolean, shapeColor?: string, fixed = false): string => {
     if (!body) return '';
     let h = '';
-    const listSize = find(child(body, 'lstStyle'), 'defRPr')?.attrs.sz;
     // Numbered lists: the running number of each level, and the kind of list it counts.
     const counts = new Map<number, { n: number; list: string }>();
     for (const p of kids(body, 'p')) {
       const pPr = child(p, 'pPr');
       const lvl = Math.min(8, Math.max(0, Math.floor(Number(pPr?.attrs.lvl)) || 0)); // PowerPoint has nine levels
-      const algn = pPr?.attrs.algn ?? find(child(body, 'lstStyle'), `lvl${lvl + 1}pPr`)?.attrs.algn ?? phAlgn ?? (kind === 'other' ? undefined : defAlgn(kind, lvl));
-      const base = Number(listSize ?? phSize ?? defSize(kind, lvl) ?? 1800);
+      const level = at(lvl);
+      const algn = pPr?.attrs.algn ?? level.algn;
+      const base = level.size ?? 1800;
+      const levelColor = !fixed && level.color && level.color !== shapeColor ? level.color : undefined;
       let inner = '';
       let first: number | undefined;
       for (const r of p.children) {
@@ -1353,7 +1387,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
       }
       const hasBullet = inner.trim() && (bu || (bullets && !child(pPr, 'buNone') && kind !== 'title'));
       const end = child(p, 'endParaRPr')?.attrs.sz;
-      const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn === 'just' ? 'text-align:justify' : '', lvl || hasBullet ? `padding-left:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
+      const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, levelColor ? `color:${levelColor}` : '', algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn === 'just' ? 'text-align:justify' : '', lvl || hasBullet ? `padding-left:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
       h += `<p style="${esc(style)}">${hasBullet ? `${esc(bu ?? '•')} ` : ''}${inner || '&#8203;'}</p>`;
     }
     return h;
@@ -1366,7 +1400,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const ph = find(child(n, 'nvSpPr'), 'ph');
         // A layout's or master's placeholders are empty frames on the slide itself; only their other shapes show.
         if (!isSlide && ph) continue;
-        const info = ph ? lookup(ph) : {};
+        const info = ph ? lookup(ph) : { lists: [] };
         const box = xfrmOf(n) ?? info.box;
         const body = child(n, 'txBody');
         const spPr = child(n, 'spPr');
@@ -1379,10 +1413,12 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         if (!box || (!body && !fill)) continue;
         const kind = ph ? (/title/i.test(ph.attrs.type ?? '') ? 'title' : 'body') : 'other';
         const anchor = find(body, 'bodyPr')?.attrs.anchor ?? info.anchor ?? (kind === 'title' ? 'ctr' : 't');
-        const text = paras(body, partRels, kind, info.size, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? ''), info.algn);
+        const at = levels(body, kind, info.lists);
         // A shape's own text colour from its style (e.g. white on a filled shape).
         const fontRef = child(child(n, 'style'), 'fontRef');
-        const fontColor = (fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined) ?? info.color ?? (ph ? defColor(kind) : undefined);
+        const refColor = fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined;
+        const fontColor = refColor ?? at(0).color;
+        const text = paras(body, partRels, kind, at, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? ''), fontColor, !!refColor);
         if (!text.replace(/<[^>]+>|&#8203;/g, '').trim() && !fill) continue;
         // A text box made with one click and typing never breaks its lines: one longer than the box runs past it, on both
         // sides when it is centred and on the left when it is aligned right.
@@ -1435,7 +1471,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
             const n = (v: string | undefined) => Math.min(100, Math.max(1, Math.floor(Number(v)) || 1));
             const span = `${tc.attrs.gridSpan ? ` colspan="${n(tc.attrs.gridSpan)}"` : ''}${tc.attrs.rowSpan ? ` rowspan="${n(tc.attrs.rowSpan)}"` : ''}`;
             const bg = color(child(tc, 'tcPr'));
-            t += `<td${span}${bg ? ` style="background:${esc(bg)}"` : ''}>${paras(child(tc, 'txBody'), partRels, 'other', 1400, false)}</td>`;
+            t += `<td${span}${bg ? ` style="background:${esc(bg)}"` : ''}>${paras(child(tc, 'txBody'), partRels, 'other', levels(child(tc, 'txBody'), 'other', [], { size: 1400 }), false)}</td>`;
           }
           t += '</tr>';
         }
