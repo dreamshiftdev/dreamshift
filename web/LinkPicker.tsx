@@ -1,5 +1,5 @@
 // L: the task's important links in one list; 1–9 opens one in the default browser (the server browser on a server).
-import { ariaKeys } from './keys.ts';
+import { ariaKeys, numberKey } from './keys.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatEvent, Link } from './api.ts';
 import { I } from './icons.tsx';
@@ -66,7 +66,8 @@ export function LinkPicker({ links, loading = false, onClose }: { links: Link[];
         return;
       }
       if (e.altKey || ownEnter(e)) return;
-      if (/^[1-9]$/.test(e.key)) open(links[Number(e.key) - 1]);
+      const n = numberKey(e);
+      if (n) open(links[n - 1]);
       else if (e.key === 'ArrowDown' || e.key === 'j') setActive((a) => Math.min(links.length - 1, a + 1));
       else if (e.key === 'ArrowUp' || e.key === 'k') setActive((a) => Math.max(0, a - 1));
       else if (e.key === 'Enter') open(links[active]);

@@ -93,6 +93,17 @@ test('a page shortcut leaves every key but Esc to the field being typed in (sear
   for (const k of ['2', 'n', 'Escape']) assert.equal(press(k, body), false, k);
 });
 
+test('a focused settings search keeps AZERTY keys even when the event targets the page', () => {
+  doc.activeElement = new El('INPUT', body, '', { role: 'combobox' });
+  try {
+    const leave = (key: string) => fieldKey({ key, target: body } as unknown as KeyboardEvent);
+    for (const key of ['é', '2', 'a', 'Backspace']) assert.equal(leave(key), true, key);
+    assert.equal(leave('Escape'), false);
+  } finally {
+    doc.activeElement = body;
+  }
+});
+
 test('a key inside an open dropdown, menu or popover belongs to it, not to the page keys', () => {
   doc.activeElement = null;
   const portal = new El('DIV', body, '', { 'data-radix-popper-content-wrapper': '' });

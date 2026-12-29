@@ -21,6 +21,7 @@ import { ConnectorCatalog, ConnectorLogo, type RowNote } from './ConnectorCatalo
 import { accountName, type BriefEntry } from './connectorBrowse.ts';
 import { useCatalogPage } from './catalogstore.ts';
 import { isTyping, inOverlay, escUsed } from './typing.ts';
+import { numberKey } from './keys.ts';
 import { Notice, Dot, Badge, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { t, useT, langLocale } from './i18n.ts';
@@ -538,6 +539,7 @@ export function Logins({
       }
       if (isTyping(e) || document.querySelector('.cc-sheet')) return;
       const key = (fn: () => void) => (e.preventDefault(), e.stopImmediatePropagation(), fn());
+      const n = numberKey(e);
       if (e.key === 'r') key(load);
       else if (e.key === '/') key(() => searchRef.current?.focus());
       else if (e.key === 'f' && onFolders) key(onFolders);
@@ -547,10 +549,10 @@ export function Logins({
         const name = pointed.current ?? firstRow();
         const c = data.connectors.find((x) => x.name === name && x.canRename) ?? data.connectors.find((x) => x.canRename);
         if (c) key(() => startRename(c));
-      } else if (leveling && data && (e.key === '1' || e.key === '2' || e.key === '3')) {
+      } else if (leveling && data && n && n <= 3) {
         // 1 2 3 in an open level form: Fills at once, Asks you, Never for agents (a level it cannot have does nothing).
         const c = data.connectors.find((x) => x.name === leveling);
-        const l = LEVELS[Number(e.key) - 1].value;
+        const l = LEVELS[n - 1].value;
         if (c && levelsOf(c).includes(l)) key(() => setLevel(c, l));
       }
     };
@@ -728,10 +730,11 @@ export function Logins({
                 className="logins-levelmenu"
                 onKeyDown={(e) => {
                   // 1 2 3: Fills at once, Asks you, Never for agents (a level it cannot have does nothing).
-                  const i = ['1', '2', '3'].indexOf(e.key);
-                  if (i < 0) return;
+                  const digit = numberKey(e);
+                  if (!digit || digit > LEVELS.length) return;
+                  const l = LEVELS[digit - 1];
                   e.preventDefault();
-                  if (levelsOf(c).includes(LEVELS[i].value)) setLevel(c, LEVELS[i].value);
+                  if (levelsOf(c).includes(l.value)) setLevel(c, l.value);
                 }}
               >
                 {LEVELS.map((l, i) => {

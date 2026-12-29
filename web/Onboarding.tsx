@@ -26,6 +26,7 @@ import { ImportSessions } from './ImportSessions.tsx';
 import { tourButton } from './importcomputer.ts';
 import { rowsOf } from './sessionpick.ts';
 import { inOverlay, isTyping, escUsed } from './typing.ts';
+import { numberKey } from './keys.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
 import { TourChoice } from './TourChoice.tsx';
 import { MascotFace } from './Logo.tsx';
@@ -520,7 +521,9 @@ export function Onboarding({
       // The name field has the focus on this screen, so 1 and 2 also pick while it does (a first name has no digits).
       const inName = e.target instanceof HTMLInputElement && !!e.target.closest('.tour-field');
       if (cur === 'hello' && plain && (inName || !isTyping(e))) {
-        const u = USES.find((x) => x.key === e.key);
+        // In the name field, leave the AZERTY 2 key alone when it types "é".
+        const digit = inName ? e.key : numberKey(e)?.toString();
+        const u = USES.find((x) => x.key === digit);
         if (u) {
           e.preventDefault();
           setUses((v) => ({ ...v, [u.id]: !v[u.id] }));
@@ -528,7 +531,8 @@ export function Onboarding({
         }
       }
       if (cur === 'computer' && plain && !isTyping(e)) {
-        const c = COMPUTER.find((x) => x.key === e.key);
+        const digit = numberKey(e)?.toString();
+        const c = COMPUTER.find((x) => x.key === digit);
         if (c) {
           e.preventDefault();
           setCu(c.on);

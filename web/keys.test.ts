@@ -41,6 +41,8 @@ test("numberKey: the digit typed, or the key's position on a layout that types d
   assert.equal(numberKey({ key: "4", code: "Numpad4" }), 4);
   assert.equal(numberKey({ key: "à", code: "Digit0" }), null);
   assert.equal(numberKey({ key: "a", code: "KeyQ" }), null);
+  assert.equal(numberKey({ key: "!", code: "Digit1", shiftKey: true }), null, "⇧1 on a US keyboard");
+  assert.equal(numberKey({ key: "1", code: "Digit1", shiftKey: true }), 1, "⇧1 on AZERTY");
 });
 
 test("isMacLike: Mac, iPhone and iPad have ⌘; Windows, Linux and Android do not", () => {

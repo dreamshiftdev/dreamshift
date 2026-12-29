@@ -2,7 +2,7 @@
 // schedule (S) use it. A small popover: how often (↑/↓ or 1-6), then the time, the weekday or the day of the month,
 // or a cron of the person's own. ↵ or Done takes it, esc closes.
 import { escUsed } from "./typing.ts";
-import { ariaKeys } from "./keys.ts";
+import { ariaKeys, numberKey } from "./keys.ts";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { I } from "./icons.tsx";
 import { Button, Select, Kbd } from "./ui.tsx";
@@ -58,6 +58,7 @@ export function RepeatPicker({ value, onDone, onClose, edit = false, className =
         const t = e.target as Element;
         if (!e.currentTarget.contains(t) || (t.closest?.("[role=combobox]") && ["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key))) return void e.stopPropagation();
         const typing = e.target instanceof HTMLInputElement;
+        const n = numberKey(e);
         if (e.key === "Escape") {
           escUsed(e);
           onClose();
@@ -72,8 +73,8 @@ export function RepeatPicker({ value, onDone, onClose, edit = false, className =
           const k = kinds[Math.min(kinds.length - 1, i)];
           set({ kind: k });
           requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>(`[data-kind="${k}"]`)?.focus());
-        } else if (!typing && /^[1-6]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
-          const k = kinds[Number(e.key) - 1];
+        } else if (!typing && n && n <= 6 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          const k = kinds[n - 1];
           if (!k) return;
           e.preventDefault();
           e.stopPropagation();

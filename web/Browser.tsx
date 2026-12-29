@@ -10,7 +10,7 @@ import { PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail }
 import { pagePick, type Picked as PagePick, type PickInfo } from './picker.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { browserTabsReady, tabForUrl } from './tabpick.ts';
-import { altGrText } from './keys.ts';
+import { altGrText, numberKey } from './keys.ts';
 import { isTyping, escUsed } from './typing.ts';
 import { recordCant } from './undo.ts';
 import { Count, Button, CloseX, Dot, IconButton, Notice, Skeleton } from "./ui.tsx";
@@ -780,6 +780,7 @@ export function ServerBrowser({
     const onKey = (e: KeyboardEvent) => {
       if (parkedRef.current || askingRef.current) return;
       const inPane = !!pane.current && pane.current.contains(e.target as Node);
+      const n = numberKey(e);
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === '[' || e.key === ']') && (inPane || !docked)) {
         // Like Chrome: ⌘[ back, ⌘] forward, ⌘L the address bar.
         e.preventDefault();
@@ -800,10 +801,10 @@ export function ServerBrowser({
           const url = closedTabs.current.shift();
           if (url) send({ t: 'newtab', url, task });
         }
-      } else if (inPane && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+      } else if (inPane && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && n) {
         // Like Chrome: ⌘1–⌘8 that tab, ⌘9 the last one.
         const list = shownTabs.current;
-        const tab = e.key === '9' ? list[list.length - 1] : list[Number(e.key) - 1];
+        const tab = n === 9 ? list[list.length - 1] : list[n - 1];
         if (!tab) return;
         e.preventDefault();
         e.stopPropagation();

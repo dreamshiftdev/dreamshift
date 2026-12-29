@@ -1,7 +1,7 @@
 import { ProviderEmailForm } from './ProviderEmail.tsx';
 import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 import { useCodexSignIn } from './CodexSignIn.tsx';
-import { ariaKeys, keyText, modKey } from './keys.ts';
+import { ariaKeys, keyText, modKey, numberKey } from './keys.ts';
 import { paletteKeys } from './keymap.ts';
 import { fold, rankBy } from './search.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -32,7 +32,8 @@ import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
 import { serverText, uiLocale, t, useT, whenAt, plural } from './i18n.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
-import { inOverlay, escUsed, ownEnter } from './typing.ts';
+import { escUsed, ownEnter } from './typing.ts';
+import { useKeys } from './Team.tsx';
 import { accountLabel, agentIdOf, capHit, statusLoader } from './provideraccount.ts';
 import { inUseFromStatuses, rowInUse, type InUse } from './inuse.ts';
 import { roomOf } from './suborder.ts';
@@ -550,50 +551,45 @@ export function AccountSwitch({
     } else pickProvider(r.p);
   };
 
-  useEffect(() => {
-    if (googleLogin.dialog || codexLogin.dialog || emailFor || adding || keyFor || newEmail !== null) return;
+  useKeys((e) => {
+    if (googleLogin.dialog || codexLogin.dialog || emailFor || adding || keyFor || newEmail !== null) return false;
     if (choose) {
-      const onEsc = (e: KeyboardEvent) => {
-        if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || keyAway() || inOverlay(e)) return;
-        escUsed(e);
-        setChoose(null);
-      };
-      window.addEventListener('keydown', onEsc, true);
-      return () => window.removeEventListener('keydown', onEsc, true);
+      if (e.key !== 'Escape') return false;
+      setChoose(null);
+      return true;
     }
-    const onKey = (e: KeyboardEvent) => {
-      if (keyAway() || rowMenuOpen() || inOverlay(e) || ownEnter(e)) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const cur = rows[active];
-      const prov = cur?.type === 'prov' || cur?.type === 'pacct' ? cur.p : null;
-      const acct = cur?.type === 'acct' && !server ? cur.a : null;
-      const tokenAcct = acct?.token ? acct : null;
-      if (/^[1-9]$/.test(e.key)) pick(rows[Number(e.key) - 1]);
-      else if (e.key === 'ArrowDown' || e.key === 'j') setActive((i) => Math.min(rows.length - 1, i + 1));
-      else if (e.key === 'ArrowUp' || e.key === 'k') setActive((i) => Math.max(0, i - 1));
-      else if (e.key === 'Enter') pick(cur);
-      else if (e.key === 'c' && !server) setChrome((c) => !c);
-      else if (e.key === 'o' && !providersOnly) orderRef.current?.toggle();
-      else if (e.key === 'a') setAdding(true);
-      // N adds an account in the section under the keyboard: another Codex or Antigravity sign-in on its rows, else a
-      // Claude account (one key for every agent with accounts).
-      else if (e.key === 'n' && prov && accountKinds.includes(prov.kind)) setAdding(prov.kind);
-      else if (e.key === 'n' && canAddAccount) setNewEmail('');
-      else if (e.key === 'n' && accountAgents.length > 0) setAdding(accountAgents.length === 1 ? accountAgents[0].kind : true);
-      else if (e.key === 'y' && prov?.key) terminal(prov, 'key');
-      else if (e.key === 's' && cur?.type === 'pacct' && cur.a.loginCommand) terminal(cur.a, 'login');
-      else if (e.key === 's' && prov?.loginCommand && !prov.accounts) terminal(prov, 'login');
-      else if (e.key === 's' && acct && !acct.token) signIn(acct.email, false);
-      else if (e.key === 'Backspace' && tokenAcct) removeAccount(tokenAcct);
-      else if (e.key === 'Backspace' && prov && !prov.accounts && amAdmin()) removeProvider(prov);
-      else if (e.key === 'r' && !busy) load();
-      else if (e.key === 'Escape' && !busy) onClose();
-      else return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    if (rowMenuOpen() || ownEnter(e)) return false;
+    if (e.key === 'Escape') {
+      if (busy) return false;
+      onClose();
+      return true;
+    }
+    const cur = rows[active];
+    const prov = cur?.type === 'prov' || cur?.type === 'pacct' ? cur.p : null;
+    const acct = cur?.type === 'acct' && !server ? cur.a : null;
+    const tokenAcct = acct?.token ? acct : null;
+    const digit = numberKey(e);
+    if (digit) pick(rows[digit - 1]);
+    else if (e.key === 'ArrowDown' || e.key === 'j') setActive((i) => Math.min(rows.length - 1, i + 1));
+    else if (e.key === 'ArrowUp' || e.key === 'k') setActive((i) => Math.max(0, i - 1));
+    else if (e.key === 'Enter') pick(cur);
+    else if (e.key === 'c' && !server) setChrome((c) => !c);
+    else if (e.key === 'o' && !providersOnly) orderRef.current?.toggle();
+    else if (e.key === 'a') setAdding(true);
+    // N adds an account in the section under the keyboard: another Codex or Antigravity sign-in on its rows, else a
+    // Claude account (one key for every agent with accounts).
+    else if (e.key === 'n' && prov && accountKinds.includes(prov.kind)) setAdding(prov.kind);
+    else if (e.key === 'n' && canAddAccount) setNewEmail('');
+    else if (e.key === 'n' && accountAgents.length > 0) setAdding(accountAgents.length === 1 ? accountAgents[0].kind : true);
+    else if (e.key === 'y' && prov?.key) terminal(prov, 'key');
+    else if (e.key === 's' && cur?.type === 'pacct' && cur.a.loginCommand) terminal(cur.a, 'login');
+    else if (e.key === 's' && prov?.loginCommand && !prov.accounts) terminal(prov, 'login');
+    else if (e.key === 's' && acct && !acct.token) signIn(acct.email, false);
+    else if (e.key === 'Backspace' && tokenAcct) removeAccount(tokenAcct);
+    else if (e.key === 'Backspace' && prov && !prov.accounts && amAdmin()) removeProvider(prov);
+    else if (e.key === 'r' && !busy) load();
+    else return false;
+    return true;
   });
 
   if (googleLogin.dialog) return googleLogin.dialog;

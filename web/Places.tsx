@@ -1,7 +1,7 @@
 // Places: where an agent runs. This computer, another machine over SSH (same account, connectors and logins), or Auto (⇧P).
 // A Dreamshift server is not a place: a computer joins it with its invite link (electron/connect.cjs, docs/deploy.md).
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ariaKeys } from "./keys.ts";
+import { ariaKeys, numberKey } from "./keys.ts";
 import { record } from './undo.ts';
 import { api, type MeshDevice, type Place, type Task } from './api.ts';
 import { deviceGroups } from './devicegroups.ts';
@@ -72,10 +72,11 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
       tabIndex={-1}
       ref={ref}
       onKeyDown={(e) => {
+        const n = numberKey(e);
         if (e.key === 'ArrowDown') setActive((a) => Math.min(places.length - 1, a + 1));
         else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
         else if (e.key === 'Enter' && places[active] && !ownEnter(e.nativeEvent)) onPick(places[active].id);
-        else if (/^[1-9]$/.test(e.key) && places[Number(e.key) - 1]) onPick(places[Number(e.key) - 1].id);
+        else if (n && places[n - 1]) onPick(places[n - 1].id);
         else if (e.key === 'Escape') {
           escUsed(e);
           onClose();
@@ -244,10 +245,11 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
             return;
           }
           const p = list[active];
+          const n = numberKey(e);
           if (e.key === 'ArrowDown') setActive((a) => Math.min(list.length - 1, a + 1));
           else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
           else if (e.key === 'Enter' && p && !ownEnter(e.nativeEvent)) void pick(p);
-          else if (/^[1-9]$/.test(e.key) && list[Number(e.key) - 1]) void pick(list[Number(e.key) - 1]);
+          else if (n && list[n - 1]) void pick(list[n - 1]);
           else if (e.key.toLowerCase() === 'a' && admin) setAdding(true);
           else if (e.key.toLowerCase() === 'd' && p && !p.mac && task && admin) void makeDefault(p);
           else if (e.key.toLowerCase() === 'r') void reload(true);
