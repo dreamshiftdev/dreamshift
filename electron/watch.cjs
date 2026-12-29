@@ -60,7 +60,8 @@ function createWatcher({ base, headers = {}, seen: seenBefore = null, fetchImpl,
     const now = (Array.isArray(list) ? list : []).filter((t) => t && typeof t.id === 'string');
     const { fresh, ids } = freshOf(seen, now);
     seen = ids;
-    onRead({ count: now.length, fresh, seen });
+    const count = new Set(now.filter((t) => t.row !== null).map((t) => t.row ?? t.id)).size;
+    onRead({ count, fresh, seen });
   }
   async function tick() {
     timer = null;

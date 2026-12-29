@@ -41,7 +41,7 @@ import { serverLabel } from '../servername.ts';
 import { linkedServer } from '../linkedserver.ts';
 import { uiCaps } from '../caps.ts';
 import { mobileListening } from '../mobile.ts';
-import { needingFor, pushConfigured } from '../push.ts';
+import { needingFor, needingRowsFor, pushConfigured } from '../push.ts';
 import { relayUrl } from '../pushrelay.ts';
 import { providers as vaultProviders } from '../vault.ts';
 import { hasVaults } from '../sitelogins.ts';
@@ -356,8 +356,11 @@ export function register(router: Router) {
     if (parts[1] === 'me' && parts[2] === 'needs-you' && parts.length === 3 && method === 'GET') {
       if (byAgent(ctx)) return json(res, 403, { error: 'Only the person’s own apps read this.' });
       const p = ctx.person ?? null;
+      const now = Date.now();
       const mine = new Set(tasksFor(p).map((t) => t.id));
-      return json(res, 200, needingFor(p).filter((t) => mine.has(t.id)).map((t) => ({ id: t.id, title: t.title, pending: t.pending ?? null, asking: !!t.asking })));
+      const rows = new Set(needingRowsFor(p, now).filter((t) => mine.has(t.id)).map((t) => t.id));
+      const rowOf = (t: { id: string; sideOf?: string | null }) => (t.sideOf && rows.has(t.sideOf) ? t.sideOf : rows.has(t.id) ? t.id : null);
+      return json(res, 200, needingFor(p, now).filter((t) => mine.has(t.id)).map((t) => ({ id: t.id, title: t.title, pending: t.pending ?? null, asking: !!t.asking, row: rowOf(t) })));
     }
     if (parts[1] === 'me' && method === 'GET') {
       const p = ctxPerson(ctx);

@@ -63,8 +63,8 @@ test('GET /api/me/needs-you: the person’s own chats that need them, with what 
   assert.equal(r.status, 200);
   const byId = (l: unknown) => [...(l as { id: string }[])].sort((a, b) => a.id.localeCompare(b.id));
   assert.deepEqual(byId(r.body), byId([
-    { id: bobsDone, title: 'Bob is done', pending: 'done', asking: false },
-    { id: offeredIdle, title: 'Offered, waiting for a reply', pending: 'reply', asking: false },
+    { id: bobsDone, title: 'Bob is done', pending: 'done', asking: false, row: bobsDone },
+    { id: offeredIdle, title: 'Offered, waiting for a reply', pending: 'reply', asking: false, row: offeredIdle },
   ]));
   const ann = (await callApi(as('ann'), 'GET', '/api/me/needs-you')).body as { id: string; asking: boolean }[];
   assert.deepEqual(ann.map((t) => t.id).sort(), ids('ann'));

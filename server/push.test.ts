@@ -356,6 +356,21 @@ test('the badge counts what the lists show: not the assistant’s chat between i
   assert.equal(badgeFor(null), before + 1, 'an open card does');
 });
 
+test('the badge counts a chat and its side chats as one row, and skips a done side chat while main works', async () => {
+  const { createTask, updateTask } = await import('./store.ts');
+  const { badgeFor } = await import('./push.ts');
+  const before = badgeFor(null);
+  const main = createTask({ prompt: 'Fix the login', cwd: '/tmp', model: 'sonnet', title: 'Login' });
+  const side = createTask({ prompt: 'Check the tests', cwd: '/tmp', model: 'sonnet', title: 'Side', sideOf: main.id });
+  updateTask(main.id, { status: 'input', pending: 'done' });
+  updateTask(side.id, { status: 'input', pending: 'done' });
+  assert.equal(badgeFor(null), before + 1, 'main and side waiting share one row');
+  updateTask(main.id, { status: 'working', busy: true, pending: null });
+  assert.equal(badgeFor(null), before, 'done side chat while main works has no row');
+  updateTask(side.id, { pending: 'ask', asking: true });
+  assert.equal(badgeFor(null), before + 1, 'side chat asking while main works shows its main row');
+});
+
 test('notifyPersonTask: a handover offer follows the account switch, not question', async (ctx) => {
   const { addWebSub } = await import('./webpush.ts');
   const ecdh = createECDH('prime256v1'); ecdh.generateKeys();

@@ -14,6 +14,7 @@
 // Browsers get the same notifications through Web Push (webpush.ts), for people who use only the web UI.
 import { openCards, stackWaits } from './stack.ts';
 import { viewOf, type View, needsPerson, offeredTo, quietAway, type PeopleTask } from '../web/view.ts';
+import { forLists } from '../web/sidechats.ts';
 import { isPriority } from '../web/priority.ts';
 import { noMarks } from '../web/headline.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
@@ -579,17 +580,27 @@ async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payl
   return false;
 }
 
-/** The tasks in Needs input of this person (single-user: all): the phones' badge and the desktop app's count and
- *  notifications for its other saved servers (GET /api/me/needs-you, electron/watch.cjs). */
+const listed = (t: Task, now: number) => !isHiddenTask(t) || fixedBotShown(t, now);
+const waitsFor = (t: Task, person: string | null, now: number) =>
+  (person !== null && t.owner !== person && offeredTo(t, person)) ||
+  (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person)));
+
+/** The tasks in Needs input of this person (single-user: all), side chats included: the desktop app's watcher
+ *  notifies per chat from this (GET /api/me/needs-you, electron/watch.cjs). */
 export function needingFor(person: string | null, now = Date.now()): Task[] {
   // Only what the lists show (server/mobile.ts, web/App.tsx): a hidden task (store.ts isHiddenTask: the assistant's
   // chat between its answers, the Inbox's conversation sessions) counts only as a fixed Bot with a row (fixedbots.ts).
   // A teammate's task offered to the person counts too (web/view.ts viewFor): it waits for their Take it over.
-  return listTasks().filter((t) => (!isHiddenTask(t) || fixedBotShown(t, now)) && ((person !== null && t.owner !== person && offeredTo(t, person)) || (viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person)))));
+  return listTasks().filter((t) => listed(t, now) && waitsFor(t, person, now));
 }
 
-/** The badge: how many tasks need this person (needingFor). */
-export const badgeFor = (person: string | null): number => needingFor(person).length;
+/** The rows in Needs you of this person: side chats folded into their main chat as the lists show them (forLists). */
+export function needingRowsFor(person: string | null, now = Date.now()): Task[] {
+  return forLists(listTasks().filter((t) => listed(t, now))).filter((t) => waitsFor(t, person, now));
+}
+
+/** The badge: how many rows Needs you lists for this person (needingRowsFor). */
+export const badgeFor = (person: string | null): number => needingRowsFor(person).length;
 
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
 export const browsersFor = (task: Pick<Task, 'owner'> & PeopleTask, kind?: NotifyKind) => (s: WebSub) => reaches(s.person, (p) => needsPerson(task, p)) && (!kind || wants(s, kind));
