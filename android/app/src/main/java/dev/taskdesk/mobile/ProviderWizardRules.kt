@@ -39,7 +39,7 @@ object ProviderWizard {
 
     fun moreCount(entries: List<CatalogEntry>): Int = entries.count { it.kind !in MAIN_KINDS }
 
-    fun fieldsOf(kind: String): List<Field> {
+    fun fieldsOf(kind: String, shared: Boolean = true): List<Field> {
         fun models(placeholder: String, local: Boolean = false) = Field(
             id = "models",
             label = tr("Favourite models"),
@@ -58,24 +58,41 @@ object ProviderWizard {
                 Field("baseUrl", tr("Address"), FieldType.URL, placeholder = "http://127.0.0.1:1234", initial = "http://127.0.0.1:1234"), // i18n-ignore: field id
                 models("qwen/qwen3-8b", local = true),
             )
-            "anthropic" -> listOf(
-                Field("baseUrl", tr("Address"), FieldType.URL, placeholder = "https://…", hint = tr("An Anthropic-compatible API: a LiteLLM proxy, a gateway, the Anthropic API.")), // i18n-ignore: field id
-                Field(
-                    "auth",
-                    tr("Key"),
-                    FieldType.SELECT,
-                    initial = "key",
-                    options = listOf(FieldOption("key", tr("API key")), FieldOption("none", tr("No key (keyless server)"))),
-                ),
-                Field("key", tr("Key name"), FieldType.KEY_NAME, placeholder = "MY_GATEWAY_KEY", optional = true, hint = tr("Empty: a name from the address."), showIfField = "auth", showIfValue = "key"), // i18n-ignore: placeholder
-                models("model-id"),
-            )
+            "anthropic" -> buildList {
+                add(Field("baseUrl", tr("Address"), FieldType.URL, placeholder = "https://…", hint = tr("An Anthropic-compatible API: a LiteLLM proxy, a gateway, the Anthropic API."))) // i18n-ignore: field id
+                if (!shared) {
+                    add(
+                        Field(
+                            "protocol", // i18n-ignore: field id
+                            tr("API protocol"),
+                            FieldType.SELECT,
+                            initial = "anthropic", // i18n-ignore: protocol id
+                            options = listOf(
+                                FieldOption("anthropic", tr("Anthropic-compatible")),
+                                FieldOption("openai", tr("OpenAI-compatible")),
+                            ),
+                            hint = tr("OpenAI-compatible (Chat Completions) runs on Dreamshift's own agent loop."),
+                        ),
+                    )
+                }
+                add(
+                    Field(
+                        "auth",
+                        tr("Key"),
+                        FieldType.SELECT,
+                        initial = "key",
+                        options = listOf(FieldOption("key", tr("API key")), FieldOption("none", tr("No key (keyless server)"))),
+                    ),
+                )
+                add(Field("key", tr("Key name"), FieldType.KEY_NAME, placeholder = "MY_GATEWAY_KEY", optional = true, hint = tr("Empty: a name from the address."), showIfField = "auth", showIfValue = "key")) // i18n-ignore: placeholder
+                add(models("model-id"))
+            }
             else -> emptyList()
         }
     }
 
-    fun initialValues(kind: String): Map<String, String> =
-        fieldsOf(kind).mapNotNull { f -> f.initial?.let { f.id to it } }.toMap()
+    fun initialValues(kind: String, shared: Boolean = true): Map<String, String> =
+        fieldsOf(kind, shared = shared).mapNotNull { f -> f.initial?.let { f.id to it } }.toMap()
 
     fun fieldShown(f: Field, values: Map<String, String>): Boolean =
         f.showIfField == null || (values[f.showIfField] ?: "") == (f.showIfValue ?: "")
@@ -107,8 +124,8 @@ object ProviderWizard {
         return null
     }
 
-    fun configProblems(kind: String, values: Map<String, String>): List<String> =
-        fieldsOf(kind).mapNotNull { fieldProblem(kind, it, values) }
+    fun configProblems(kind: String, values: Map<String, String>, shared: Boolean = true): List<String> =
+        fieldsOf(kind, shared = shared).mapNotNull { fieldProblem(kind, it, values) }
 
     fun stepsOf(entry: CatalogEntry): List<Step> {
         if (entry.kind == "claude") return listOf(Step.PROVIDER, Step.SIGNIN)
@@ -140,8 +157,8 @@ object ProviderWizard {
     fun parseModels(raw: String): List<String> =
         raw.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }
 
-    fun addBody(entry: CatalogEntry, email: String, values: Map<String, String>): Map<String, Any?> {
-        val fields = fieldsOf(entry.kind)
+    fun addBody(entry: CatalogEntry, email: String, values: Map<String, String>, shared: Boolean = true): Map<String, Any?> {
+        val fields = fieldsOf(entry.kind, shared = shared)
         fun has(id: String) = fields.any { it.id == id && fieldShown(it, values) }
         val out = mutableMapOf<String, Any?>("kind" to entry.kind)
         if (!entry.agent.isNullOrEmpty()) out["agent"] = entry.agent
@@ -155,10 +172,34 @@ object ProviderWizard {
                 val k = (values["key"] ?: "").trim()
                 if (k.isNotEmpty()) out["key"] = k
             }
+            if (has("protocol") && values["protocol"] == "openai") out["loop"] = true
         }
         if (has("models")) {
             val list = parseModels(values["models"] ?: "")
             if (list.isNotEmpty()) out["models"] = list
+        }
+        return out
+    }
+
+    fun updateBody(entry: CatalogEntry, email: String, values: Map<String, String>, shared: Boolean = true): Map<String, Any?> {
+        val fields = fieldsOf(entry.kind, shared = shared)
+        fun has(id: String) = fields.any { it.id == id && fieldShown(it, values) }
+        val out = mutableMapOf<String, Any?>()
+        val trimmed = email.trim()
+        if (trimmed.isNotEmpty()) out["email"] = trimmed
+        if (has("baseUrl")) out["baseUrl"] = (values["baseUrl"] ?: "").trim()
+        if (entry.kind == "anthropic") {
+            if (values["auth"] == "none") {
+                out["keyless"] = true
+            } else {
+                out["keyless"] = false
+                val k = (values["key"] ?: "").trim()
+                if (k.isNotEmpty()) out["key"] = k
+            }
+            if (has("protocol")) out["loop"] = values["protocol"] == "openai"
+        }
+        if (has("models")) {
+            out["models"] = parseModels(values["models"] ?: "")
         }
         return out
     }

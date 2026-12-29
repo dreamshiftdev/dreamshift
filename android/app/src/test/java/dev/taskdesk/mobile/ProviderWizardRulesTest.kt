@@ -67,4 +67,35 @@ class ProviderWizardRulesTest {
         assertFalse(ProviderMenu.Item.Edit in mItems)
         assertFalse(ProviderMenu.Item.Remove in mItems)
     }
+
+    @Test fun customEndpointProtocolAndSharedRestriction() {
+        val custom = entries[3]
+        // Unconfirmed (default) and shared servers hide the selector and omit loop.
+        assertFalse(ProviderWizard.fieldsOf("anthropic").any { it.id == "protocol" })
+        assertFalse(ProviderWizard.fieldsOf("anthropic", shared = true).any { it.id == "protocol" })
+        assertEquals(mapOf("auth" to "key"), ProviderWizard.initialValues("anthropic", shared = true))
+        val unconfirmed = ProviderWizard.addBody(custom, "", mapOf("baseUrl" to "https://gw.example.com", "protocol" to "openai", "auth" to "none"))
+        assertFalse("loop" in unconfirmed)
+        val sharedAdd = ProviderWizard.addBody(custom, "", mapOf("baseUrl" to "https://gw.example.com", "protocol" to "openai", "auth" to "none"), shared = true)
+        assertFalse("loop" in sharedAdd)
+        val sharedUpdate = ProviderWizard.updateBody(custom, "", mapOf("baseUrl" to "https://gw.example.com", "protocol" to "openai", "auth" to "none"), shared = true)
+        assertFalse("loop" in sharedUpdate)
+
+        // Confirmed non-shared server defaults to Anthropic-compatible and allows OpenAI-compatible opt-in.
+        val proto = ProviderWizard.fieldsOf("anthropic", shared = false).first { it.id == "protocol" }
+        assertEquals("anthropic", proto.initial)
+        assertEquals(listOf("anthropic", "openai"), proto.options.map { it.value })
+        assertEquals(mapOf("protocol" to "anthropic", "auth" to "key"), ProviderWizard.initialValues("anthropic", shared = false))
+
+        val defAdd = ProviderWizard.addBody(custom, "", mapOf("baseUrl" to "https://gw.example.com", "protocol" to "anthropic", "auth" to "none"), shared = false)
+        assertFalse("loop" in defAdd)
+        val openAiAdd = ProviderWizard.addBody(custom, "", mapOf("baseUrl" to "https://gw.example.com", "protocol" to "openai", "auth" to "none"), shared = false)
+        assertEquals(true, openAiAdd["loop"])
+
+        // Back/forward update path: switching back to Anthropic-compatible clears loop (loop = false).
+        val openAiUpdate = ProviderWizard.updateBody(custom, "", mapOf("baseUrl" to "https://gw.example.com", "protocol" to "openai", "auth" to "none"), shared = false)
+        assertEquals(true, openAiUpdate["loop"])
+        val resetUpdate = ProviderWizard.updateBody(custom, "", mapOf("baseUrl" to "https://gw.example.com", "protocol" to "anthropic", "auth" to "none"), shared = false)
+        assertEquals(false, resetUpdate["loop"])
+    }
 }

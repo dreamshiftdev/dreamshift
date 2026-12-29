@@ -363,18 +363,20 @@ function lastAccountNumber(kind: string, list: Provider[], removing = false): nu
   return last;
 }
 
-export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }, person?: string | null): Provider {
+export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string; loop?: boolean }, person?: string | null): Provider {
   if (!(input.kind in KINDS) || input.kind === 'claude') throw new Error('Unknown provider type.');
   const kind = input.kind as Kind;
   const info = KINDS[kind];
   // An ACP agent: one of the known ones (the wrapper has a mode for each), no address or key of its own.
   const spec = kind === 'acp' ? agentSpec(input.agent) : undefined;
   if (kind === 'acp' && !spec) throw new Error(`Unknown agent. Known: ${AGENTS.map((a) => a.id).join(', ')}.`);
+  const label = spec ? spec.label : info.label;
+  const loop = input.loop === true;
+  if (loop && !LOOP_KINDS.has(kind)) throw new Error(`${label} cannot run on Dreamshift's own agent loop.`);
   const keyless = kind === 'anthropic' && input.keyless === true;
   const { baseUrl, key } = kind === 'acp' ? { baseUrl: '', key: agentKey({ kind, agent: spec?.id }, input.key, person) } : kind === 'antigravity' ? { baseUrl: '', key: agentKey({ kind }, input.key, person) } : checked(kind, input.baseUrl, input.key ?? info.key, keyless);
   const list = loadSaved();
   const base = kind === 'anthropic' ? 'custom' : spec ? spec.id : kind;
-  const label = spec ? spec.label : info.label;
   let id = base;
   if ((kind === 'codex' || kind === 'antigravity') && list.some((p) => p.id === base)) {
     let n = lastAccountNumber(kind, list) + 1;
@@ -393,6 +395,7 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
     ...(baseUrl ? { baseUrl } : {}),
     ...(key ? { key } : {}),
     ...(keyless ? { keyless } : {}),
+    ...(loop ? { loop: true } : {}),
     models: (input.models?.map((m) => m.trim()).filter(Boolean) ?? []).length ? input.models!.map((m) => m.trim()).filter(Boolean) : info.models,
   };
   const dup = duplicateProviderError(p, list);

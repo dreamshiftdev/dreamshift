@@ -158,3 +158,50 @@ test('mergeProvider replaces by id without duplicates and updateBody preserves e
   assert.deepEqual(updateBody(CATALOG[2], 'alex@example.com', {}), { email: 'alex@example.com' });
   assert.deepEqual(updateBody(CATALOG[2], '   ', {}), {});
 });
+
+test('custom endpoint API protocol: default Anthropic-compatible, OpenAI-compatible opt-in, switching back clears loop, hidden/omitted on shared or unconfirmed servers', () => {
+  const custom = CATALOG[6];
+  // Unconfirmed (default) and confirmed shared servers hide the selector and omit loop.
+  assert.equal(fieldsOf('anthropic').some((f) => f.id === 'protocol'), false);
+  assert.equal(fieldsOf('anthropic', { shared: true }).some((f) => f.id === 'protocol'), false);
+  assert.deepEqual(initialValues('anthropic', { shared: true }), { auth: 'key' });
+  assert.deepEqual(
+    addBody(custom, '', { baseUrl: 'https://gw.example.com', protocol: 'openai', auth: 'none' }),
+    { kind: 'anthropic', baseUrl: 'https://gw.example.com', keyless: true },
+  );
+  assert.deepEqual(
+    addBody(custom, '', { baseUrl: 'https://gw.example.com', protocol: 'openai', auth: 'none' }, { shared: true }),
+    { kind: 'anthropic', baseUrl: 'https://gw.example.com', keyless: true },
+  );
+  assert.deepEqual(
+    updateBody(custom, '', { baseUrl: 'https://gw.example.com', protocol: 'openai', auth: 'none' }, { shared: true }),
+    { baseUrl: 'https://gw.example.com', keyless: true, models: [] },
+  );
+
+  // Confirmed non-shared server shows the selector with Anthropic-compatible as default.
+  const proto = fieldsOf('anthropic', { shared: false }).find((f) => f.id === 'protocol');
+  assert.ok(proto);
+  assert.equal(proto.initial, 'anthropic');
+  assert.deepEqual(proto.options?.map((o) => o.value), ['anthropic', 'openai']);
+  assert.deepEqual(initialValues('anthropic', { shared: false }), { protocol: 'anthropic', auth: 'key' });
+
+  // Default Anthropic-compatible create leaves loop unset; explicit OpenAI-compatible sets loop: true.
+  assert.deepEqual(
+    addBody(custom, '', { baseUrl: 'https://gw.example.com', protocol: 'anthropic', auth: 'none' }, { shared: false }),
+    { kind: 'anthropic', baseUrl: 'https://gw.example.com', keyless: true },
+  );
+  assert.deepEqual(
+    addBody(custom, '', { baseUrl: 'https://gw.example.com', protocol: 'openai', auth: 'none' }, { shared: false }),
+    { kind: 'anthropic', baseUrl: 'https://gw.example.com', keyless: true, loop: true },
+  );
+
+  // Wizard back/forward update path: switching back to Anthropic-compatible clears loop (loop: false).
+  assert.deepEqual(
+    updateBody(custom, '', { baseUrl: 'https://gw.example.com', protocol: 'openai', auth: 'none' }, { shared: false }),
+    { baseUrl: 'https://gw.example.com', keyless: true, models: [], loop: true },
+  );
+  assert.deepEqual(
+    updateBody(custom, '', { baseUrl: 'https://gw.example.com', protocol: 'anthropic', auth: 'none' }, { shared: false }),
+    { baseUrl: 'https://gw.example.com', keyless: true, models: [], loop: false },
+  );
+});

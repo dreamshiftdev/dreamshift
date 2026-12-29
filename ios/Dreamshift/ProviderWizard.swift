@@ -44,7 +44,7 @@ struct ProviderCatalog: Codable, Equatable {
     var admin: Bool
     var canEdit: Bool
     var server: Bool
-    var shared: Bool
+    var shared: Bool? = nil
 }
 
 /// Terminal-less sign-in state for Codex and Antigravity (server/providersignin.ts).
@@ -111,7 +111,7 @@ enum ProviderWizard {
         entries.filter { !mainKinds.contains($0.kind) }.count
     }
 
-    static func fieldsOf(_ kind: String) -> [Field] {
+    static func fieldsOf(_ kind: String, shared: Bool = true) -> [Field] {
         func models(_ placeholder: String, local: Bool = false) -> Field {
             Field(
                 id: "models", // i18n-ignore: field id
@@ -136,23 +136,34 @@ enum ProviderWizard {
                 models("qwen/qwen3-8b", local: true), // i18n-ignore: model id
             ]
         case "anthropic":
-            return [
+            var out = [
                 Field(id: "baseUrl", label: tr("Address"), type: .url, placeholder: "https://…", hint: tr("An Anthropic-compatible API: a LiteLLM proxy, a gateway, the Anthropic API.")), // i18n-ignore: placeholder
+            ]
+            if !shared {
+                out.append(
+                    Field(id: "protocol", label: tr("API protocol"), type: .select, initial: "anthropic", options: [ // i18n-ignore: field id
+                        FieldOption(value: "anthropic", label: tr("Anthropic-compatible")),
+                        FieldOption(value: "openai", label: tr("OpenAI-compatible")),
+                    ], hint: tr("OpenAI-compatible (Chat Completions) runs on Dreamshift's own agent loop."))
+                )
+            }
+            out.append(contentsOf: [
                 Field(id: "auth", label: tr("Key"), type: .select, initial: "key", options: [ // i18n-ignore: field id
                     FieldOption(value: "key", label: tr("API key")),
                     FieldOption(value: "none", label: tr("No key (keyless server)")),
                 ]),
                 Field(id: "key", label: tr("Key name"), type: .keyName, placeholder: "MY_GATEWAY_KEY", optional: true, hint: tr("Empty: a name from the address."), showIfField: "auth", showIfValue: "key"), // i18n-ignore: key placeholder
                 models("model-id"), // i18n-ignore: model id
-            ]
+            ])
+            return out
         default:
             return []
         }
     }
 
-    static func initialValues(_ kind: String) -> [String: String] {
+    static func initialValues(_ kind: String, shared: Bool = true) -> [String: String] {
         var out: [String: String] = [:]
-        for f in fieldsOf(kind) {
+        for f in fieldsOf(kind, shared: shared) {
             if let initVal = f.initial { out[f.id] = initVal }
         }
         return out
@@ -190,8 +201,8 @@ enum ProviderWizard {
         return nil
     }
 
-    static func configProblems(kind: String, values: [String: String]) -> [String] {
-        fieldsOf(kind).compactMap { fieldProblem(kind: kind, field: $0, values: values) }
+    static func configProblems(kind: String, values: [String: String], shared: Bool = true) -> [String] {
+        fieldsOf(kind, shared: shared).compactMap { fieldProblem(kind: kind, field: $0, values: values) }
     }
 
     static func stepsOf(_ entry: CatalogEntry) -> [Step] {
@@ -225,8 +236,8 @@ enum ProviderWizard {
         raw.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init).filter { !$0.isEmpty }
     }
 
-    static func addBody(_ entry: CatalogEntry, email: String, values: [String: String]) -> [String: Any] {
-        let fields = fieldsOf(entry.kind)
+    static func addBody(_ entry: CatalogEntry, email: String, values: [String: String], shared: Bool = true) -> [String: Any] {
+        let fields = fieldsOf(entry.kind, shared: shared)
         func has(_ id: String) -> Bool { fields.contains { $0.id == id && fieldShown($0, values: values) } }
         var body: [String: Any] = ["kind": entry.kind]
         if let agent = entry.agent, !agent.isEmpty { body["agent"] = agent }
@@ -240,10 +251,34 @@ enum ProviderWizard {
                 let k = (values["key"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 if !k.isEmpty { body["key"] = k }
             }
+            if has("protocol") && values["protocol"] == "openai" { body["loop"] = true }
         }
         if has("models") {
             let list = parseModels(values["models"] ?? "")
             if !list.isEmpty { body["models"] = list }
+        }
+        return body
+    }
+
+    static func updateBody(_ entry: CatalogEntry, email: String, values: [String: String], shared: Bool = true) -> [String: Any] {
+        let fields = fieldsOf(entry.kind, shared: shared)
+        func has(_ id: String) -> Bool { fields.contains { $0.id == id && fieldShown($0, values: values) } }
+        var body: [String: Any] = [:]
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { body["email"] = trimmed }
+        if has("baseUrl") { body["baseUrl"] = (values["baseUrl"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        if entry.kind == "anthropic" {
+            if values["auth"] == "none" {
+                body["keyless"] = true
+            } else {
+                body["keyless"] = false
+                let k = (values["key"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !k.isEmpty { body["key"] = k }
+            }
+            if has("protocol") { body["loop"] = (values["protocol"] == "openai") }
+        }
+        if has("models") {
+            body["models"] = parseModels(values["models"] ?? "")
         }
         return body
     }
@@ -660,7 +695,7 @@ struct ProviderWizardView: View {
     @ViewBuilder private var configStep: some View {
         if let entry {
             Text(tr(entry.label)).font(.headline).foregroundStyle(Palette.ink)
-            let fields = ProviderWizard.fieldsOf(entry.kind)
+            let fields = ProviderWizard.fieldsOf(entry.kind, shared: isShared)
             ForEach(fields) { f in
                 if ProviderWizard.fieldShown(f, values: values) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -777,24 +812,28 @@ struct ProviderWizardView: View {
     }
 
 
+    private var isShared: Bool {
+        store.multiplayer || catalog?.shared != false
+    }
+
     private func loadCatalog() async {
         guard store.addsAccounts, let api = store.api else { return }
         do {
             let c = try await api.providerCatalog()
             catalog = c
             existing = c.existing
-            if let key = initialKey, step == .provider, entry == nil, let e = c.entries.first(where: { $0.id == key }) { choose(e) }
+            if let key = initialKey, step == .provider, entry == nil, let e = c.entries.first(where: { $0.id == key }) { choose(e, shared: store.multiplayer || c.shared != false) }
         } catch {
             self.error = error.localizedDescription
-            catalog = ProviderCatalog(entries: [], existing: [], admin: store.me?.admin == true, canEdit: !store.multiplayer || store.me?.admin == true, server: false, shared: store.multiplayer)
+            catalog = ProviderCatalog(entries: [], existing: [], admin: store.me?.admin == true, canEdit: !store.multiplayer || store.me?.admin == true, server: false, shared: store.multiplayer ? true : nil)
         }
     }
 
-    private func choose(_ e: CatalogEntry) {
+    private func choose(_ e: CatalogEntry, shared: Bool? = nil) {
         entry = e
         error = nil
         note = nil
-        values = ProviderWizard.initialValues(e.kind)
+        values = ProviderWizard.initialValues(e.kind, shared: shared ?? isShared)
         email = ""
         created = nil
         prov = nil
@@ -819,7 +858,7 @@ struct ProviderWizardView: View {
         guard !busy, let entry else { return }
         if step == .identity, ["codex", "antigravity"].contains(entry.kind), email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { error = tr("Fill this in."); return }
         if step == .config {
-            let problems = ProviderWizard.configProblems(kind: entry.kind, values: values)
+            let problems = ProviderWizard.configProblems(kind: entry.kind, values: values, shared: isShared)
             if let first = problems.first { error = first; return }
         }
         guard let next = ProviderWizard.nextStep(entry, from: step) else { return }
@@ -835,10 +874,13 @@ struct ProviderWizardView: View {
         guard let api = store.api else { return }
         busy = true
         error = nil
-        let body = ProviderWizard.addBody(entry, email: email, values: values)
+        let current = created
+        let body = current != nil
+            ? ProviderWizard.updateBody(entry, email: email, values: values, shared: isShared)
+            : ProviderWizard.addBody(entry, email: email, values: values, shared: isShared)
         Task {
             do {
-                let p = try await api.addProvider(body)
+                let p = try await (current.map { try await api.updateProvider($0.id, body: body) } ?? api.addProvider(body))
                 created = p
                 prov = p
                 if !existing.contains(where: { $0.id == p.id }) {
