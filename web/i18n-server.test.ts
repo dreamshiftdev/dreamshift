@@ -101,6 +101,10 @@ test('German: exact texts, templates and translated parts', () => {
     'Claude Code kann das Modell gemma4:e4b nicht ausführen: Ollama hat es nicht. Lade es herunter (ollama pull gemma4:e4b) oder wähle ein anderes Modell: ⌘⇧M (⌘K → Modell…).',
   );
   assert.equal(
+    serverTextIn('de', 'Claude Code cannot run the model claude-mythos-1 on this Claude account: it does not exist, or the account has no access to it. Pick another model: ⌘⇧M (⌘K → Model…).'),
+    'Claude Code kann das Modell claude-mythos-1 mit diesem Claude-Konto nicht ausführen: Es gibt das Modell nicht, oder das Konto hat keinen Zugang dazu. Wähle ein anderes Modell: ⌘⇧M (⌘K → Modell…).',
+  );
+  assert.equal(
     serverTextIn('de', 'Claude Code cannot run the model gemma4:e4b on Claude: it runs Claude models only. Pick a Claude model, or the same model on Ollama: ⌘⇧M (⌘K → Model…).'),
     'Claude Code kann das Modell gemma4:e4b nicht mit Claude ausführen: Claude führt nur Claude-Modelle aus. Wähle ein Claude-Modell oder dasselbe Modell bei Ollama: ⌘⇧M (⌘K → Modell…).',
   );

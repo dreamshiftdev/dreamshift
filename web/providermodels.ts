@@ -30,6 +30,9 @@ export function moveProviderModel(selected: readonly string[], index: number, de
   return next;
 }
 
+/** Whether a typed text has the shape of a model ID (the pinned list here and the model picker's typed row). */
+export const isModelId = (raw: string): boolean => CUSTOM_ID.test(raw.trim());
+
 /** Add a custom model ID if valid and not already selected. */
 export function addCustomProviderModel(selected: readonly string[], raw: string): string[] {
   const id = raw.trim();

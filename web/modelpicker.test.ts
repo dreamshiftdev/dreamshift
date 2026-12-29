@@ -34,11 +34,11 @@ test('Favorites: Automatic first when offered, then the favourites in provider o
   assert.deepEqual(ids(rowsFor({ ...base, tab: FAV, favs, auto: true })), ['auto/auto', 'claude/sonnet', 'codex/gpt-5.5', 'or/gone/model']);
 });
 
-test('search: across every provider, best match first, a typed id on a provider other than Claude', () => {
+test('search: across every provider, best match first, a typed id on the provider in view (Claude too, #6011)', () => {
   assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', q: 'sonnet' })), ['claude/sonnet']);
   assert.equal(ids(rowsFor({ ...base, tab: 'claude', q: 'gpt' }))[0], 'codex/gpt-5.5');
   assert.deepEqual(ids(rowsFor({ ...base, tab: 'codex', q: 'my-own-model' })), ['codex/my-own-model']);
-  assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', q: 'my-own-model' })), []);
+  assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', q: 'my-own-model' })), ['claude/my-own-model']);
   assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', q: 'auto', auto: true })).slice(0, 1), ['auto/auto']);
 });
 

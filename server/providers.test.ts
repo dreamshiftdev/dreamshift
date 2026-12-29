@@ -255,6 +255,7 @@ test("Claude Code's notice for a listed Claude model it does not know yet is not
   const exit = 'Claude Code process exited with code 1';
   const notice = (m: string) => `[claude-code:unrecognized_model] {"model":"${m}","query_source":"sdk"}`;
   assert.equal(dropModelNotice(`${exit}. stderr: ${notice('claude-opus-5-6')}`), exit);
+  assert.equal(dropModelNotice(`${exit}. stderr: ${notice('claude-mythos-1')}`), exit); // typed in the picker (#6011)
   assert.equal(dropModelNotice(`${exit}. stderr: ${notice('claude-opus-5-6')}\nError: EACCES: permission denied`), `${exit}. stderr: Error: EACCES: permission denied`);
   // A model nobody lists is still a refused one.
   for (const e of [`${exit}. stderr: ${notice('gemma4:e4b')}`, exit, 'API Error: 529 overloaded']) assert.equal(dropModelNotice(e), e);
@@ -269,6 +270,10 @@ test('plain words for a model Claude Code cannot run: which model, why, where to
   assert.equal(
     cannotRunText('gemma4:e4b', claude, [claude]),
     'Claude Code cannot run the model gemma4:e4b on Claude: it runs Claude models only. Pick a Claude model: ⌘⇧M (⌘K → Model…). A local model needs Ollama or LM Studio first (⇧A).',
+  );
+  assert.equal(
+    cannotRunText('claude-mythos-1', claude, [claude]),
+    'Claude Code cannot run the model claude-mythos-1 on this Claude account: it does not exist, or the account has no access to it. Pick another model: ⌘⇧M (⌘K → Model…).',
   );
   assert.equal(
     cannotRunText('gemma4:e4b', ollama, [claude, ollama]),

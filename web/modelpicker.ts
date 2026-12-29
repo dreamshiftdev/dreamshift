@@ -2,6 +2,7 @@
 // first tab, and the picks per model this device keeps (T3 Code's sticky options).
 import type { Model, ProviderStatus } from './api.ts';
 import type { Traits } from './modeloptions.ts';
+import { isModelId } from './providermodels.ts';
 import { matches, score, terms } from './search.ts';
 
 export const FAV = '★';
@@ -114,11 +115,12 @@ export function rowsFor(o: {
       .slice(0, 60)
       .map((h) => row(h.m));
     const auto = o.auto && matches(['automatic', 'auto', o.automaticLabel], o.q) ? [AUTO_ROW] : [];
-    // A typed id the lists do not have: use it on the provider in view (or the current model's), never Claude.
-    const target = o.tab !== FAV && o.tab !== 'claude' ? o.tab : o.current.provider !== 'claude' && ids.has(o.current.provider) ? o.current.provider : undefined;
+    // A typed id the lists do not have: use it on the provider in view (or the current model's), Claude too (#6011: a
+    // model only some accounts may use; the provider says so when the account cannot run it). Never "auto": that is Automatic.
+    const target = o.tab !== FAV ? o.tab : ids.has(o.current.provider) ? o.current.provider : undefined;
     const raw = o.q.trim();
     const typed: PickRow[] =
-      target && !isAntigravity(target) && /^[\w.:/@-]+$/.test(raw) && !models.some((m) => m.provider === target && m.id === raw) && o.providers.find((p) => p.id === target)?.kind !== 'claude'
+      target && !isAntigravity(target) && isModelId(raw) && raw.toLowerCase() !== 'auto' && !models.some((m) => m.provider === target && m.id === raw)
         ? [{ kind: 'model', provider: target, id: raw, label: `Use “${raw}”`, typed: true }] // i18n-ignore: an id
         : [];
     return [...auto, ...hits, ...typed];

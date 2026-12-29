@@ -283,7 +283,7 @@ export function ModelPicker({
             <SearchField
               className="mp-search"
               ref={input}
-              placeholder={tabProvider && tabProvider.kind !== 'claude' ? tr('Search models, or type a model id') : tr('Search models')}
+              placeholder={tabProvider && tabProvider.kind !== 'antigravity' ? tr('Search models, or type a model id') : tr('Search models')}
               value={q}
               onChange={setQ}
               onKeyDown={(e) => {

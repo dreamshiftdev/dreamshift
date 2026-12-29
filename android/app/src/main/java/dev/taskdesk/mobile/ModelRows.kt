@@ -62,8 +62,6 @@ object ModelRows {
         return cur?.id ?: providers.firstOrNull()?.id ?: FAV
     }
 
-    private val TYPED = Regex("^[A-Za-z0-9_.:/@-]+$")
-
     fun rows(models: List<Model>, providers: List<Provider>, favs: List<Pick>, recents: List<Pick> = emptyList(), tab: String, q: String, open: Set<String>, auto: Boolean, current: Pick): List<Row> {
         val ids = providers.map { it.id }.toSet()
         val order = providers.withIndex().associate { it.value.id to it.index }
@@ -86,10 +84,10 @@ object ModelRows {
                 .take(60)
                 .map { row(it.first) }
             val autoRow = if (auto && SearchMatch.matches(listOf(tr("Automatic"), "automatic", "auto"), q)) listOf(AUTO) else emptyList()
-            // A typed id the lists do not have: on the provider in view (or the current model's), never Claude.
-            val target = if (tab != FAV && tab != "claude") tab else if (current.provider != "claude" && current.provider in ids) current.provider else null
+            // A typed id the lists do not have: on the provider in view (or the current model's), Claude too (#6011).
+            val target = if (tab != FAV) tab else if (current.provider in ids) current.provider else null
             val raw = q.trim()
-            val typed = if (target != null && !isAntigravity(target) && TYPED.matches(raw) && list.none { it.provider == target && it.id == raw } && kindOf(target) != "claude")
+            val typed = if (target != null && !isAntigravity(target) && ProviderModels.isValidId(raw) && !raw.equals(AUTO.id, ignoreCase = true) && list.none { it.provider == target && it.id == raw })
                 listOf(Row("model", target, raw, "Use “$raw”", typed = true)) // i18n-ignore: an id
             else emptyList()
             return autoRow + hits + typed

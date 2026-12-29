@@ -112,12 +112,12 @@ enum ModelRows {
                 .prefix(60)
                 .map { row($0.0) }
             let autoRow = auto && SearchMatch.matches(["Automatic", "auto"], q) ? [Self.auto] : []
-            // A typed id the lists do not have: on the provider in view (or the current model's), never Claude.
-            let target: String? = tab != fav && tab != "claude" ? tab : current.provider != "claude" && ids.contains(current.provider) ? current.provider : nil
+            // A typed id the lists do not have: on the provider in view (or the current model's), Claude too (#6011).
+            let target: String? = tab != fav ? tab : ids.contains(current.provider) ? current.provider : nil
             let raw = q.trimmingCharacters(in: .whitespacesAndNewlines)
             var typed: [Row] = []
-            if let target, !isAntigravity(target), raw.range(of: #"^[A-Za-z0-9_.:/@-]+$"#, options: .regularExpression) != nil,
-               !list.contains(where: { $0.provider == target && $0.id == raw }), kindOf(target) != "claude" {
+            if let target, !isAntigravity(target), ProviderModels.isValidId(raw), raw.lowercased() != Self.auto.id,
+               !list.contains(where: { $0.provider == target && $0.id == raw }) {
                 typed = [Row(kind: "model", provider: target, id: raw, label: "Use “\(raw)”", typed: true)]  // i18n-ignore: an id
             }
             return autoRow + hits + typed

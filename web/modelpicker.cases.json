@@ -1741,11 +1741,18 @@
      "provider": "or",
      "id": "vendor/model-11",
      "label": "Model 11"
+    },
+    {
+     "kind": "model",
+     "provider": "claude",
+     "id": "vendor",
+     "label": "Use “vendor”",
+     "typed": true
     }
    ]
   },
   {
-   "name": "search: a typed id on the provider in view (not Claude)",
+   "name": "search: a typed id on the provider in view",
    "input": {
     "models": [
      {
@@ -1894,7 +1901,7 @@
    ]
   },
   {
-   "name": "search: no typed id on Claude",
+   "name": "search: a typed id on Claude too (#6011: a model only some accounts may use)",
    "input": {
     "models": [
      {
@@ -2032,7 +2039,603 @@
      "model": "opus"
     }
    },
+   "rows": [
+    {
+     "kind": "model",
+     "provider": "claude",
+     "id": "my-model-x",
+     "label": "Use “my-model-x”",
+     "typed": true
+    }
+   ]
+  },
+  {
+   "name": "search: a typed id is trimmed",
+   "input": {
+    "models": [
+     {
+      "provider": "claude",
+      "id": "opus",
+      "label": "Opus 5.6",
+      "isDefault": true
+     },
+     {
+      "provider": "claude",
+      "id": "sonnet",
+      "label": "Sonnet 5.6"
+     },
+     {
+      "provider": "claude",
+      "id": "haiku",
+      "label": "Haiku 5.5"
+     },
+     {
+      "provider": "codex",
+      "id": "",
+      "label": "GPT-5.5"
+     },
+     {
+      "provider": "codex",
+      "id": "gpt-5.5",
+      "label": "GPT-5.5",
+      "isDefault": true
+     },
+     {
+      "provider": "codex",
+      "id": "gpt-5.5-mini",
+      "label": "GPT-5.5 mini"
+     },
+     {
+      "provider": "agy",
+      "id": "gemini-4-pro",
+      "label": "Gemini 4 Pro"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-0",
+      "label": "Model 0"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-1",
+      "label": "Model 1"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-2",
+      "label": "Model 2"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-3",
+      "label": "Model 3"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-4",
+      "label": "Model 4"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-5",
+      "label": "Model 5"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-6",
+      "label": "Model 6"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-7",
+      "label": "Model 7"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-8",
+      "label": "Model 8"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-9",
+      "label": "Model 9"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-10",
+      "label": "Model 10"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-11",
+      "label": "Model 11"
+     }
+    ],
+    "providers": [
+     {
+      "id": "claude",
+      "name": "Claude",
+      "kind": "claude",
+      "ready": true
+     },
+     {
+      "id": "codex",
+      "name": "OpenAI Codex",
+      "kind": "codex",
+      "ready": true
+     },
+     {
+      "id": "or",
+      "name": "OpenRouter",
+      "kind": "openrouter",
+      "ready": false
+     },
+     {
+      "id": "agy",
+      "name": "Antigravity",
+      "kind": "antigravity",
+      "ready": true
+     }
+    ],
+    "favs": [],
+    "recents": [],
+    "tab": "claude",
+    "q": "  my-model-x  ",
+    "open": [],
+    "auto": false,
+    "current": {
+     "provider": "claude",
+     "model": "opus"
+    }
+   },
+   "rows": [
+    {
+     "kind": "model",
+     "provider": "claude",
+     "id": "my-model-x",
+     "label": "Use “my-model-x”",
+     "typed": true
+    }
+   ]
+  },
+  {
+   "name": "search: \"auto\" in any case is never a typed id (it is Automatic)",
+   "input": {
+    "models": [
+     {
+      "provider": "claude",
+      "id": "opus",
+      "label": "Opus 5.6",
+      "isDefault": true
+     },
+     {
+      "provider": "claude",
+      "id": "sonnet",
+      "label": "Sonnet 5.6"
+     },
+     {
+      "provider": "claude",
+      "id": "haiku",
+      "label": "Haiku 5.5"
+     },
+     {
+      "provider": "codex",
+      "id": "",
+      "label": "GPT-5.5"
+     },
+     {
+      "provider": "codex",
+      "id": "gpt-5.5",
+      "label": "GPT-5.5",
+      "isDefault": true
+     },
+     {
+      "provider": "codex",
+      "id": "gpt-5.5-mini",
+      "label": "GPT-5.5 mini"
+     },
+     {
+      "provider": "agy",
+      "id": "gemini-4-pro",
+      "label": "Gemini 4 Pro"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-0",
+      "label": "Model 0"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-1",
+      "label": "Model 1"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-2",
+      "label": "Model 2"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-3",
+      "label": "Model 3"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-4",
+      "label": "Model 4"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-5",
+      "label": "Model 5"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-6",
+      "label": "Model 6"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-7",
+      "label": "Model 7"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-8",
+      "label": "Model 8"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-9",
+      "label": "Model 9"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-10",
+      "label": "Model 10"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-11",
+      "label": "Model 11"
+     }
+    ],
+    "providers": [
+     {
+      "id": "claude",
+      "name": "Claude",
+      "kind": "claude",
+      "ready": true
+     },
+     {
+      "id": "codex",
+      "name": "OpenAI Codex",
+      "kind": "codex",
+      "ready": true
+     },
+     {
+      "id": "or",
+      "name": "OpenRouter",
+      "kind": "openrouter",
+      "ready": false
+     },
+     {
+      "id": "agy",
+      "name": "Antigravity",
+      "kind": "antigravity",
+      "ready": true
+     }
+    ],
+    "favs": [],
+    "recents": [],
+    "tab": "claude",
+    "q": "AUTO",
+    "open": [],
+    "auto": false,
+    "current": {
+     "provider": "claude",
+     "model": "opus"
+    }
+   },
    "rows": []
+  },
+  {
+   "name": "search: a Claude id already listed gives no typed row",
+   "input": {
+    "models": [
+     {
+      "provider": "claude",
+      "id": "opus",
+      "label": "Opus 5.6",
+      "isDefault": true
+     },
+     {
+      "provider": "claude",
+      "id": "sonnet",
+      "label": "Sonnet 5.6"
+     },
+     {
+      "provider": "claude",
+      "id": "haiku",
+      "label": "Haiku 5.5"
+     },
+     {
+      "provider": "codex",
+      "id": "",
+      "label": "GPT-5.5"
+     },
+     {
+      "provider": "codex",
+      "id": "gpt-5.5",
+      "label": "GPT-5.5",
+      "isDefault": true
+     },
+     {
+      "provider": "codex",
+      "id": "gpt-5.5-mini",
+      "label": "GPT-5.5 mini"
+     },
+     {
+      "provider": "agy",
+      "id": "gemini-4-pro",
+      "label": "Gemini 4 Pro"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-0",
+      "label": "Model 0"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-1",
+      "label": "Model 1"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-2",
+      "label": "Model 2"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-3",
+      "label": "Model 3"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-4",
+      "label": "Model 4"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-5",
+      "label": "Model 5"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-6",
+      "label": "Model 6"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-7",
+      "label": "Model 7"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-8",
+      "label": "Model 8"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-9",
+      "label": "Model 9"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-10",
+      "label": "Model 10"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-11",
+      "label": "Model 11"
+     }
+    ],
+    "providers": [
+     {
+      "id": "claude",
+      "name": "Claude",
+      "kind": "claude",
+      "ready": true
+     },
+     {
+      "id": "codex",
+      "name": "OpenAI Codex",
+      "kind": "codex",
+      "ready": true
+     },
+     {
+      "id": "or",
+      "name": "OpenRouter",
+      "kind": "openrouter",
+      "ready": false
+     },
+     {
+      "id": "agy",
+      "name": "Antigravity",
+      "kind": "antigravity",
+      "ready": true
+     }
+    ],
+    "favs": [],
+    "recents": [],
+    "tab": "claude",
+    "q": "opus",
+    "open": [],
+    "auto": false,
+    "current": {
+     "provider": "claude",
+     "model": "opus"
+    }
+   },
+   "rows": [
+    {
+     "kind": "model",
+     "provider": "claude",
+     "id": "opus",
+     "label": "Opus 5.6",
+     "isDefault": true
+    }
+   ]
+  },
+  {
+   "name": "search: Favorites types the id on the current model's provider (Claude too)",
+   "input": {
+    "models": [
+     {
+      "provider": "claude",
+      "id": "opus",
+      "label": "Opus 5.6",
+      "isDefault": true
+     },
+     {
+      "provider": "claude",
+      "id": "sonnet",
+      "label": "Sonnet 5.6"
+     },
+     {
+      "provider": "claude",
+      "id": "haiku",
+      "label": "Haiku 5.5"
+     },
+     {
+      "provider": "codex",
+      "id": "",
+      "label": "GPT-5.5"
+     },
+     {
+      "provider": "codex",
+      "id": "gpt-5.5",
+      "label": "GPT-5.5",
+      "isDefault": true
+     },
+     {
+      "provider": "codex",
+      "id": "gpt-5.5-mini",
+      "label": "GPT-5.5 mini"
+     },
+     {
+      "provider": "agy",
+      "id": "gemini-4-pro",
+      "label": "Gemini 4 Pro"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-0",
+      "label": "Model 0"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-1",
+      "label": "Model 1"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-2",
+      "label": "Model 2"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-3",
+      "label": "Model 3"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-4",
+      "label": "Model 4"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-5",
+      "label": "Model 5"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-6",
+      "label": "Model 6"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-7",
+      "label": "Model 7"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-8",
+      "label": "Model 8"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-9",
+      "label": "Model 9"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-10",
+      "label": "Model 10"
+     },
+     {
+      "provider": "or",
+      "id": "vendor/model-11",
+      "label": "Model 11"
+     }
+    ],
+    "providers": [
+     {
+      "id": "claude",
+      "name": "Claude",
+      "kind": "claude",
+      "ready": true
+     },
+     {
+      "id": "codex",
+      "name": "OpenAI Codex",
+      "kind": "codex",
+      "ready": true
+     },
+     {
+      "id": "or",
+      "name": "OpenRouter",
+      "kind": "openrouter",
+      "ready": false
+     },
+     {
+      "id": "agy",
+      "name": "Antigravity",
+      "kind": "antigravity",
+      "ready": true
+     }
+    ],
+    "favs": [],
+    "recents": [],
+    "tab": "★",
+    "q": "my-model-x",
+    "open": [],
+    "auto": false,
+    "current": {
+     "provider": "claude",
+     "model": "opus"
+    }
+   },
+   "rows": [
+    {
+     "kind": "model",
+     "provider": "claude",
+     "id": "my-model-x",
+     "label": "Use “my-model-x”",
+     "typed": true
+    }
+   ]
   },
   {
    "name": "search: Automatic when offered and it matches",
