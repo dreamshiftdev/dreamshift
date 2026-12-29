@@ -104,6 +104,31 @@ test('the timer: a reminder that is due goes out once, with the group in the tex
   assert.deepEqual(sent, ['To-do due now|Cloudflare-Kosten prüfen · Examplecorp']);
 });
 
+test('a to-do reopened after its due time sends no late reminder, here or by an import; one reopened before it still does', async (t) => {
+  const { importIssues } = await import('./issues.ts');
+  const due = '2099-03-10T15:00';
+  const DAY = 86_400_000;
+  let now = rules.dueAt(due) - DAY;
+  t.mock.method(Date, 'now', () => now);
+  const sent: string[] = [];
+  const check = () => todos.checkTodoReminders((n) => sent.push(n.body), now);
+  const own = todos.addTodo(null, { text: 'Send the invoice', due });
+  const soon = todos.addTodo(null, { text: 'Call the bank', due });
+  const linear = (status: 'todo' | 'done') => importIssues(null, [{ ext: { linear: 'lin-1' }, key: 'LIN-1', text: 'Renew the domain', status, priority: 0, labels: [], group: { name: 'Ops', key: 'OPS' }, assignee: 'me', due, at: now }]);
+  linear('todo');
+  linear('done');
+  for (const x of [own, soon]) todos.updateTodo(null, x.id, { done: true });
+  todos.updateTodo(null, soon.id, { done: false });
+  now += DAY + 1000;
+  check();
+  assert.deepEqual(sent, ['Call the bank']);
+  now += 3 * DAY;
+  todos.updateTodo(null, own.id, { done: false });
+  linear('todo');
+  check();
+  assert.deepEqual(sent, ['Call the bank']);
+});
+
 test('a reminder that goes out late (the computer slept) names the time that is really left', () => {
   const due = '2099-03-10T15:00';
   const titleAt = (minutesBefore: number) => {

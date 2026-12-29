@@ -446,6 +446,7 @@ function log(i: Issue, by: string, t: string) {
 /** Applies the fields; records what changed in the activity. */
 function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
   const now = Date.now();
+  const wasClosed = closed(i.status);
   // A person who changes a task's own issue makes it theirs: it no longer goes with its task (taskGone) nor takes its title.
   if (by !== 'taskdesk' && by !== 'agent' && Object.keys(set).length) delete i.auto;
   if ('group' in set && (set.group ?? null) !== (i.group ?? null)) {
@@ -490,7 +491,9 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
     if (v == null || (Array.isArray(v) && !v.length)) delete (i as Record<string, unknown>)[k];
     else (i as Record<string, unknown>)[k] = v;
   }
-  if (timing || previousRecipient !== remindsWhom(i)) i.fired = i.due ? pastFires(i.due, i.remind ?? [], now, issueZone(i)) : [];
+  // A closed to-do's reminders are never marked: reopened, the ones that passed meanwhile must not go out late.
+  const reopened = wasClosed && !closed(i.status);
+  if (timing || reopened || previousRecipient !== remindsWhom(i)) i.fired = i.due ? pastFires(i.due, i.remind ?? [], now, issueZone(i)) : [];
   i.updatedAt = now;
 }
 
@@ -1253,6 +1256,8 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
       const follow = visible && followsOutside(old.ext?.state, x.status, old.status);
       if (follow) {
         log(old, me, `set the status to ${STATUS_NAME[x.status]} (as in ${sourceName(x.ext)})`);
+        // Reopened outside: as in `apply`, no late reminder.
+        if (old.due && closed(old.status) && !closed(x.status)) old.fired = pastFires(old.due, old.remind ?? [], now, issueZone(old));
         old.status = x.status;
         if (x.status === 'done') Object.assign(old, { done: true, doneAt: now });
         else delete old.done, delete old.doneAt;
