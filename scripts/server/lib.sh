@@ -11,6 +11,10 @@ export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_SUSPEND=1
 DRY_RUN="${DRY_RUN:-0}"
 CHANGED=0
+# The last part of a pipe runs in this shell, not in a subshell, so `producer | write_file FILE` sets CHANGED for its
+# caller (without it the caller kept the CHANGED of the write before). Scripts run without job control, where bash
+# honours it. A `... | while read` loop at the end of a pipe therefore also sets its variables here.
+shopt -s lastpipe
 
 ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 info() { printf '  · %s\n' "$*"; }
@@ -402,7 +406,8 @@ write_whole() {
 }
 
 # write_file DEST [MODE] [OWNER:GROUP] < content. Writes only when the content changed (CHANGED=1), else CHANGED=0.
-# A dry run prints the difference instead.
+# A dry run prints the difference instead. The content may also come through a pipe: lastpipe (above) runs write_file
+# in the caller's shell there too, so CHANGED reaches the caller.
 write_file() {
   local dest="$1" mode="${2:-0644}" own="${3:-root:root}" tmp
   tmp="$(mktemp)"

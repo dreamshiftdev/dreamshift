@@ -1,7 +1,8 @@
 // write_whole (scripts/server/lib.sh), the shell side of writeFileAtomic: the server scripts' status and settings files
 // are replaced whole (temp file beside the target, owner and mode before the rename), a failure or a stop in the middle
 // leaves the old file and no temp file, a link at the target (also one to a folder) is replaced, not followed, and the
-// owner reaches chown as an owner or as --reference=FILE. write_file, set_env and keep_setting write through it.
+// owner reaches chown as an owner or as --reference=FILE. write_file, set_env and keep_setting write through it;
+// write_file tells its caller in CHANGED whether it wrote, also at the end of a pipe.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -145,6 +146,39 @@ test('a stop in the middle of the write leaves the old file and no temp file', a
   await until('the temp file removed', () => fs.readdirSync(dir).length === 1, 5000)
   assert.equal(fs.readFileSync(f, 'utf8'), 'old')
   assert.deepEqual(fs.readdirSync(dir), ['status.json'])
+})
+
+test('CHANGED reaches the caller after every write_file, also one at the end of a pipe, and is never left over', () => {
+  const dir = tmpDir()
+  const f = path.join(dir, 'etc', 'x.service')
+  const own = `${os.userInfo().username}:${os.userInfo().gid}`
+  const src = path.join(dir, 'src')
+  fs.writeFileSync(src, 'b\n')
+  // Each line as the callers write it (install-server.sh's socket unit, limits.sh's daemon.json, backup.sh's timer,
+  // add-person.sh's drop-in): new content, the same again, other content, the same again, each time after a write
+  // with the other answer; then install_copy.
+  const r = sh(
+    [
+      'printf "a\\n" | write_file "$F" 0644 "$O"; echo "new=$CHANGED"',
+      'printf "a\\n" | write_file "$F" 0644 "$O"; echo "same=$CHANGED"',
+      '{ printf "b"; printf "\\n"; } | write_file "$F" 0644 "$O"; echo "other=$CHANGED"',
+      'sed "s/x/x/" "$S" | write_file "$F" 0644 "$O"; echo "same=$CHANGED"',
+      'write_file "$F" 0644 "$O" <<<"c"; echo "other=$CHANGED"',
+      'printf "c\\n" | write_file "$F" 0644 "$O"; echo "same=$CHANGED"',
+      'install_copy "$S" "$F" 0644 "$O"; echo "other=$CHANGED"',
+      'install_copy "$S" "$F" 0644 "$O"; changed && echo changed=1 || echo changed=0',
+    ].join('\n'),
+    { F: f, O: own, S: src },
+  )
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, 'new=1\nsame=0\nother=1\nsame=0\nother=1\nsame=0\nother=1\nchanged=0\n')
+  assert.equal(fs.readFileSync(f, 'utf8'), 'b\n')
+  // A dry run writes nothing and still tells the caller whether it would.
+  const g = path.join(dir, 'dry.conf')
+  const d = sh('printf "a\\n" | write_file "$F" >/dev/null; echo "dry=$CHANGED"', { F: g, DRY_RUN: '1' })
+  assert.equal(d.status, 0, d.stderr)
+  assert.equal(d.stdout, 'dry=1\n')
+  assert.equal(fs.existsSync(g), false)
 })
 
 test('write_file and set_env write through it: the mode, only a changed file, the line replaced', () => {
