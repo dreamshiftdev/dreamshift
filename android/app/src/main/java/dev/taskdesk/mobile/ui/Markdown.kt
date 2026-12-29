@@ -101,7 +101,8 @@ object Md {
     // 10~20 dollars" stays as written. MarkdownTest runs the cases of web/strike.cases.json.
     // A bare address ("https://…", "www.…", an ASCII letter or digit after it, any case, as marked asks) links too, also
     // inside bold, italics or strikethrough, cut by bareLinkEnd as on the web and the iPhone.
-    private const val BARE = """(?<![\w/@])((?i:https?://|www\.)[a-zA-Z0-9-][^\s<]*)"""
+    // Its spaces are JsSpace.CLASS, not `\s`: on a phone (ICU) `\s` also takes U+0085, which stays in an address.
+    internal const val BARE = """(?<![\w/@])((?i:https?://|www\.)[a-zA-Z0-9-][^${dev.taskdesk.mobile.JsSpace.CLASS}<]*)"""
     private val BARE_RE = Regex(BARE)
     private val INLINE = Regex("""\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)]\(((?:https?://|/(?!/))[^)\s]+)\)|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)|(?<!~)~~(?=[^\s~])(.*?[^\s~])~~(?!~)|$BARE""")
     private val ADDRESS = Regex("^${dev.taskdesk.mobile.UrlFind.char()}+")
