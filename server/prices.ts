@@ -64,7 +64,8 @@ export function parseOpenRouter(body: unknown, now = Date.now()): PriceList {
 
 /**
  * The names a row's model may have in the list: `claude-opus-5-5` → `anthropic/claude-opus-5.5`; a dated id
- * (`claude-haiku-4-5-20251001`) without its date; an OpenRouter id as it is, also without a `:variant`.
+ * (`claude-haiku-4-5-20251001`, `gpt-5.5-2026-04-23`: servers answer with it when asked for `gpt-5.5`) without its
+ * date; an OpenRouter id as it is, also without a `:variant`.
  */
 export function candidates(model: string): string[] {
   const m = model.trim().toLowerCase().replace(/\[1m\]$/, '');
@@ -77,6 +78,7 @@ export function candidates(model: string): string[] {
     const dotted = undated.replace(/-(\d+)-(\d+)$/, '-$1.$2');
     for (const x of [dotted, undated]) add(`anthropic/${x.startsWith('claude-') ? x : `claude-${x}`}`);
   }
+  if (!isClaude(bare)) add(bare.replace(/-\d{4}-?\d{2}-?\d{2}$/, ''));
   return out;
 }
 
@@ -111,7 +113,8 @@ function lookup(list: PriceList | null, model: string): ModelPrice | null {
   const bare = names[0];
   if (!isClaude(bare)) {
     // An OpenRouter id the list names under its vendor only (`kimi-k3.1-pro` for `moonshotai/kimi-k3.1-pro`).
-    const key = list && !bare.includes('/') ? Object.keys(list.models).find((k) => k.endsWith(`/${bare}`)) : undefined;
+    const keys = list && !bare.includes('/') ? Object.keys(list.models) : [];
+    const key = names.map((n) => keys.find((k) => k.endsWith(`/${n}`))).find(Boolean);
     return key ? list!.models[key] : null;
   }
   return BUILTIN.find(([re]) => re.test(bare))?.[1] ?? null;
