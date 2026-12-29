@@ -268,18 +268,29 @@ test('two jobs due at the same time both run: the second waits for the next free
   store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '0 9 * * *', prompt: 'daily', nextRunAt: due, gate: 'exit 1', fresh: true }, { id: 'b', cron: '0 9 * * 1', prompt: 'weekly', nextRunAt: due, gate: 'exit 1', fresh: true }] } });
   const job = (id: string) => store.getTask(t.id)!.workflow!.jobs.find((j) => j.id === id)!;
   tick();
-  assert.ok(job('a').nextRunAt > Date.now(), 'the first ran and moved on');
   assert.equal(job('b').nextRunAt, due, 'the second still waits');
   // Tick again before yielding to the gate's child process, as when a gate takes longer than 30 s.
   tick();
   assert.equal(job('b').nextRunAt, due, 'the second stays due while the first gate is pending');
   await until('first gate finished', () => job('a').lastCheckAt);
+  assert.ok(job('a').nextRunAt > Date.now(), 'the first ran and moved on');
   tick();
   await until('second gate finished', () => job('b').lastCheckAt);
   assert.ok(job('b').nextRunAt > Date.now(), 'then the second ran');
   assert.equal(job('a').tally?.checks, 1, 'the first gate was checked once');
   assert.equal(job('b').tally?.checks, 1, 'the second gate was checked once');
   assert.equal(job('a').tally?.runs ?? 0, 0, 'a skipped check is no run');
+});
+
+test('a job stays due until its gate has answered, so a restart meanwhile does not lose the run', async () => {
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Slow gate' });
+  const due = Date.now() - 1000;
+  store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '0 9 * * *', prompt: 'daily', nextRunAt: due, gate: 'sleep 0.2; exit 1', fresh: true }] } });
+  const job = () => store.getTask(t.id)!.workflow!.jobs[0];
+  tick();
+  assert.equal(job().nextRunAt, due, 'still due while its gate runs');
+  await until('the gate answered', () => job().lastCheckAt);
+  assert.ok(job().nextRunAt > Date.now(), 'then it moves on');
 });
 
 test('routines a sleeping computer left hours overdue wait their turn instead of being skipped', async () => {
@@ -399,6 +410,7 @@ test('a pending gate cannot start a paused or deleted routine, or one with a new
     const shouldLaunch = edit !== null && !('paused' in edit) && !('gate' in edit);
     assert.equal(launches.length, shouldLaunch ? 1 : 0, JSON.stringify(edit));
     if (shouldLaunch) assert.deepEqual(launches[0], { ...job, ...edit }, 'it starts as the job is now');
+    assert.notEqual(store.getTask(task.id)!.workflow?.jobs[0]?.nextRunAt, job.nextRunAt, 'not due again at the next tick');
     store.deleteTask(task.id);
   }
 });

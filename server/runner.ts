@@ -9150,7 +9150,10 @@ export function tick() {
     const lastRun = job.lastRunAt ?? undefined;
     const limitReached = free && !!t.bot?.aiLimit && botAiLimitReached(t, now);
     const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : checkingGate || runJobs.has(t.id) || gateSaidYes(j)) && now - Math.max(j.nextRunAt, wokeAt) < 2 * 3_600_000;
-    const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextTime(t, j, now), lastRunAt: free && !limitReached && !j.gate ? now : j.lastRunAt } : j));
+    // A job whose gate is asked now keeps its time until the gate has answered (`gated`): a restart before that finds it
+    // still due and asks again.
+    const asks = free && !limitReached && !!job.gate;
+    const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) && !(asks && j.id === job.id) ? { ...j, nextRunAt: nextTime(t, j, now), lastRunAt: free && !limitReached && !j.gate ? now : j.lastRunAt } : j));
     updateTask(t.id, { workflow: { jobs: next } });
     if (!free) continue;
     if (limitReached) {
@@ -9160,7 +9163,7 @@ export function tick() {
     if (gateSaidYes(job)) {
       const yes = waitingYes(t.id, job);
       if (yes) {
-        updateTask(t.id, { workflow: { jobs: next.map((j) => (j.id === job.id ? { ...j, lastRunAt: now } : j)) } });
+        updateTask(t.id, { workflow: { jobs: next.map((j) => (j.id === job.id ? { ...j, nextRunAt: nextTime(t, j, now), lastRunAt: now } : j)) } });
         yes.launch(t.id, job, yes.note);
         continue;
       }
@@ -9254,21 +9257,28 @@ function dropEndedWaits() {
 }
 
 export async function gated(t: Task, job: WorkflowJob, check = runGate, launch = startRun) {
+  const asked = Date.now();
+  // Every way out moves the job on to its next time (tick left it due), in one write with what the gate answered. A new
+  // time set while the gate ran stays.
+  const patchJob = (p: Partial<WorkflowJob> = {}) => {
+    const cur = getTask(t.id)?.workflow;
+    if (cur) updateTask(t.id, { workflow: { jobs: cur.jobs.map((j) => (j.id === job.id ? { ...j, ...(j.nextRunAt === job.nextRunAt && { nextRunAt: nextTime(t, j, asked) }), ...p } : j)) } });
+  };
   const owner = isMultiplayer() && t.owner ? (getPerson(t.owner) ?? null) : null;
   // A chat on another place has its gate run there, in its folder there: the agent wrote and tried it there (#4657).
   check = gateAway(t) ?? check;
-  if (isMultiplayer() && !owner) return;
+  if (isMultiplayer() && !owner) return patchJob();
   const result = await check(job.gate!, t.cwd, owner, t.id, undefined, job.id);
   const now = getTask(t.id);
   const current = now?.workflow?.jobs.find((j) => j.id === job.id);
   // A pause, deletion or a new gate can land while the old gate is still running: its answer no longer counts. Any other
   // edit is fine: the run starts with the job as it is now (`current`).
-  if (!now || !current || current.paused || current.gate !== job.gate) return;
+  if (!now || !current || current.paused || current.gate !== job.gate) return patchJob();
   // Its place could not be reached (the computer is offline, SSH failed): no run this time and no check counted. A run
   // could not start there either, and a gate that could not look must not start a paid run.
   if (result.unreachable) {
     console.log(`[gate] ${t.id} ${job.id}: ${result.unreachable}; no run this time`);
-    return;
+    return patchJob();
   }
   const d = gateDecision(result);
   // Care (care.ts): a gate that errors or times out is a failure (the run still starts with a note).
@@ -9276,10 +9286,6 @@ export async function gated(t: Task, job: WorkflowJob, check = runGate, launch =
   if (gf) careFailure(t, { kind: gf, job: job.id, cron: job.cron, text: `${gf === 'gate-timeout' ? 'The gate did not finish in time' : `The gate exited with ${result.code}`}: ${clipEnd((result.err || result.out).trim(), 800) || '(no output)'}` });
   bumpTally(t.id, job.id, 'checks');
   const at = Date.now();
-  const patchJob = (p: Partial<WorkflowJob>) => {
-    const cur = getTask(t.id)?.workflow;
-    if (cur) updateTask(t.id, { workflow: { jobs: cur.jobs.map((j) => (j.id === job.id ? { ...j, ...p } : j)) } });
-  };
   if (!d.run) {
     patchJob({ lastCheckAt: at, skips: (current.skips ?? 0) + 1 });
     return;
