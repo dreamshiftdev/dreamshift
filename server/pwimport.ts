@@ -362,9 +362,12 @@ function csvFormatOf(rows: string[][]): ImportFormat | null {
   return null;
 }
 
-const KEEPER_COLUMNS = ['folder', 'title', 'login', 'password', 'website address', 'notes'];
+const KEEPER_COLUMNS = ['folder', 'title', 'login', 'password', 'website address', 'notes', 'shared folder'];
 
-/** Keeper can export without a header: Folder, Title, Login, Password, Website Address, Notes, then custom fields. */
+/**
+ * Keeper can export without a header: Folder, Title, Login, Password, Website Address, Notes,
+ * Shared Folder, then custom fields in name, value pairs.
+ */
 function looksLikeKeeperWithoutHeader(rows: string[][]): boolean {
   const data = rows.filter((r) => !isBlankRow(r));
   if (!data.length || data.some((r) => r.length < 6)) return false;

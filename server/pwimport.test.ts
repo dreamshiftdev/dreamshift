@@ -233,6 +233,16 @@ test('Keeper CSV: with a header, and without one (the fixed column order)', () =
   assert.equal(headless.items[1].title, 'Bank');
 });
 
+test('Keeper CSV without a header: the Shared Folder column keeps its name', () => {
+  const r = read('keeper.csv', lines(
+    ',Bank,bob,fake-pw-20,https://bank.example,,Family Shared,',
+    'Work,Example,alice,fake-pw-21,https://example.com,a note,,TFC:Keeper',
+  ), 'keeper-csv');
+  assert.equal(r.items[0].title, 'Bank');
+  assert.equal(r.items[0].folder, 'Family Shared');
+  assert.equal(r.items[1].folder, 'Work');
+});
+
 test('RoboForm CSV', () => {
   const r = read('RoboForm Export.csv', lines(
     'Name,Url,MatchUrl,Login,Pwd,Note,Folder,RfFieldsV2',
