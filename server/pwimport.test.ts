@@ -168,7 +168,48 @@ test('Dashlane: the export zip as it is, credentials.csv read from it', () => {
   const r = read('dashlane-export.zip', zip({ 'credentials.csv': csv, 'securenotes.csv': 'title,note\n', 'payments.csv': 'type,name\n' }), 'dashlane-csv');
   assert.equal(r.items.length, 1);
   assert.equal(r.items[0].password, 'fake-pw-7');
+  assert.deepEqual(r.warnings, []);
   assert.throws(() => parseImport('x.zip', zip({ 'other.txt': 'hi' }), 'dashlane-csv'), /no credentials\.csv/);
+});
+
+test('Dashlane zip: imports securenotes.csv and payments.csv cards, skips bank accounts with a warning', () => {
+  const creds = lines(
+    'username,username2,username3,title,password,note,url,category,otpSecret',
+    'jdoe,,,example.com,fake-pw-9,,https://www.example.com,,',
+  );
+  const notes = lines(
+    'title,note',
+    'Safe combination,fake-12-34-56',
+  );
+  const payments = lines(
+    'type,account_name,account_holder,cc_number,code,expiration_month,expiration_year,routing_number,account_number,country,issuing_bank,note,name',
+    'payment_card,John Doe,John Doe,4111111111111111,123,01,2029,,,US,,,Test Credit Card',
+    'credit_card,Backup Card,Jane Doe,5500000000000004,456,12,2030,,,US,,Work card,',
+    'bank,Checking,John Doe,,,,,021000021,99998888,US,Example Bank,,My Bank',
+  );
+  const r = read('dashlane-export.zip', zip({
+    'credentials.csv': creds,
+    'securenotes.csv': notes,
+    'payments.csv': payments,
+  }), 'dashlane-csv');
+  assert.equal(r.items.length, 4);
+  assert.equal(r.items[0].kind, 'login');
+  assert.deepEqual(r.items[1], { kind: 'note', title: 'Safe combination', urls: [], notes: 'fake-12-34-56' });
+  assert.deepEqual(r.items[2], {
+    kind: 'card',
+    title: 'Test Credit Card',
+    urls: [],
+    card: { name: 'John Doe', number: '4111111111111111', expMonth: '01', expYear: '2029', cvc: '123' },
+  });
+  assert.deepEqual(r.items[3], {
+    kind: 'card',
+    title: 'Backup Card',
+    urls: [],
+    notes: 'Work card',
+    card: { name: 'Jane Doe', number: '5500000000000004', expMonth: '12', expYear: '2030', cvc: '456' },
+  });
+  assert.equal(r.skipped, 1);
+  assert.deepEqual(r.warnings, ['1 item left out: Dashlane bank accounts are not imported.']);
 });
 
 test('KeePassXC CSV: groups below the root as the folder, the recycle bin skipped', () => {
@@ -552,8 +593,8 @@ test('what an import cannot bring along is a warning: passkeys, attached files, 
   assert.match(warn(kpr), /without its passkey/);
   const doc = { accounts: [{ vaults: [{ attrs: { name: 'V' }, items: [{ uuid: 'd', categoryUuid: '006', details: { notesPlain: 'n', documentAttributes: { fileName: 'a.pdf' } }, overview: { title: 'Scan' } }] }] }] };
   assert.match(warn(read('x.1pux', zip({ 'export.data': JSON.stringify(doc) }), 'onepassword-1pux')), /^1 item left out: 1Password documents/);
-  const dash = zip({ 'credentials.csv': 'username,title,password,url\nu,Shop,p,https://shop.example.com\n', 'securenotes.csv': 'title,note\nWifi,code\n' });
-  assert.match(warn(read('dashlane.zip', dash, 'dashlane-csv')), /^1 item left out: Dashlane's securenotes\.csv is not imported/);
+  const dash = zip({ 'credentials.csv': 'username,title,password,url\nu,Shop,p,https://shop.example.com\n', 'ids.csv': 'type,name\npassport,Main\n' });
+  assert.match(warn(read('dashlane.zip', dash, 'dashlane-csv')), /^1 item left out: Dashlane's ids\.csv is not imported/);
   const long = read('b.json', buf(JSON.stringify({ encrypted: false, items: [{ ...login({}), notes: 'x'.repeat(10_001) }] })), 'bitwarden-json');
   assert.match(warn(long), /without the end of its notes/);
 });
