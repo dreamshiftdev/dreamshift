@@ -279,13 +279,13 @@ export async function githubRepos(person: Person | undefined): Promise<{ name: s
 }
 
 /** A person for a GitHub login: alone, the own login is "me"; on a shared server each person's own login. */
-async function personByGithub(person: Person | undefined): Promise<(login: string) => string | null> {
+async function personByGithub(): Promise<(login: string) => string | null> {
   if (!isMultiplayer()) {
     const mine = (await githubLoginNow(undefined))?.toLowerCase();
     return (l) => (mine && l.toLowerCase() === mine ? 'me' : null);
   }
   const people = listPeople();
-  if (person) await githubLoginNow(person);
+  await Promise.all(people.map((p) => githubLoginNow(p)));
   return (l) => people.find((p) => githubLogin(p)?.toLowerCase() === l.toLowerCase())?.id ?? null;
 }
 
@@ -301,7 +301,7 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
   const person = personId && isMultiplayer() ? getPerson(personId) : undefined;
   const list = repos.filter((r) => REPO.test(r));
   if (!list.length) throw new Error('Pick at least one repository.');
-  const personOf = await personByGithub(person);
+  const personOf = await personByGithub();
   const items: ImportedIssue[] = [];
   for (const repo of list) {
     // The open issues (pull requests are issues too on GitHub's list: left out).
