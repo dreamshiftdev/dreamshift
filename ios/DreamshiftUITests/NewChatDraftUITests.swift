@@ -10,7 +10,7 @@ final class NewChatDraftUITests: XCTestCase {
     func testRunsOnPickStaysWithTheDraftAfterCancel() {
         let app = XCUIApplication()
         let words = "Check the backups on the build box"
-        app.launchArguments = ["-demoApp", "1", "-demoNew", "1", "-demoWaitingDraft", words, "-lastPlace", "mac"]
+        app.launchArguments = ["-demoApp", "1", "-demoNew", "1", "-demoWaitingDraft", words, "-lastPlace", "mac", "-demoNewNoFocus", "1"]
         app.launch()
 
         // The box (a vertical text field) by its text.
@@ -21,20 +21,22 @@ final class NewChatDraftUITests: XCTestCase {
         // are the whole PlaceRowLabel (name, memory, chats), and the element types differ between iOS versions.
         let runsOn = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'newchat-runs-on' OR label BEGINSWITH 'Runs on'")).firstMatch
         let build = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'place-build' OR label BEGINSWITH 'Build server'")).firstMatch
-        // The last row, under the keyboard: a swipe up closes it (the form dismisses it interactively) and scrolls there.
+        let cancel = app.buttons["Cancel"]
+        // No keyboard (`-demoNewNoFocus`): the form shows its last rows; a swipe up only when the screen is short.
+        XCTAssertTrue(runsOn.waitForExistence(timeout: 15), "Runs on row. Screen: \(app.debugDescription)")
         reveal(runsOn, in: app)
-        XCTAssertTrue(runsOn.exists && runsOn.isHittable, "Runs on row. Screen: \(app.debugDescription)")
-        // A tap while the keyboard still goes away can be lost: tap again until the list is pushed.
+        XCTAssertTrue(cancel.exists, "New chat is still open before the tap. Screen: \(app.debugDescription)")
+        XCTAssertTrue(runsOn.isHittable, "Runs on row hittable. Screen: \(app.debugDescription)")
         runsOn.tap()
-        for _ in 0 ..< 2 where !build.waitForExistence(timeout: 5) { if runsOn.exists && runsOn.isHittable { runsOn.tap() } }
-        XCTAssertTrue(build.waitForExistence(timeout: 5), "the place list. Screen: \(app.debugDescription)")
+        let pushed = build.waitForExistence(timeout: 8)
+        XCTAssertTrue(pushed, "the place list (New chat \(cancel.exists ? "still open" : "closed") after the tap). Screen: \(app.debugDescription)")
         build.tap()
-        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 10), "back on New chat. Screen: \(app.debugDescription)")
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "back on New chat. Screen: \(app.debugDescription)")
         XCTAssertTrue(box.exists, "the draft is still in the box")
         // One draft only: none went back to Waiting while the list was pushed.
         XCTAssertFalse(app.staticTexts["Send or clear this draft, then reopen New chat to recover the previous one."].exists)
 
-        app.buttons["Cancel"].tap()
+        cancel.tap()
         let newChat = app.buttons["New chat"].firstMatch
         XCTAssertTrue(newChat.waitForExistence(timeout: 10), "the list's New chat. Screen: \(app.debugDescription)")
         newChat.tap()

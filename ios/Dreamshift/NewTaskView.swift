@@ -372,8 +372,8 @@ struct NewTaskView: View {
             if UserDefaults.standard.bool(forKey: "demoNewModels") {
                 Task { try? await Task.sleep(for: .seconds(2)); pickingModel = true }
             }
-            // The Model row's shots: no keyboard over it.
-            focused = UserDefaults.standard.string(forKey: "demoNewModel") == nil
+            // The Model row's shots and `-demoNewNoFocus 1` (NewChatDraftUITests): no keyboard over the form.
+            focused = UserDefaults.standard.string(forKey: "demoNewModel") == nil && !UserDefaults.standard.bool(forKey: "demoNewNoFocus")
             #else
             focused = true
             #endif
