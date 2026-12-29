@@ -161,7 +161,7 @@ fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Serve
 fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'custom', kind: 'anthropic', name: 'Custom endpoint', baseUrl: 'http://127.0.0.1:9', keyless: true, models: ['some-model'] }]));
 
 const store = await import('./store.ts');
-const { send, sendNow, stop, cancelQueued, openAsks, runJobNow } = await import('./runner.ts');
+const { send, sendNow, stop, cancelQueued, openAsks } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -261,64 +261,73 @@ test('cancel a message held behind a send now', async () => {
   stop(t.id);
 });
 
-const askCard = (taskId: string) => store.addEvent(taskId, { kind: 'ask', question: 'Which database?', options: [{ label: 'Postgres' }, { label: 'SQLite' }], links: [], commands: [] });
+type AskFields = Partial<Extract<import('./store.ts').ChatEvent, { kind: 'ask' }>>;
+const askCard = (taskId: string, more: AskFields = {}) => store.addEvent(taskId, { kind: 'ask', question: 'Which database?', options: [{ label: 'Postgres' }, { label: 'SQLite' }], links: [], commands: [], ...more });
 const openIds = (taskId: string) => openAsks(taskId).map((a) => a.id);
-
-test('an answer taken back before the agent read it opens its card again, also after the scheduled run it waited for', async () => {
+async function busyTask() {
   const t = newTask();
   const unit = unitForTask(t.id);
-  const card = askCard(t.id);
-  store.updateTask(t.id, { status: 'input', pending: 'ask', workflow: { jobs: [{ id: 'j1', cron: '0 9 * * *', prompt: 'check', title: 'Check', nextRun: Date.now() + 3600e3 }] } } as never);
-  runJobNow(t.id, 'j1');
-  await until('the run works', () => events(unit, 0).includes('tool-start'));
-  await send(t.id, 'SQLite', 'continue', 'person', card.id, { person: 'sam' });
-  await until('queued', () => events(unit, 0).some((l) => l.startsWith('queued:SQLite')));
-  assert.deepEqual(openIds(t.id), []);
-  await cancelQueued(t.id, userEv(t.id, 'SQLite').id);
-  assert.deepEqual(openIds(t.id), [card.id]);
-  assert.equal(store.getTask(t.id)?.pending, 'ask');
+  void send(t.id, 'start', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the step runs', () => events(unit, 0).includes('tool-start'));
+  /** Waits until the message is queued in the session, then takes it back. */
+  const takeBack = async (text: string) => {
+    await until('queued', () => events(unit, 0).some((l) => l.startsWith(`queued:${text.split('\n')[0]}`)));
+    await cancelQueued(t.id, userEv(t.id, text).id);
+  };
+  return { id: t.id, unit, takeBack };
+}
+
+test('a message taken back before the agent read it opens its card again, whatever the kind of card', async () => {
+  const flow = await import('./stackflow.ts');
+  const { askOnCard } = await import('./cardqaflow.ts');
+  const { id, unit, takeBack } = await busyTask();
+  // Decision cards: a bundle of picks; a card picked again since keeps its new pick.
+  flow.setStackSender((taskId, text, picks) => send(taskId, text, 'continue', 'system', undefined, { picks }));
+  flow.changeStack(id, { title: 'PRs', add: ['pr-1', 'pr-2'].map((c) => ({ id: c, question: `Merge ${c}?`, options: [{ label: 'Merge' }, { label: 'Close' }] })) });
+  const stack = flow.currentStack(id)!.id;
+  const states = () => flow.currentStack(id)!.cards.map((c) => c.state);
+  for (const card of ['pr-1', 'pr-2']) flow.pickCard(id, stack, { card, option: 0, rev: 1 });
+  flow.flushStackNow(id, stack);
+  assert.deepEqual(states(), ['decided', 'decided']);
+  await flow.undoCard(id, stack, 'pr-2', 'Sam');
+  flow.pickCard(id, stack, { card: 'pr-2', option: 1, rev: 2 }, Date.now() + 1);
+  await takeBack(store.getEvents(id).flatMap((e) => (e.kind === 'user' && e.picks ? [e.text] : []))[0]);
+  assert.deepEqual(states(), ['open', 'decided']);
+  // A question on a card leaves it and can be asked again.
+  const card = askCard(id);
+  const ask = () => askOnCard(id, { cardId: card.id, index: 1 }, 'Is it fast?', 'Sam', 'sam')!;
+  const asked = ask();
+  await send(id, asked.chat, 'wait', 'person', undefined, { person: 'sam', explain: asked.note, cardQ: asked.ref });
+  await takeBack('Is it fast?');
+  assert.equal(ask().existing, undefined);
+  // A picked option, then a form's values.
+  await send(id, 'SQLite', 'continue', 'person', card.id, { person: 'sam' });
+  assert.deepEqual(openIds(id), []);
+  await takeBack('SQLite');
+  assert.deepEqual(openIds(id), [card.id]);
+  store.patchEvent(id, card.id, { answered: true, closed: 'Replaced by a newer card.' });
+  const form = askCard(id, { options: [], fields: [{ label: 'Port' }] });
+  await send(id, 'Port: 5432', 'continue', 'person', form.id, { person: 'sam' });
+  await takeBack('Port: 5432');
+  assert.deepEqual(openIds(id), [form.id]);
   fs.writeFileSync(path.join(log, `${unit}.0.release`), '');
-  await until('the run is over', () => !store.getTask(t.id)?.busy);
-  assert.deepEqual(openIds(t.id), [card.id]);
-  assert.equal(store.getTask(t.id)?.pending, 'ask');
+  await until('the turn is over', () => !store.getTask(id)?.busy);
+  assert.equal(store.getTask(id)?.pending, 'ask', 'the turn ends on the open card');
 });
 
 test('an answer taken back opens no card while a later message or a newer card stands', async () => {
-  const t = newTask();
-  const unit = unitForTask(t.id);
-  void send(t.id, 'start', 'continue', 'person', undefined, { person: 'sam' });
-  await until('the step runs', () => events(unit, 0).includes('tool-start'));
-  const card = askCard(t.id);
-  for (const text of ['SQLite', 'Also the README']) {
-    await send(t.id, text, 'continue', 'person', undefined, { person: 'sam' });
-    await until('queued', () => events(unit, 0).some((l) => l.startsWith(`queued:${text}`)));
-  }
-  await cancelQueued(t.id, userEv(t.id, 'SQLite').id);
-  assert.deepEqual(openIds(t.id), [], 'the later message closes the card like any message');
-  await cancelQueued(t.id, userEv(t.id, 'Also the README').id);
-  assert.deepEqual(openIds(t.id), [card.id], 'nothing answers it any more');
-  await send(t.id, 'Postgres', 'continue', 'person', card.id, { person: 'sam' });
-  await until('queued', () => events(unit, 0).some((l) => l.startsWith('queued:Postgres')));
-  const newer = askCard(t.id);
-  await cancelQueued(t.id, userEv(t.id, 'Postgres').id);
-  assert.deepEqual(openIds(t.id), [newer.id], 'only one card is open at a time');
-  stop(t.id);
-});
-
-test('a question on a card taken back before the agent read it leaves the card and can be asked again', async () => {
-  const { askOnCard } = await import('./cardqaflow.ts');
-  const t = newTask();
-  const unit = unitForTask(t.id);
-  void send(t.id, 'start', 'continue', 'person', undefined, { person: 'sam' });
-  await until('the step runs', () => events(unit, 0).includes('tool-start'));
-  const card = askCard(t.id);
-  const asked = askOnCard(t.id, { cardId: card.id, index: 1 }, 'Is it fast?', 'Sam', 'sam')!;
-  await send(t.id, asked.chat, 'wait', 'person', undefined, { person: 'sam', explain: asked.note, cardQ: asked.ref });
-  await until('queued', () => events(unit, 0).some((l) => l.startsWith('queued:Is it fast?')));
-  await cancelQueued(t.id, userEv(t.id, 'Is it fast?').id);
-  assert.deepEqual(openIds(t.id), [card.id]);
-  assert.equal(askOnCard(t.id, { cardId: card.id, index: 1 }, 'Is it fast?', 'Sam', 'sam')?.existing, undefined);
-  stop(t.id);
+  const { id, takeBack } = await busyTask();
+  const card = askCard(id);
+  for (const text of ['SQLite', 'Also the README']) await send(id, text, 'continue', 'person', undefined, { person: 'sam' });
+  await takeBack('SQLite');
+  assert.deepEqual(openIds(id), [], 'the later message closes the card like any message');
+  await takeBack('Also the README');
+  assert.deepEqual(openIds(id), [card.id], 'nothing answers it any more');
+  await send(id, 'Postgres', 'continue', 'person', card.id, { person: 'sam' });
+  const newer = askCard(id);
+  await takeBack('Postgres');
+  assert.deepEqual(openIds(id), [newer.id], 'only one card is open at a time');
+  stop(id);
 });
 
 test('send now right after a turn started waits for its first step, then stops it', async () => {

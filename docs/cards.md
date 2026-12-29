@@ -132,7 +132,8 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
   the description, `StackDecision.description`). `Task.stackDue` keeps the time across a restart (`resumeStackFlushes`).
 - **Undo** (`stack-undo {stack, card}`): before it went out, the pick is gone without a word; after, a decided card
   waits again and the agent hears it was taken back; once running or done, the agent is asked whether it can still be
-  undone and answers with the card's status.
+  undone and answers with the card's status. Cancel on the queued message with the picks opens their cards again without
+  a word, since the agent never read them.
 - **The agent** keeps the stack right with the same tool: `update` (a new question, options or items void a decision
   not started yet; the card shows "Changed"), `withdraw`, `order`, `status`; without arguments it reads the stack back
   (`stackSummary`: a decided, running or failed card with its chosen option's description and reply in full, so a new
