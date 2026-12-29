@@ -141,10 +141,14 @@ enum ProviderWizard {
             ]
             if !shared {
                 out.append(
-                    Field(id: "protocol", label: tr("API protocol"), type: .select, initial: "anthropic", options: [ // i18n-ignore: field id
-                        FieldOption(value: "anthropic", label: tr("Anthropic-compatible")),
-                        FieldOption(value: "openai", label: tr("OpenAI-compatible")),
-                    ], hint: tr("OpenAI-compatible (Chat Completions) runs on Dreamshift's own agent loop."))
+                    Field(
+                        id: "protocol", label: tr("API protocol"), type: .select, initial: "anthropic", // i18n-ignore: field id
+                        hint: tr("OpenAI-compatible (Chat Completions) runs on Dreamshift's own agent loop."),
+                        options: [
+                            FieldOption(value: "anthropic", label: tr("Anthropic-compatible")),
+                            FieldOption(value: "openai", label: tr("OpenAI-compatible")),
+                        ]
+                    )
                 )
             }
             out.append(contentsOf: [
@@ -880,7 +884,12 @@ struct ProviderWizardView: View {
             : ProviderWizard.addBody(entry, email: email, values: values, shared: isShared)
         Task {
             do {
-                let p = try await (current.map { try await api.updateProvider($0.id, body: body) } ?? api.addProvider(body))
+                let p: ProviderUsage
+                if let current {
+                    p = try await api.updateProvider(current.id, body: body)
+                } else {
+                    p = try await api.addProvider(body)
+                }
                 created = p
                 prov = p
                 if !existing.contains(where: { $0.id == p.id }) {
