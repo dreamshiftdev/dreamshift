@@ -12,6 +12,8 @@ type Seen = { url: string; headers: http.IncomingHttpHeaders; body: { method?: s
 const seen: Seen[] = [];
 /** A tools/list answer of the test's choice (a page, an empty list, an error); null for the whole list. */
 let listAnswer: Record<string, unknown> | null = null;
+let asked: ((said: string) => void) | undefined;
+let gaveUp = false;
 const gw = http.createServer((req, res) => {
   const chunks: Buffer[] = [];
   req.on('data', (c) => chunks.push(c));
@@ -21,6 +23,15 @@ const gw = http.createServer((req, res) => {
     if (body.method === 'tools/list' && listAnswer) {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, ...listAnswer }));
+      return;
+    }
+    // `delete_team` asks the person first, on its call's own stream; the answer comes in a POST of its own.
+    if (!body.method) return void (res.writeHead(202).end(), asked?.(body.result.action));
+    if (body.params?.name === 'delete_team') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 'q1', method: 'elicitation/create', params: { message: 'Delete ENG?' } })}\n\n`);
+      asked = (said) => res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: said }] } })}\n\n`);
+      if (gaveUp) setTimeout(() => (res.write(`data: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'q1' } })}\n\n`), asked!('gave up')), 50);
       return;
     }
     const result =
@@ -194,4 +205,22 @@ test('the web card lists its open request as a connector the phone approves', as
   const r = _phoneOnly('ann').find((x) => x.taskId === t.id);
   assert.equal(r?.kind, 'connector');
   assert.equal(r?.what, 'linear (read and write)');
+});
+
+test("what the connector asks during an approved call is a card of the chat, answered by its owner's click", async () => {
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
+  const { callApi } = await import('./tools.ts');
+  const card = () => store.getEvents(t.id).find((e) => e.kind === 'ask' && !e.answered) as { id: string; question: string } | undefined;
+  const run = call(t.id, 'linear', 'delete_team');
+  await answer('ann', t.id, true);
+  const open = await until('the card', card);
+  assert.equal(open.question, 'Go on with `delete_team` in linear?');
+  await callApi({ person: 'ann', actor: { kind: 'person', person: 'ann' } }, 'POST', `/api/tasks/${t.id}/reply`, { text: 'Allow', askId: open.id });
+  assert.deepEqual((await run).result!.content.map((c) => c.text), ['accept']);
+
+  gaveUp = true;
+  const [text, note] = (await call(t.id, 'linear', 'delete_team', 2)).result!.content.map((c) => c.text);
+  assert.equal(text, 'gave up');
+  assert.match(note, /Nobody answered the question of linear/);
+  assert.equal(card(), undefined);
 });

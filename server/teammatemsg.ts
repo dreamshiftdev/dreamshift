@@ -14,6 +14,7 @@ import { viewOf } from '../web/view.ts';
 import { inLang, notifyPersonTask } from './push.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { activity } from './activity.ts';
+import { saidOn } from './callquestion.ts';
 import { clipDots } from '../shared/text/clip.ts';
 
 /** The replies of the card's two buttons (web/takeover.ts TEAMMATE_ALLOW, the phones' copies). */
@@ -56,6 +57,8 @@ export function heldFor(ctx: Ctx, task: Pick<Task, 'id' | 'owner' | 'bot' | 'fol
   if (action === 'reply' && body.voice === undefined && typeof body.askId === 'string') {
     const card = getEvents(task.id).find((e) => e.id === body.askId);
     const picked = typeof body.text === 'string' ? body.text.trim() : '';
+    // Only the owner answers a call that waits (callquestion.ts answerInCall says so): never a message to hold.
+    if (card?.kind === 'ask' && card.inCall && !str(body.note) && saidOn(card, picked)) return false;
     if (card?.kind === 'ask' && card.proposal && (card.proposal.kind === 'teammate' || !str(body.note)) && card.options.some((o) => (o.reply ?? o.label) === picked)) return false;
   }
   return true;

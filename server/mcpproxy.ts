@@ -19,7 +19,7 @@ import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontex
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { PromptListChangedNotificationSchema, ResourceListChangedNotificationSchema, ResultSchema, ToolListChangedNotificationSchema, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
+import { ElicitRequestSchema, type ElicitResult, PromptListChangedNotificationSchema, ResourceListChangedNotificationSchema, ResultSchema, ToolListChangedNotificationSchema, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import type { McpServerConfig, McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { cleanEnv } from './env.ts';
 import { isServer } from './mode.ts';
@@ -29,6 +29,7 @@ import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/s
 import { spawnOnMac, type MacProc } from './macchannel.ts';
 import { realPointerUse, realPointerRefusal, withPanelNote, PANEL_NOTE } from './macpointer.ts';
 import { userName } from './settings.ts';
+import { withNotes } from './callquestion.ts';
 import { DEFAULT_SERVICE, findSecret } from './secrets.ts';
 import { APP_TOKEN_KEY, loadToken } from '../kit/lib/github.mjs';
 import { placeholders } from '../kit/lib/util.mjs';
@@ -41,7 +42,8 @@ const IDLE_MS = 15 * 60_000;
 const CALL_TIMEOUT = 30 * 60_000;
 
 type Cfg = McpServerConfig & { person?: string | null; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>; headersHelper?: string; /** Headers from a helper that ran elsewhere (a person's kit): checked, sent as they are, never expanded. */ fixedHeaders?: Record<string, string>; /** A person's connector on a shared server: no ${VAR} is filled from this service's environment. */ noExpand?: boolean; type?: string; /** type 'mac': the computer's platform when it is not a Mac (cua_pc). */ computer?: string };
-type Cached = { at: number; init?: { capabilities: unknown; serverInfo: unknown; instructions?: string }; lists: Record<string, unknown> };
+/** `asks`: the connector asked the person something once (elicitation): from then on each chat has its own connection. */
+type Cached = { at: number; asks?: true; init?: { capabilities: unknown; serverInfo: unknown; instructions?: string }; lists: Record<string, unknown> };
 
 /** Legacy monolithic cache files larger than this are parsed and pruned off the main thread so startup stays responsive. */
 const OFF_THREAD_CACHE_BYTES = 8 * 1024 * 1024;
@@ -149,7 +151,7 @@ function currentEntry(entries: Record<string, Cached>, key: string): Cached {
       if (k !== key && k.startsWith(prefix) && HASHED_CACHE_KEY.test(k)) delete entries[k];
     }
   }
-  if (!fresh(entries[key])) entries[key] = { at: Date.now(), lists: {} };
+  if (!fresh(entries[key])) entries[key] = { at: Date.now(), ...(entries[key]?.asks ? { asks: true } : {}), lists: {} };
   return entries[key];
 }
 
@@ -449,7 +451,14 @@ async function openTransport(name: string, cfg: Cfg, cwd: string): Promise<Trans
   throw new Error(`${name}: connector type "${type}" is not supported on another place`);
 }
 
-type Up = { client: Promise<Client>; last: number; timer: NodeJS.Timeout | null; /** Calls running on this connection now. */ busy: number };
+/** A connector's question to the person during a call (elicitation) and the call it came in. `signal`: the connector or
+ *  the call stopped waiting. */
+export type ProxyQuestion = { params: { message: string; url?: string; requestedSchema?: unknown }; call: { tool: string; input: unknown } | null; signal: AbortSignal };
+/** `note`: for the agent, along with the call's result (nobody answered). */
+export type Asker = { chat: string; ask: (q: ProxyQuestion) => Promise<ElicitResult & { note?: string }> };
+/** A tool call that runs on a connection: who answers the connector's questions during it. */
+type Call = Asker & { tool: string; input: unknown; signal: AbortSignal; notes: string[]; /** Its questions, open and over. */ asked: Promise<unknown>[] };
+type Up = { client: Promise<Client>; last: number; timer: NodeJS.Timeout | null; /** Calls running on this connection now. */ busy: number; calls: Set<Call> };
 const ups = new Map<string, Up>();
 /** The processes of the shared local connectors, stopped when the service exits. */
 const pids = new Set<number>();
@@ -494,12 +503,41 @@ function closeUp(key: string) {
   void u.client.then((c) => c.close()).catch(() => {});
 }
 
-/** The shared connection to a connector, started when first needed. */
-function upstream(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string): Promise<Client> {
+/**
+ * A question of the connector (elicitation) goes to the chat whose call it came in. MCP does not say which call that is on
+ * a shared connection, so with calls of several chats running nobody is asked and the call fails: a wrong chat must never
+ * confirm. A connector that asked once gets a connection per chat (`asks`), so the next try works.
+ */
+async function questionOf(u: Up | undefined, cacheKey: string, params: ProxyQuestion['params'], signal: AbortSignal): Promise<ElicitResult> {
+  const entries = await ensureCache();
+  if (entries[cacheKey] && !entries[cacheKey].asks) {
+    entries[cacheKey].asks = true;
+    saveCache();
+  }
+  const calls = [...(u?.calls ?? [])];
+  const [call] = calls;
+  if (!call) throw new Error('Nobody can answer this now: no tool call is running.');
+  if (calls.some((c) => c.chat !== call.chat)) {
+    for (const c of calls) c.notes.push('[Dreamshift] This connector asked the person something while calls of several chats ran, so nobody was asked. If it was about this call, make the call again.');
+    throw new Error('Dreamshift could not tell which chat this question belongs to, so nobody was asked.');
+  }
+  const { note, ...result } = await call.ask({ params, call: calls.length === 1 ? { tool: call.tool, input: call.input } : null, signal: AbortSignal.any([signal, ...calls.map((c) => c.signal)]) });
+  if (note) for (const c of calls) c.notes.push(note);
+  return result;
+}
+
+/** The shared connection to a connector, started when first needed. `asks`: a person can answer its questions. */
+function upstream(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string, asks: boolean): Promise<Client> {
   let u = ups.get(key);
   if (!u) {
+    let own: Up | undefined;
     const client = (async () => {
-      const c = new Client({ name: 'taskdesk', version: '1' }, { capabilities: {} });
+      const c = new Client({ name: 'taskdesk', version: '1' }, { capabilities: asks ? { elicitation: { form: {}, url: {} } } : {} });
+      if (asks) c.setRequestHandler(ElicitRequestSchema, (r, extra) => {
+        const q = questionOf(own, cacheKey, r.params, extra.signal);
+        for (const call of own?.calls ?? []) call.asked.push(q);
+        return q;
+      });
       for (const [schema, lists] of CHANGED) c.setNotificationHandler(schema, (n) => listChanged(name, cacheKey, lists, n.method));
       const t = await openTransport(name, cfg, cwd);
       await c.connect(t);
@@ -523,7 +561,7 @@ function upstream(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: st
     client.catch(() => {
       if (ups.get(key)?.client === client) ups.delete(key);
     });
-    u = { client, last: Date.now(), timer: null, busy: 0 };
+    u = own = { client, last: Date.now(), timer: null, busy: 0, calls: new Set() };
     ups.set(key, u);
   }
   u.last = Date.now();
@@ -550,39 +588,53 @@ type Req = { jsonrpc: '2.0'; id: string | number; method: string; params?: Recor
 /** One request on the shared connection. A 404 for its session means the server forgot it (restart, expiry) and did not
  *  handle the request, so it is sent once more on a new connection. The old one closes after its last call: closing it
  *  earlier would fail the calls still waiting on it, which get their own 404. */
-async function request(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string, m: Req, signal?: AbortSignal, again = false) {
+async function request(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string, m: Req, signal?: AbortSignal, asker?: Asker, again = false) {
   if (signal?.aborted) throw signal.reason ?? new Error('Cancelled');
-  const client = await upstream(key, cacheKey, name, cfg, cwd);
+  const client = await upstream(key, cacheKey, name, cfg, cwd, !!asker);
   if (signal?.aborted) throw signal.reason ?? new Error('Cancelled');
   const running = ups.get(key);
   if (running) running.busy++;
+  const over = new AbortController();
+  const p = m.params as ToolCall | undefined;
+  const call: Call | null = asker && m.method === 'tools/call' ? { ...asker, tool: p?.name ?? '', input: p?.arguments ?? {}, signal: over.signal, notes: [], asked: [] } : null;
+  if (call) running?.calls.add(call);
+  // A connector that gives up says so along with its result: its questions end first, with their notes.
+  const notes = async () => {
+    over.abort();
+    await Promise.allSettled(call?.asked ?? []);
+    return call?.notes ?? [];
+  };
   try {
-    return await client.request({ method: m.method, params: m.params } as never, ResultSchema, { signal, timeout: CALL_TIMEOUT, resetTimeoutOnProgress: true });
+    const result = await client.request({ method: m.method, params: m.params } as never, ResultSchema, { signal, timeout: CALL_TIMEOUT, resetTimeoutOnProgress: true });
+    const more = await notes();
+    return more.length ? withNotes(result, more) : result;
   } catch (e) {
     const lost = e instanceof StreamableHTTPError && e.code === 404 && !!client.transport?.sessionId;
-    if (!lost || again) throw e;
+    const more = await notes();
+    if (!lost || again) throw more.length ? new Error([(e as Error).message, ...more].join('\n\n'), { cause: e }) : e;
     // Another call may have opened the new connection already: that one stays.
     if (running && ups.get(key) === running) {
       if (running.timer) clearTimeout(running.timer);
       ups.delete(key);
     }
   } finally {
+    if (call) running?.calls.delete(call);
     if (running) {
       running.busy--;
       running.last = Date.now();
       if (!running.busy && ups.get(key) !== running) void client.close().catch(() => {});
     }
   }
-  return request(key, cacheKey, name, cfg, cwd, m, signal, true);
+  return request(key, cacheKey, name, cfg, cwd, m, signal, asker, true);
 }
 
-async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string, m: Req, signal?: AbortSignal): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
+async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string, m: Req, signal?: AbortSignal, asker?: Asker): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
   if (m.method === 'ping') return { result: {} };
   const entries = await ensureCache();
   const cached = entries[cacheKey];
   if (m.method === 'initialize') {
     if (!fresh(cached) || !cached?.init) {
-      const c = await upstream(key, cacheKey, name, cfg, cwd);
+      const c = await upstream(key, cacheKey, name, cfg, cwd, !!asker);
       // A connector already running (its upstream kept) does not run upstream's first-start code again: renew the
       // entry here, also when pruneCache took it while the connector ran.
       const entry = currentEntry(entries, cacheKey);
@@ -598,7 +650,7 @@ async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd
   }
   const isList = m.method.endsWith('/list') && !m.params?.cursor;
   if (isList && fresh(cached) && cached!.lists[m.method]) return { result: cached!.lists[m.method] };
-  const result = await request(key, cacheKey, name, cfg, cwd, m, signal);
+  const result = await request(key, cacheKey, name, cfg, cwd, m, signal, asker);
   if (isList) {
     const entry = currentEntry(entries, cacheKey);
     // The same list again (the common case) changes nothing on disk: no rewrite of the whole file.
@@ -645,6 +697,8 @@ export type ProxyOpts = {
   tabs?: { task: string; mark: (task: string | null, tool?: string) => void };
   /** Shared cache key for initialize / tools/list when each task uses its own upstream process (e.g. browser_mac). */
   cacheKey?: string;
+  /** Who answers the connector's questions during this session's calls. Without one the connection does not offer it. */
+  asker?: Asker;
 };
 
 /**
@@ -781,15 +835,17 @@ export function proxyServer(name: string, config: McpServerConfig, cwd = os.home
         const tabs = opts.tabs;
         let paged: Set<string> | null = null;
         const dispatch = async (): Promise<Awaited<ReturnType<typeof answer>>> => {
+          let at = key;
           if (call?.name) {
             const entries = await ensureCache();
+            if (opts.asker && entries[cacheKey]?.asks) at = `${key}#${opts.asker.chat}`;
             if (ac.signal.aborted) throw ac.signal.reason ?? new Error('Cancelled');
             paged = pageTools(entries, cacheKey);
             if (paged && page !== null && paged.has(call.name) && call.name !== 'close_page' && call.arguments?.pageId === undefined) {
               m = { ...m, params: { ...m.params, arguments: { ...call.arguments, pageId: page } } };
             }
           }
-          return answer(key, cacheKey, name, cfg, cwd, m, ac.signal);
+          return answer(at, cacheKey, name, cfg, cwd, m, ac.signal, opts.asker);
         };
         const run = (): Promise<Awaited<ReturnType<typeof answer>>> => {
           if (!tabs || m.method !== 'tools/call') return dispatch();

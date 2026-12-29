@@ -5,6 +5,8 @@ paths:
   - "server/mcpproxy.test.ts"
   - "server/mcpproxykey.test.ts"
   - "server/mcpproxyexpand.test.ts"
+  - "server/callquestion.ts"
+  - "server/callquestion.test.ts"
   - "server/enginemcp.ts"
   - "server/enginemcp.test.ts"
   - "server/oauthcallback.ts"
@@ -16,6 +18,7 @@ paths:
   - "deploy/taskdesk.socket"
   - "kit/test/gateway-key.test.mjs"
   - "kit/test/gateway-listchanged.test.mjs"
+  - "kit/test/gateway-questions.test.mjs"
   - "server/mcpproxylistchanged.test.ts"
 ---
 
@@ -41,6 +44,18 @@ Shared server: the connector routes (`routes/connectors.ts`) change a person's c
 `engineSafeAnswer` / `engineSafeSchema` (`server/enginemcp.ts`, applied in `dispatchMcp` in `server/index.ts` and, for the agent loop, in `loopTools` in `server/runner.ts`) normalizes `tools/list` schemas returned over `/mcp/<task>[/<connector>]` and those the loop sends to its model without mutating the cached lists: null or empty top-level `inputSchema` objects become `{ type: 'object', properties: {} }`, array schemas without `items` (or with `items: null`) receive `items: {}` (Gemini refuses the whole `GenerateContentRequest` with `INVALID_ARGUMENT` otherwise), and every `pattern` / `patternProperties` is left out: Antigravity's Go draft-07 toolbox validator fails the whole turn on a regex Go cannot compile (a lookahead `(?!`, `.{1,2000}`, `\p{Emoji}`), a regex is only a hint for the model (the connector checks its own arguments), and so no hand-written list of what Go compiles has to keep up (`server/enginemcp.test.ts`). Do not bring back a regex checker for single patterns.
 
 `${VAR}` in a connector's config (`expandVars` in `server/mcpproxy.ts`) is filled only from the environment sessions get (`cleanEnv`), so the service's own secrets (`TASKDESK_SECRET_*`, `TASKDESK_ACCOUNT_*`, `CLAUDE_CODE_*`, the sockets) never reach a connector. On a shared server a person's connectors for engines (`engineServers` in `runner.ts`) are built by `personConnectorCfg`: `noExpand` (nothing of the service's environment, only `${VAR:-default}`) and the kit's headers as `fixedHeaders`. `cleanEnv` also drops the push keys' old names (`TASKDESK_APNS_KEY`, `TASKDESK_FCM_KEY`). Headers a helper prints (the service's `headersHelper`, or the person's kit as `fixedHeaders`) go through `checkHelperHeaders` (a JSON object of strings, header-token names, none of the connection's own such as `Host`, no name twice in any case, no CR/LF/NUL, size limits; `vaultmcp.ts` reads the gateway key through it too) and are merged after the expansion, as they are (GHSA-hxfr-74cj-rc9j). Tests `server/mcpproxyexpand.test.ts`.
+
+## A question in the middle of a call
+
+What a connector asks the person during a call (MCP elicitation) becomes a question card through one function, `askInCall` in `server/callquestion.ts` (tests `server/callquestion.test.ts`; what the person sees: `docs/cards.md` "A question in the middle of a call"). An engine that passes such a question on (Codex `mcpServer/elicitation/request`, ACP `elicitation/create`) calls the same function: never a second way to ask or to answer.
+
+- The card is an ordinary `ask` event with `inCall`, answered through the reply route like every card. The clients send an answer as text (`fieldsReply`, `answerText`), and `readFieldsReply` and `readAnswerText` next to those read it back, tested on the same cases. A change to one side changes the other.
+- `openAsks` leaves these cards out: the agent never closes, replaces or repeats one. Only the owner's own answer reaches the call (`answerInCall`: `byAgent` and everyone else get 403).
+- A call that ends without an answer is `cancel`, never `decline`, and `askInCall` returns a `note` for the agent that nobody answered. The caller delivers it with the call's result (`withNotes`; for Claude Code's own connections `tell` in `overlap.ts`, read by the PostToolUse and PostToolUseFailure hooks). No answer is kept for a later call.
+- After a restart `endAfterRestart` closes the open ones. An engine that kept running asks its question once more when it is attached again and gets the same end.
+- Ways in: `onElicitation` (`runner.ts`, Claude Code's own connections), `ElicitRequestSchema` in `mcpproxy.ts` (shared ones), `readAnswer` in `vaultmcp.ts` (connectors that ask you first). Without an `asker` a connection does not offer elicitation.
+- A question never goes to a chat by guess. A shared connection does not say which call a question belongs to: in `mcpproxy.ts` a connector that asked once gets a connection per chat from then on (`asks` in the kept lists), and a question while calls of several chats run is refused with the reason. In the kit's gateway one process serves every client: a connector that asked once runs overlapping calls in a process each (`next` in `Local`), with the same refusal until then.
+- The gateway (`Questions` in `kit/lib/gateway.mjs`, test `kit/test/gateway-questions.test.mjs`) offers elicitation to its local connectors and turns the call's POST answer into an event stream with the question; the client posts the answer. The question goes out with a random id, because agents hold the same gateway key: an answer counts only with that id.
 
 ## Loopback ports on a shared server
 

@@ -378,7 +378,8 @@ export function cardOf(task: Pick<Task, 'pending' | 'asking'>, events: ReturnTyp
     // Nor a card with several questions: one tap would answer only the first.
     // Nor a merge, split or Mac proposal, or an agent's GitHub draft (report): never answered blind from the lock screen.
     // Nor an approval card: only the passkey on its page answers it.
-    return first && !open.input && !open.more?.length && !open.proposal && !open.report && !open.approval ? { kind: 'ask', askId: open.id, answer: first.reply ?? first.label, answerLabel: first.label } : { kind: 'ask', askId: open.id };
+    // Nor a connector's question in the middle of a call (inCall): what it is about does not fit on a lock screen.
+    return first && !open.inCall && !open.input && !open.more?.length && !open.proposal && !open.report && !open.approval ? { kind: 'ask', askId: open.id, answer: first.reply ?? first.label, answerLabel: first.label } : { kind: 'ask', askId: open.id };
   }
   return task.pending === 'done' ? { kind: 'done' } : null;
 }

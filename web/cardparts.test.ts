@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { marked } from 'marked';
-import { calloutOf, extraLinks, fieldsReply, linkLine, linkPlace, linkRowUrls, quoteCopy, quoteSources, replyWithFields, siteOf } from './cardparts.ts';
+import { calloutOf, extraLinks, fieldsReply, linkLine, linkPlace, linkRowUrls, quoteCopy, quoteSources, readFieldsReply, replyWithFields, siteOf } from './cardparts.ts';
 
 const cases = JSON.parse(fs.readFileSync(new URL('./cardparts.cases.json', import.meta.url), 'utf8'));
 
@@ -20,7 +20,11 @@ for (const c of cases.callouts)
     else assert.deepEqual(r, { kind: c.kind, rest: c.rest });
   });
 for (const c of cases.fields)
-  test(`fieldsReply: ${c.name}`, () => assert.equal(fieldsReply(c.fields.map((label: string) => ({ label })), c.values), c.reply));
+  test(`fieldsReply: ${c.name}`, () => {
+    const fields = c.fields.map((label: string) => ({ label }));
+    assert.equal(fieldsReply(fields, c.values), c.reply);
+    assert.deepEqual(readFieldsReply(fields, c.reply), { values: fields.map((_: unknown, i: number) => (c.values[i] ?? '').trim()), rest: '' }, 'read back');
+  });
 for (const c of cases.sites) test(`siteOf: ${c.url}`, () => assert.equal(siteOf(c.url), c.site));
 for (const c of cases.rowUrls)
   test(`linkRowUrls: ${c.name}`, () => assert.deepEqual([...linkRowUrls(c.text)].sort(), c.urls));
@@ -47,4 +51,6 @@ test('replyWithFields: filled fields go in front of an option reply, empty ones 
   assert.equal(replyWithFields(f, ['123', ''], 'Done'), 'Number: 123\nDone');
   assert.equal(replyWithFields(f, ['', '  '], 'Done'), 'Done');
   assert.equal(replyWithFields(undefined, [], 'Done'), 'Done');
+  assert.deepEqual(readFieldsReply(f, 'Note:\n  a\n  Number: 1\nDone'), { values: ['', 'a\nNumber: 1'], rest: 'Done' }, 'read back');
+  assert.deepEqual(readFieldsReply(f, 'Done'), { values: ['', ''], rest: 'Done' });
 });

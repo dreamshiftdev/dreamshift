@@ -208,7 +208,8 @@ export function calloutOf(text: string): { kind: Callout; rest: string } | null 
 }
 
 /** The message a card's form sends (ask_user `fields`): one "label: value" line per field; a value of several lines
- *  goes below its label, indented. Empty fields say so, so the agent knows they were left out on purpose. */
+ *  goes below its label, indented. Empty fields say so, so the agent knows they were left out on purpose.
+ *  `readFieldsReply` reads this text back for a connector's question: a change here changes that too. */
 export function fieldsReply(fields: { label: string }[], values: string[]): string {
   return fields
     .map((f, i) => {
@@ -217,6 +218,26 @@ export function fieldsReply(fields: { label: string }[], values: string[]): stri
       return v.includes('\n') ? `${f.label}:\n${v.split('\n').map((l) => `  ${l}`).join('\n')}` : `${f.label}: ${v}`;
     })
     .join('\n');
+}
+
+/** Reads a form's message back (`fieldsReply`, `replyWithFields`): each field's value ('' when left out or empty) and
+ *  what follows the form, e.g. the picked option. */
+export function readFieldsReply(fields: { label: string }[], text: string): { values: string[]; rest: string } {
+  const values = fields.map(() => '');
+  const lines = text.split('\n');
+  let at = 0;
+  for (let i = 0; i < fields.length; i++) {
+    const { label } = fields[i];
+    if (lines[at] === `${label}:`) {
+      const from = ++at;
+      while (at < lines.length && lines[at].startsWith('  ')) at++;
+      values[i] = lines.slice(from, at).map((l) => l.slice(2)).join('\n');
+    } else if (lines[at]?.startsWith(`${label}: `)) {
+      const v = lines[at++].slice(label.length + 2);
+      values[i] = v === '(left empty)' ? '' : v;
+    }
+  }
+  return { values, rest: lines.slice(at).join('\n') };
 }
 
 /** An option's reply with the card's filled-in fields in front (ask_user `fields` + `options`): a value the person typed

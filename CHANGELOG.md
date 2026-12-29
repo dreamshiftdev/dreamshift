@@ -4,6 +4,8 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 ## Unreleased
 
+- Connectors: when a connector asks you something before it goes on (for example MongoDB before it deletes documents), the question is now a card in the chat, with the connector's own choices and fields to fill in. Until now it got a no in your place, or went ahead without asking.
+
 ## 0.6.4 (2026-12-22)
 
 - Shared server: a chat's Linear tile looks issues up with your own Linear key; the server's key stands in only for an admin, as in the Linear import.

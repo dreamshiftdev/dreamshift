@@ -69,7 +69,8 @@ import { toolCallsOf } from './toolcalls.ts';
 import { toolResultText } from './toolresult.ts';
 import { composeHandover, formatTranscript, handoverInstructions, handoverSummary } from './sessionhandover.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
-import { checkHelperHeaders, personConnectorCfg, proxyServer } from './mcpproxy.ts';
+import { checkHelperHeaders, personConnectorCfg, proxyServer, type Asker } from './mcpproxy.ts';
+import { askInCall, closeInCall, endAfterRestart, openCallOf } from './callquestion.ts';
 import { repeatsAfterCard } from './cardecho.ts';
 import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, macStatusOf, onMacReady, spawnOnMac, waitsForComputer } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
@@ -166,7 +167,7 @@ import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './appr
 import { resolveClaude } from './claudebin.ts';
 import { Wakeups, limitWaitUntil, stateFile, triesOf, withTries, withWake, withoutWakes, type Due, type Ladder, type Wake, type WakeReason } from './wakeups.ts';
 import { heavyEngineEnv, heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
-import { startNoteFor, takeNoteList, takeNotes, topicNoteFor } from './overlap.ts';
+import { startNoteFor, takeNoteList, takeNotes, tell, topicNoteFor } from './overlap.ts';
 
 /** Where a task goes after a turn that answered the person's question (stateBefore). */
 type AnswerState = ReturnType<typeof stateBefore>;
@@ -1671,16 +1672,17 @@ export function sessionHooks(task: Task, fresh: boolean, here: boolean): Options
   const pre = [...levelHooks(botLevelEnv(task).TASKDESK_BOT_LEVEL), ...(here && heavyOn() ? heavyHooks() : [])];
   const steps = isChat(task) || task.incognito ? null : stepListHooks(task.id);
   if (!pre.length && !steps) return chat;
-  return { ...(chat ?? {}), ...(steps ? { UserPromptSubmit: steps, PostToolUse: overlapHooks(task.id) } : {}), ...(pre.length ? { PreToolUse: pre } : {}) };
+  return { ...(chat ?? {}), ...(steps ? { UserPromptSubmit: steps, PostToolUse: overlapHooks(task.id, 'PostToolUse'), PostToolUseFailure: overlapHooks(task.id, 'PostToolUseFailure') } : {}), ...(pre.length ? { PreToolUse: pre } : {}) };
 }
 
-/** A note waiting for a working agent (overlap.ts `tell`) after its next tool call. A subagent's tool call (`agent_id`)
- *  leaves it for the main agent. */
-function overlapHooks(taskId: string): NonNullable<Options['hooks']>['PostToolUse'] {
+/** A note waiting for a working agent (overlap.ts `tell`) after its next tool call, also a failed one: a connector that
+ *  stops waiting for the person's answer fails its call, and the note says that nobody answered. A subagent's tool call
+ *  (`agent_id`) leaves it for the main agent. */
+function overlapHooks(taskId: string, hookEventName: 'PostToolUse' | 'PostToolUseFailure'): NonNullable<Options['hooks']>['PostToolUse'] {
   return [{ hooks: [async (input) => {
     if ((input as { agent_id?: string }).agent_id) return {};
     const note = takeNotes(taskId);
-    return note ? { hookSpecificOutput: { hookEventName: 'PostToolUse' as const, additionalContext: note } } : {};
+    return note ? { hookSpecificOutput: { hookEventName, additionalContext: note } } : {};
   }] }];
 }
 
@@ -2125,8 +2127,9 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
 /** Per task, the delivery that is still on its way into the session (`deliver` keeps the order of messages). */
 const delivering = new Map<string, Promise<void>>();
 
-/** The agent's open questions. Merge and split cards are Dreamshift's (streams.ts): the agent never answers them. */
-export const openAsks = (taskId: string) => getEvents(taskId).filter((e): e is AskEv => e.kind === 'ask' && !e.answered && !e.proposal);
+/** The agent's open questions. Merge and split cards are Dreamshift's (streams.ts), a question in the middle of a call is
+ *  the connector's (callquestion.ts): the agent never answers, replaces or closes them. */
+export const openAsks = (taskId: string) => getEvents(taskId).filter((e): e is AskEv => e.kind === 'ask' && !e.answered && !e.proposal && !e.inCall);
 
 /**
  * The person answered a question: the one they clicked, or else the newest (only one is open: a new card replaces the
@@ -2140,6 +2143,9 @@ export const openAsks = (taskId: string) => getEvents(taskId).filter((e): e is A
 function markAnswered(taskId: string, askId: string | undefined, who: string, text: string | null, msgId?: string): string {
   const open = openAsks(taskId);
   const ev = askId ? open.find((e) => e.id === askId) : open[open.length - 1];
+  // A message while a call waits for an answer (callquestion.ts) closes that card, the one on the screen.
+  const waited = text !== null && !(askId && ev) ? closeInCall(taskId, who) : '';
+  if (waited) return waited;
   if (!ev) {
     if (text !== null && !askId) closeOpenBugOffers(taskId, 'No longer needed.');
     return '';
@@ -3179,6 +3185,13 @@ function shareUploads(owner: Person, cwd: string, taskId: string, message: strin
 }
 
 
+/** Who answers a connector's own question during this turn (callquestion.ts): this chat's owner, on a card. */
+const askHere = (task: Task, run: Run, q: Parameters<typeof askInCall>[1], signal: AbortSignal) => askInCall(task.id, q, { signal, restarting: () => !!run.parked || draining });
+const askerOf = (task: Task, run: Run, server: string): Asker => ({
+  chat: task.id,
+  ask: (q) => askHere(task, run, { from: server, message: q.params.message, schema: q.params.requestedSchema, url: q.params.url, ...(q.call ? { call: q.call } : {}) }, q.signal),
+});
+
 type TaskServers = { servers: Record<string, McpServerConfig | ReturnType<typeof proxyServer>>; mcp: McpPick; personMcp: Awaited<ReturnType<typeof personSessionMcp>> | null; only: string[] | null };
 /**
  * The connectors of a task's session, the same for every engine: the folder's (or the person's kit) connectors, the
@@ -3190,7 +3203,7 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
   // Multiplayer: the owner's connectors through their taskdesk gateway, never the service's own.
   const personMcp = owner && !onMac && !incog ? await personSessionMcp(owner, task.cwd) : null;
   const mcp: McpPick = incog ? { rule: null, servers: {} } : onMac ? { rule: null, servers: null } : personMcp ? personMcp.pick : pickServers(task.cwd);
-  const servers: Record<string, McpServerConfig | ReturnType<typeof proxyServer>> = onMac || incog ? {} : personMcp ? { ...personMcp.servers } : sessionServers(task.cwd, mcp, remote, proxyServer);
+  const servers: Record<string, McpServerConfig | ReturnType<typeof proxyServer>> = onMac || incog ? {} : personMcp ? { ...personMcp.servers } : sessionServers(task.cwd, mcp, remote, (name, cfg, cwd) => proxyServer(name, cfg, cwd, { asker: askerOf(task, run, name) }));
   // Server mode: the server browser (`browser`) for every session here, and the Mac's Dreamshift Chrome (`browser_mac`)
   // while the person shares it. One chrome-devtools-mcp per browser serves all sessions (each keeps its own page).
   // Multiplayer: the owner's own browser profile; its proxy is keyed per person so two people never share one.
@@ -3394,6 +3407,12 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       // Server mode has no Chrome next to it: no --chrome (agents use headless Playwright there).
       extraArgs: !onMac && (remote || !caps.chromeLocal) ? { 'replay-user-messages': null } : { chrome: null, 'replay-user-messages': null },
       abortController: run.abort,
+      // A connector on Claude Code's own connection asks the person something: without this it answers no in their place.
+      onElicitation: async (r, { signal }) => {
+        const { note, ...answer } = await askHere(task, run, { from: r.serverName, message: r.message, schema: r.requestedSchema, url: r.url, call: openCallOf(getEvents(task.id), r.serverName, getTask(task.id)?.turnStartedAt ?? 0) }, signal);
+        if (note) tell(task.id, note);
+        return answer;
+      },
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => (tail.add(d), /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`))) } : {}),
       ...(spawner ? { spawnClaudeCodeProcess: spawner.spawn } : {}),
       ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null, tail.add) } : {}),
@@ -3557,21 +3576,22 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
   const out: Record<string, SdkServer> = {};
   for (const [name, cfg] of Object.entries(raw)) {
     const c = cfg as { type?: string; instance?: unknown; url?: string; headers?: Record<string, string>; headersHelper?: string };
+    const asker = askerOf(task, run, name);
     try {
       if (c.type === 'sdk' && c.instance) out[name] = c as SdkServer;
       else if (owner && c.headersHelper) {
         // The helper is the person's kit: run as them, never as the service. Its output is the person's own text: sent
         // as it is, never expanded with the service's environment (GHSA-hxfr-74cj-rc9j).
-        out[name] = proxyServer(`${name}@${owner.id}`, personConnectorCfg(name, c, await personHeaders(owner, name)), os.homedir()) as unknown as SdkServer;
+        out[name] = proxyServer(`${name}@${owner.id}`, personConnectorCfg(name, c, await personHeaders(owner, name)), os.homedir(), { asker }) as unknown as SdkServer;
       } else if (owner) {
         // A person's other connectors on a shared server: nothing of the service's environment in them either.
         const own = PER_SESSION.has(name) ? `#${task.id}` : '';
-        out[name] = proxyServer(`${name}@${owner.id}${own}`, personConnectorCfg(name, cfg as object), task.cwd) as unknown as SdkServer;
+        out[name] = proxyServer(`${name}@${owner.id}${own}`, personConnectorCfg(name, cfg as object), task.cwd, { asker }) as unknown as SdkServer;
       } else {
         // Claude Code starts these itself, one per session (PER_SESSION in mcp.ts: Cua Driver keeps state per client):
         // here one process per task instead of one shared by every task.
         const own = PER_SESSION.has(name) ? `#${task.id}` : '';
-        out[name] = proxyServer(`${name}${own}`, cfg as McpServerConfig, task.cwd) as unknown as SdkServer;
+        out[name] = proxyServer(`${name}${own}`, cfg as McpServerConfig, task.cwd, { asker }) as unknown as SdkServer;
       }
     } catch (e) {
       console.error(`[${task.id}] connector ${name} for ${task.provider ?? 'engine'}: ${(e as Error).message}`);
@@ -8684,7 +8704,7 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
   const stale = isMultiplayer() && t.owner ? stopRunAs(unitForTask(t.id)).catch((e) => console.error(String(e))) : Promise.resolve();
   // A busy task was in a turn, also when it already asked the person and kept working: it goes on where it stopped.
   if (t.status === 'archived') return;
-  const note = `The Dreamshift service restarted while you were working. Check where you stopped and continue.${stillOpen(t.id)}`;
+  const note = `The Dreamshift service restarted while you were working. Check where you stopped and continue.${endAfterRestart(t.id, false)}${stillOpen(t.id)}`;
   // The turn answered the person's question (Task.questionTurn): it goes on as that question turn, in its mode, and
   // ends as it would have without the restart, back where the task was and with no orchestrator (settleTurn).
   const question = t.questionTurn ?? null;
@@ -8720,6 +8740,7 @@ export function notRead(t: Task, waiting: Task['queue']): Pushed[] {
  * server rebooted) before anything came, the task resumes the old way (resumeAfterRestart).
  */
 async function reattach(t: Task, snap: RelaySnap, queued: Task['queue'], asked: boolean) {
+  endAfterRestart(t.id, true);
   const run = runFromSnap(t.id, snap.run);
   run.reattached = true;
   run.unit = snap.unit;
