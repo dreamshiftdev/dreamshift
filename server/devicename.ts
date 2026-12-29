@@ -6,9 +6,9 @@
 // MeshNode.hostname). Two devices with the same label are numbered like macOS does: "Alex's iPhone 17", "Alex's iPhone 17 (2)".
 // Computed when read, never stored; matching (sameComputer, placeOfDevice) keeps using the raw names.
 import { cleanName, getPerson, isMultiplayer } from './people.ts';
-import { NOT_A_NAME, ofFr } from './servername.ts';
-// The possessive and the device words are shared with the translator (an activity row about the device says the same).
-import { DEVICE_WORDS as WORDS, capModel, possessive } from '../web/i18n/server.ts';
+import { NOT_A_NAME } from './servername.ts';
+// The owner's place in the name and the device words are shared with the translator (an activity row about the device says the same).
+import { DEVICE_WORDS as WORDS, OWNED } from '../web/i18n/server.ts';
 import { getSettings, type Language } from './settings.ts';
 
 /** The hardware model of an iPhone (uname's machine, "iPhone18,3") as Apple sells it. Unknown ones are "iPhone". */
@@ -78,12 +78,12 @@ export function personName(person: string | null): string | null {
   return clean && !NOT_A_NAME.has(clean.toLowerCase()) ? clean : null;
 }
 
-/** "Alex's MacBook Pro" / "Alex' MacBook Pro" / "MacBook Pro d’Alex"; "Your", "Dein", "Votre MacBook Pro" without a name. Pure. */
+/** "Alex's MacBook Pro" / "Alex' MacBook Pro" / "MacBook Pro d’Alex"; "Your", "Dein", "Votre MacBook Pro" without a name; Japanese "AlexのMacBook Pro", "お使いのMacBook Pro". Pure. */
 export function deviceLabel(d: DeviceHint, owner: string | null, lang: Language = 'en'): string {
-  const model = deviceModel(d, lang);
-  // Spanish and French have no 's: the model comes first ("MacBook Pro de Alex", "MacBook Pro d'Alex").
-  if (owner) return lang === 'es' ? `${capModel(model)} de ${owner}` : lang === 'fr' ? `${model} ${ofFr(owner)}` : `${possessive(owner, lang)} ${model}`;
-  return `${(WORDS[lang] ?? WORDS.en).your} ${model}`;
+  const l = lang in WORDS ? lang : 'en';
+  const model = deviceModel(d, l);
+  if (owner) return OWNED[l](owner, model);
+  return `${WORDS[l].your}${model}`;
 }
 
 /**

@@ -56,6 +56,11 @@ test('the same device twice is numbered, the place first; a server keeps its nam
   ]);
 });
 
+test('Japanese puts の between the owner and the model, without spaces', () => {
+  assert.equal(deviceLabel({ name: 'iphone-18-3' }, 'Sina', 'ja'), 'SinaのiPhone 17');
+  assert.equal(deviceLabel({ name: 'Max-MacBook-Pro.local' }, null, 'ja'), 'お使いのMacBook Pro');
+});
+
 test('French puts the owner after the model, elided before a vowel or h', () => {
   assert.equal(deviceLabel({ name: 'iphone-18-3' }, 'Sina', 'fr'), 'iPhone 17 de Sina');
   assert.equal(deviceLabel({ name: 'Max-MacBook-Pro.local' }, 'Alex', 'fr'), 'MacBook Pro d’Alex');

@@ -1,0 +1,7 @@
+/* The permission prompts in Japanese: the English is INFOPLIST_KEY_* in ios/project.yml (web/i18n-phone.test.ts keeps them in step). */
+"NSLocalNetworkUsageDescription" = "Dreamshiftネットワーク経由でDreamshiftサーバーに接続するために使用します。";
+"NSFaceIDUsageDescription" = "エージェントのリクエストを承認するときに、保護されたアカウントやWebサイトのログイン情報のロックをFace IDで解除します。";
+"NSCameraUsageDescription" = "DreamshiftのペアリングQRコードの読み取りと、チャットに添付する写真の撮影に使用します。";
+"NSMicrophoneUsageDescription" = "音声入力で声を録音し、このデバイスまたはDreamshiftでテキストに変換します。";
+"NSSpeechRecognitionUsageDescription" = "音声入力で話している内容をその場で表示し、最終的なテキストをこのデバイス上で作成できます。";
+"NSPhotoLibraryAddUsageDescription" = "チャットの画像や動画を写真に保存します。";

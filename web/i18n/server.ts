@@ -12,6 +12,8 @@ import { ES } from './es.ts';
 import { ES_SERVER } from './es/server.ts';
 import { FR } from './fr.ts';
 import { FR_SERVER } from './fr/server.ts';
+import { JA } from './ja.ts';
+import { JA_SERVER } from './ja/server.ts';
 import { LANGUAGES, languageOf, withFallbacks } from '../../shared/i18n/languages.ts';
 
 /** Every language's dictionaries, the UI's (web/i18n/<lang>.ts) and the server texts' (web/i18n/<lang>/server.ts): the
@@ -20,6 +22,7 @@ const OWN = {
   de: { server: DE_SERVER, ui: DE },
   es: { server: ES_SERVER, ui: ES },
   fr: { server: FR_SERVER, ui: FR },
+  ja: { server: JA_SERVER, ui: JA },
 };
 /** A UI language: English (the keys) or one with dictionaries. */
 export type Lang = 'en' | keyof typeof OWN;
@@ -41,38 +44,44 @@ const DEEP = new Set(['place', 'reason', 'why', 'text', 'what', 'scopes', 'statu
 
 type Template = { key: string; re: RegExp; names: string[] };
 
-/** "<name>'s" in English; German "<name>s", or "<name>'" after s, ß, x, z ("Max' Server", never "Maxs"). The one copy
- *  of the rule: the server's name (server/servername.ts), the devices' names (server/devicename.ts) and an English
- *  "Max's server" or "Alex's MacBook Pro" in a server text (below) all use it, so a row and the label say the same. */
-export const possessive = (name: string, lang: Lang = 'en') => (lang === 'de' ? `${name}${/[sßxz]$/i.test(name) ? "'" : 's'}` : `${name}'s`);
+/** "<name>'s" in English; German "<name>s", or "<name>'" after s, ß, x, z ("Max' Server", never "Maxs"). */
+const possessive = (name: string, lang: Lang = 'en') => (lang === 'de' ? `${name}${/[sßxz]$/i.test(name) ? "'" : 's'}` : `${name}'s`);
 
-/** The words server/devicename.ts names a device with when its own name says no model. */
+/** The words server/devicename.ts names a device with when its own name says no model; `your` goes right before one, with its space where the language has one. */
 export const DEVICE_WORDS: Record<Lang, { computer: string; windows: string; linux: string; android: string; iphone: string; ipad: string; your: string }> = {
-  en: { computer: 'computer', windows: 'Windows PC', linux: 'Linux computer', android: 'Android phone', iphone: 'iPhone', ipad: 'iPad', your: 'Your' },
-  de: { computer: 'Computer', windows: 'Windows-PC', linux: 'Linux-Computer', android: 'Android-Handy', iphone: 'iPhone', ipad: 'iPad', your: 'Dein' },
-  es: { computer: 'ordenador', windows: 'PC con Windows', linux: 'ordenador Linux', android: 'móvil Android', iphone: 'iPhone', ipad: 'iPad', your: 'Tu' },
-  fr: { computer: 'ordinateur', windows: 'PC Windows', linux: 'ordinateur Linux', android: 'téléphone Android', iphone: 'iPhone', ipad: 'iPad', your: 'Votre' },
+  en: { computer: 'computer', windows: 'Windows PC', linux: 'Linux computer', android: 'Android phone', iphone: 'iPhone', ipad: 'iPad', your: 'Your ' },
+  de: { computer: 'Computer', windows: 'Windows-PC', linux: 'Linux-Computer', android: 'Android-Handy', iphone: 'iPhone', ipad: 'iPad', your: 'Dein ' },
+  es: { computer: 'ordenador', windows: 'PC con Windows', linux: 'ordenador Linux', android: 'móvil Android', iphone: 'iPhone', ipad: 'iPad', your: 'Tu ' },
+  fr: { computer: 'ordinateur', windows: 'PC Windows', linux: 'ordinateur Linux', android: 'téléphone Android', iphone: 'iPhone', ipad: 'iPad', your: 'Votre ' },
+  ja: { computer: 'コンピューター', windows: 'Windows PC', linux: 'Linuxコンピューター', android: 'Androidスマートフォン', iphone: 'iPhone', ipad: 'iPad', your: 'お使いの' },
 };
 
 /** Spanish capitalizes the first word ("Ordenador de Alex") but keeps a brand's casing ("iPad de Alex", "iMac de Alex"). */
-export const capModel = (s: string) => (/^[a-zà-öø-ÿ][a-zà-öø-ÿ]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+const capModel = (s: string) => (/^[a-zà-öø-ÿ][a-zà-öø-ÿ]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
-/** A place named for its owner in English ("Max's server", "Alex's MacBook Pro", "Bea's Windows PC (2)") in German, Spanish or French; null for any other text. */
+/** French "de <name>", elided before a vowel or h: "d’Alex", "de Sina" ("Serveur d’Alex", "MacBook Pro de Sina"). */
+const ofFr = (name: string) => (/^[aeiouyhàâéèêëîïôöùûü]/i.test(name) ? `d’${name}` : `de ${name}`);
+
+/** A server or device with its owner, each language's own way. The one copy: the server's name (server/servername.ts),
+ *  the devices' names (server/devicename.ts) and an English "Alex's MacBook Pro" in a server text (below) use it. */
+export const OWNED: Record<Lang, (owner: string, thing: string) => string> = {
+  en: (owner, thing) => `${possessive(owner)} ${thing}`,
+  de: (owner, thing) => `${possessive(owner, 'de')} ${thing}`,
+  es: (owner, thing) => `${capModel(thing)} de ${owner}`,
+  fr: (owner, thing) => `${thing} ${ofFr(owner)}`,
+  ja: (owner, thing) => `${owner}の${thing}`,
+};
+
+/** "server" as OWNED takes it. */
+export const SERVER_WORD: Record<Lang, string> = { en: 'server', de: 'Server', es: 'servidor', fr: 'Serveur', ja: 'サーバー' };
+
+/** A place named for its owner in English ("Max's server", "Alex's MacBook Pro", "Bea's Windows PC (2)") in `lang`; null for any other text. */
 function ownedPlace(s: string, lang: Exclude<Lang, 'en'>): string | null {
   const m = /^(.+?)'s (.+?)( \(\d+\))?$/s.exec(s);
   if (!m) return null;
   const word = (Object.keys(DEVICE_WORDS.en) as (keyof (typeof DEVICE_WORDS)['en'])[]).find((k) => DEVICE_WORDS.en[k] === m[2]);
-  if (lang === 'es') {
-    const base = m[2] === 'server' ? 'servidor' : word ? DEVICE_WORDS.es[word] : m[2];
-    return `${capModel(base)} de ${m[1]}${m[3] ?? ''}`;
-  }
-  if (lang === 'fr') {
-    const model = m[2] === 'server' ? 'Serveur' : word ? DEVICE_WORDS.fr[word] : m[2];
-    const ofFr = /^[aeiouyhàâéèêëîïôöùûü]/i.test(m[1]) ? `d’${m[1]}` : `de ${m[1]}`;
-    return `${model} ${ofFr}${m[3] ?? ''}`;
-  }
-  const model = m[2] === 'server' ? 'Server' : word ? DEVICE_WORDS.de[word] : m[2];
-  return `${possessive(m[1], 'de')} ${model}${m[3] ?? ''}`;
+  const thing = m[2] === SERVER_WORD.en ? SERVER_WORD[lang] : word ? DEVICE_WORDS[lang][word] : m[2];
+  return `${OWNED[lang](m[1], thing)}${m[3] ?? ''}`;
 }
 const SERVER_NAME_KEY = "{name}'s server";
 

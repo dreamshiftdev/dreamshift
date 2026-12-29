@@ -24,6 +24,8 @@ test('a card, a key and a change', () => {
   assert.equal(cardLine({ sites: ['bahn.de'], amount: '€89.90', card: 'Visa', taskTitle: '', source: '' }, 'fr').title, 'Dreamshift\u00a0: payer €89.90 sur bahn.de\u202f?');
   assert.equal(secretLine({ sites: ['google-work'], taskTitle: '', minutes: 0, source: '' }, 'fr').title, 'Dreamshift\u00a0: autoriser un agent à utiliser google-work\u202f?');
   assert.equal(changeLine({ lines: [], taskTitle: '' }, 'fr').title, 'Dreamshift\u00a0: modifier votre 1Password\u202f?');
+  assert.equal(loginLine({ sites: ['salesforce.com'], items: [], taskTitle: '', minutes: 0, source: '' }, 'ja').title, 'Dreamshift：salesforce.comにサインインしますか？');
+  assert.equal(cardLine({ sites: ['bahn.de'], amount: '€89.90', card: 'Visa', taskTitle: '', source: '' }, 'ja').title, 'Dreamshift：bahn.deで€89.90を支払いますか？');
 });
 
 test('the site rule and the source line match the phones (ApprovalFaceTests, ApprovalFaceTest)', () => {

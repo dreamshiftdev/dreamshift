@@ -162,5 +162,5 @@ test('the Hostinger cleanup note names the setup script as Hostinger lists it, i
   // cloudcreate.cjs names the post-install script "Dreamshift setup <request>"; a translation with another name sends
   // the person looking for a script (holding a setup token) that is not there.
   const key = 'Its setup script “Dreamshift setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.';
-  for (const lang of ['de', 'es', 'fr']) assert.match(i18n.tr(lang, key), /Dreamshift setup/, lang);
+  for (const lang of ['de', 'es', 'fr', 'ja']) assert.match(i18n.tr(lang, key), /Dreamshift setup/, lang);
 });

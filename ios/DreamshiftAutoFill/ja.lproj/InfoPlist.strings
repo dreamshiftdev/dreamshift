@@ -1,0 +1,2 @@
+/* The permission prompts in Japanese: the English is INFOPLIST_KEY_* in ios/project.yml (web/i18n-phone.test.ts keeps them in step). */
+"NSFaceIDUsageDescription" = "Dreamshiftが自動入力する前に、選択したログイン情報のロックをFace IDで解除します。";

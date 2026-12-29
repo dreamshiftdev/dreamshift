@@ -1,0 +1,23 @@
+// Japanese translations for the slack area.
+export const JA_SLACK: Record<string, string> = {
+  "Direct message with {who}": "{who}とのダイレクトメッセージ",
+  "Group DM with {who}": "{who}とのグループDM",
+  "Thread": "スレッド",
+  "also sent to the channel": "チャンネルにも送信",
+  "Open in Slack": "Slackで開く",
+  "(edited)": "（編集済み）",
+  "{name} is no longer there": "{name}はもうありません",
+  "Reacted with :{name}: in Slack": "Slackで:{name}:のリアクションを追加",
+  "Took back :{name}: in Slack": "Slackの:{name}:のリアクションを取り消し",
+  "Search emoji": "絵文字を検索",
+  "No emoji found": "絵文字が見つかりません",
+  "Also send as a direct message": "ダイレクトメッセージとしても送信",
+  "Also send to the group": "グループにも送信",
+  "Also send to #{channel}": "#{channel}にも送信",
+  "Also send to the channel": "チャンネルにも送信",
+  "People to mention": "メンションする相手",
+  "Loading people…": "メンバーを読み込み中…",
+  "How it looks in Slack": "Slackでの表示",
+  "Emoji": "絵文字",
+  "Loading the conversation from Slack…": "Slackから会話を読み込み中…",
+};
