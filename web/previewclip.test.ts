@@ -29,3 +29,11 @@ test("preview clip limits never cut through an emoji", () => {
     assert.equal(clip(input, limit), "a".repeat(limit - 1));
   }
 });
+
+test("preview clip limits keep a family emoji whole", () => {
+  const family = "👨‍👩‍👧‍👦";
+  for (const limit of [80, 200, 400]) {
+    const input = "a".repeat(limit - 1) + family;
+    assert.equal(clip(input, limit), "a".repeat(limit - 1));
+  }
+});
