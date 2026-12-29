@@ -225,12 +225,13 @@ test('actually paid: calls paid per use at their list price; Claude accounts and
       { t, p: 'bob', task: 'aaaaaaaa', k: 'task', m: 'deepseek/deepseek-v4-pro', v: 'ollama', i: 1e6, o: 0, cr: 0, cw: 0 },
       { t, p: 'bob', task: 'aaaaaaaa', k: 'task', m: 'claude-opus-5-5', v: 'anthropic', i: 1e6, o: 0, cr: 0, cw: 0 },
     ];
+    assert.deepEqual(['ollama', 'lmstudio', 'openrouter'].map((v) => u.costOf({ ...rows[1], v })), [0, 0, 3], 'a local model is free, the same name on OpenRouter is not');
     assert.equal(u.paidPerUse(rows[0]), false);
     assert.equal(u.paidPerUse(rows[1]), true, 'an OpenRouter id from before the provider was recorded');
     assert.equal(u.paidPerUse(rows[2]), false, 'a local model');
     assert.equal(u.paidPerUse(rows[3]), true, 'an Anthropic API key');
     const s = u.summarize(rows, { from: t - 86_400_000, to: t + 1000, now: t + 1000 });
-    assert.equal(s.total.cost, 20 + 3 + 1 + 4);
+    assert.equal(s.total.cost, 20 + 3 + 4);
     assert.equal(s.total.paid, 3 + 4);
     assert.deepEqual(s.paid.map((p) => [p.id, p.cost]), [['claude-opus-5-5', 4], ['deepseek/deepseek-v4-pro', 3]]);
     assert.equal(s.daily[0].paid, 7);

@@ -87,15 +87,17 @@ function reportDayList(from: number, to: number, tz?: string | null): string[] {
 
 // ---- cost ----
 
-type Row = Pick<UsageRow, 'm' | 'i' | 'o' | 'cr' | 'cw' | 'c1'>;
+type Row = Pick<UsageRow, 'm' | 'i' | 'o' | 'cr' | 'cw' | 'c1' | 'v'>;
 
-/** The price of one call (prices.ts: the fetched list, else the built-in Claude table); null when nobody lists it. */
+/** The price of one call (prices.ts: the fetched list, else the built-in Claude table); null when nobody lists it or it ran on a
+ *  local model: those are free, also when the list has a hosted model of the same name. */
 function priceOfRow(r: Row): Price | null {
+  if (r.v && LOCAL_KINDS.has(r.v)) return null;
   const mp = priceIn(priceList(), r.m);
   return mp ? priceFor(mp, r.i + r.cr + r.cw) : null;
 }
 
-/** List-price $ of one row, any provider's model; 0 for a model no price list names (a local model). */
+/** List-price $ of one row, any provider's model; 0 for a local model and for one no price list names. */
 export function costOf(r: Row): number {
   const c = costPartsOf(r);
   return c.input + c.output + c.cacheRead + c.cacheWrite;
