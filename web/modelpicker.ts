@@ -7,6 +7,11 @@ import { matches, score, terms } from './search.ts';
 export const FAV = '★';
 export type Fav = { provider: string; model: string };
 export const favKey = (f: Fav) => `${f.provider}\u0000${f.model}`;
+export function toggleFavorite(favorites: Fav[], favorite: Fav): Fav[] {
+  return favorites.some((f) => favKey(f) === favKey(favorite))
+    ? favorites.filter((f) => favKey(f) !== favKey(favorite))
+    : [...favorites, favorite];
+}
 
 export type PickRow = { kind: 'model'; provider: string; id: string; label: string; isDefault?: boolean; typed?: boolean; recent?: boolean } | { kind: 'more'; provider: string; open: boolean };
 
