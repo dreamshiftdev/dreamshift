@@ -11,6 +11,7 @@ import { Label } from "./components/ui/label.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { TimePick } from "./DatePick.tsx";
 import { useT } from "./i18n.ts";
+import { ownEnter } from "./typing.ts";
 import { KIND_LABEL, WEEKDAYS, cronProblem, repeatWords, toCron, type Repeat, type RepeatKind } from "./repeat.ts";
 
 /** A picker of New task or the Scheduled page (Repeat, folder, place, model) in shadcn's Popover: `trigger` is its
@@ -60,7 +61,7 @@ export function RepeatPicker({ value, onDone, onClose, edit = false, className =
         if (e.key === "Escape") {
           escUsed(e);
           onClose();
-        } else if (e.key === "Enter") {
+        } else if (e.key === "Enter" && !ownEnter(e.nativeEvent)) {
           e.preventDefault();
           e.stopPropagation();
           done();

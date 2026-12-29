@@ -33,7 +33,7 @@ NOW=0
 case "${1:-}" in
   "") ;;
   --now) NOW=1 ;;
-  -h | --help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help) sed -n '2,/^[^#]/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "unknown option $1 (--now)" >&2; exit 2 ;;
 esac
 
@@ -75,12 +75,10 @@ why_not() {
 
 result() {  # result <ok true|false> [reason] [detail]
   [ -d "$STATE_DIR" ] || return 0
-  local tmp
-  tmp="$(mktemp "$STATE_DIR/mesh.XXXXXX")"
-  jq -n --argjson ok "$1" --argjson at "$NOW_S" --arg commit "$COMMIT" --arg reason "${2:-}" --arg detail "${3:-}" \
-    '{ok: $ok, at: $at, commit: $commit} + (if $ok then {} else {reason: $reason, detail: $detail} end)' >"$tmp"
-  chmod 0644 "$tmp"
-  mv -f "$tmp" "$OUT"
+  local json
+  json="$(jq -n --argjson ok "$1" --argjson at "$NOW_S" --arg commit "$COMMIT" --arg reason "${2:-}" --arg detail "${3:-}" \
+    '{ok: $ok, at: $at, commit: $commit} + (if $ok then {} else {reason: $reason, detail: $detail} end)')" || return 1
+  printf '%s\n' "$json" | write_whole "$OUT" 0644
 }
 
 # The network is there: Headscale's access rule as the repository has it (mesh.sh writes the same file). Only a rule

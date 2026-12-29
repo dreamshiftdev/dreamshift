@@ -4,7 +4,7 @@
 // to the chats it shows (`useChats`), and an event of another task draws nothing.
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import type { ChatEvent, StackCard, StackSnapshot } from "./api.ts";
-import { applyDelta, newerVersion, noteLive, noteLoaded } from "./chatload.ts";
+import { applyDelta, foldChanged, newerVersion, noteLive, noteLoaded } from "./chatload.ts";
 
 const lists = new Map<string, ChatEvent[]>();
 const subs = new Map<string, Set<() => void>>();
@@ -27,15 +27,9 @@ export const hasChat = (taskId: string): boolean => lists.has(taskId);
 /** Whether a change of an event the list does not have is one of a step in a turn the service folded: one `fold` row
  *  stands for its steps, from `start` to `end`. Only for changes: a new event never belongs to a fold. */
 const inFold = (list: ChatEvent[], at: number) => list.some((e) => e.kind === "fold" && e.start <= at && at <= e.end);
-/** Whether a delta changes a step inside a turn the service folded. Its events do not say which are new, so the chat
- *  loads again then (rare: a step that changed after its turn ended, or a clock that went back). */
+/** Whether a delta changes a step inside a turn the service folded (chatload.ts foldChanged): the chat loads again. */
 export function changesFold(taskId: string, delta: { events: ChatEvent[] }): boolean {
-  const list = lists.get(taskId) ?? [];
-  const folds = list.filter((e) => e.kind === "fold");
-  if (!folds.length) return false;
-  const ids = new Set(list.map((e) => e.id));
-  const end = Math.max(...folds.map((f) => f.end)); // most of a delta is newer than every fold
-  return delta.events.some((e) => e.at <= end && !ids.has(e.id) && inFold(folds, e.at));
+  return foldChanged(lists.get(taskId) ?? [], delta);
 }
 /** The loaded chats. */
 export const loadedChats = (): string[] => [...lists.keys()];

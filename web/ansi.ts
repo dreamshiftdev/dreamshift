@@ -4,9 +4,10 @@ const CODES = new RegExp(
   [
     '\\x1b\\[[0-?]*[ -/]*[@-~]', // CSI: colours, cursor moves (parameters 0-9 : ; < = > ?)
     '\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\)', // OSC: window titles, hyperlinks, each up to its own end (BEL or ESC \)
+    '\\x1b[PX^_][^\\x1b]*\\x1b\\\\', // DCS, SOS, PM and APC strings (sixel, kitty graphics), each up to ST (ESC \\)
     '\\x1b[()][A-Za-z0-9]', // character sets (`tput sgr0`'s ESC ( B)
     '\\x1b[=>78]', // keypad modes, cursor save and restore
-    '\\x1b[@-Z\\\\-_]', // the other two-character codes (after CSI and OSC, which start the same way)
+    '\\x1b[@-Z\\\\-_]', // the other two-character codes (after CSI, OSC and the strings, which start the same way)
   ].join('|'),
   'g',
 );

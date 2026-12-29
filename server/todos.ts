@@ -9,7 +9,7 @@ import { isMultiplayer, listPeople } from './people.ts';
 import { dueZone, personZone } from './cronzone.ts';
 import { dueFires, pastFires, remindLabel, type Fire } from '../web/todos.ts';
 import { addGroup as addIssueGroup, addIssue, allGroups, allIssues, findIssue, issueZone, listIssues, meOf, myTodos, remindsWhom, removeGroup as removeIssueGroup, removeIssue, resetIssuesCache, saveFired, text, updateGroup as updateIssueGroup, updateIssue, type Actor, type Group, type Issue } from './issues.ts';
-import { todoCardOf } from '../shared/items/chatitem.ts';
+import { doneReportOf } from '../shared/items/chatitem.ts';
 
 // The to-dos are issues now (server/issues.ts): "my to-dos" are the issues a person does themselves. These calls keep
 // the to-do API (/api/todos, the phone apps, the agents' `api` calls) as it was.
@@ -21,6 +21,7 @@ export function resetTodosCache() {
   resetIssuesCache();
 }
 
+// COMPAT-UNTIL 2027-07-05: older phone apps that read card to-dos from openTodos (cards left out by default)
 /** `cards`: also the done cards' to-dos (they are issues now). Left out by default, since older phone apps read them
  *  from their task's `openTodos` and would show them twice. */
 export function listTodos(person: string | null, o: { cards?: boolean } = {}): { todos: Issue[]; groups: Group[] } {
@@ -99,7 +100,7 @@ function rearm<T extends { due?: string | null; remind?: number[]; fired?: strin
 // ---------- card to-dos ----------
 
 type Done = Extract<ChatEvent, { kind: 'done' }>;
-const doneCard = (taskId: string): Done | undefined => todoCardOf(getEvents(taskId));
+const doneCard = (taskId: string): Done | undefined => doneReportOf(getEvents(taskId));
 const tasksOf = (person: string | null): Task[] => listTasks().filter((t) => person === null || t.owner === person);
 
 /** The fields of a done card's to-do that the editors change (due, remind, group, text); used by the `todo` action. */
@@ -127,6 +128,16 @@ export function noteText(text: string, fire: Fire, group?: string): { title: str
   return { title, body: group ? `${text} · ${group}` : text };
 }
 
+/** The minutes a reminder names: its own step, or what is really left when it goes out late (the computer slept),
+ *  rounded to hours from 2 hours on and to days from 2 days on. */
+function minutesLeft(fire: Fire, now: number): number {
+  const late = now - fire.at;
+  if (fire.before === 0 || late < 60_000) return fire.before;
+  const left = Math.max(1, Math.round(fire.before - late / 60_000));
+  const unit = left >= 2 * 1440 ? 1440 : left >= 120 ? 60 : 1;
+  return Math.round(left / unit) * unit;
+}
+
 /** One pass: sends what is due, marks it. `send` is the push (and anything else) for one reminder. */
 export function checkTodoReminders(send: (n: DueNote) => void, now = Date.now()) {
   const people: (string | null)[] = isMultiplayer() ? listPeople().map((p) => p.id) : [null];
@@ -147,7 +158,7 @@ export function checkTodoReminders(send: (n: DueNote) => void, now = Date.now())
     changed = true;
     const person = toWhom(t);
     if (isMultiplayer() && (!person || !people.includes(person))) continue;
-    for (const x of fire) send({ person, key: `${t.id}:${x.key}`, ...noteText(t.text, x, groupName(t.group)), ref: { todo: t.id, ...(t.taskId ? { taskId: t.taskId } : {}) }, fire: x });
+    for (const x of fire) send({ person, key: `${t.id}:${x.key}`, ...noteText(t.text, { ...x, before: minutesLeft(x, now) }, groupName(t.group)), ref: { todo: t.id, ...(t.taskId ? { taskId: t.taskId } : {}) }, fire: x });
   }
   // The done cards' to-dos are issues too (issues.ts `syncCardTodos`): the loop above reminds of them.
   if (changed) saveFired();

@@ -14,54 +14,10 @@
 // itself answers those). Turned on by a profile that lists "squash-on-base" under "hooks" (profiles/team).
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { commands, gitCall } from '../lib/shellwords.mjs'
 
-/** The command split at && || ; | and newlines outside quotes, each part as words (quotes removed). */
-export function segments(cmd) {
-  const out = []
-  let words = []
-  let word = ''
-  let has = false
-  let quote = ''
-  const endWord = () => {
-    if (has) words.push(word)
-    word = ''
-    has = false
-  }
-  const endSeg = () => {
-    endWord()
-    if (words.length) out.push(words)
-    words = []
-  }
-  for (let i = 0; i < cmd.length; i++) {
-    const c = cmd[i]
-    if (quote) {
-      if (c === quote) quote = ''
-      else if (c === '\\' && quote === '"' && i + 1 < cmd.length) word += cmd[++i]
-      else word += c
-      continue
-    }
-    if (c === "'" || c === '"') {
-      quote = c
-      has = true
-    } else if (c === '\\' && i + 1 < cmd.length) {
-      word += cmd[++i]
-      has = true
-    } else if (c === ';' || c === '\n' || c === '|' || c === '&') {
-      if ((c === '&' || c === '|') && cmd[i + 1] === c) i++
-      endSeg()
-    } else if (c === '(' || c === ')') {
-      endSeg()
-    } else if (/\s/.test(c)) endWord()
-    else {
-      word += c
-      has = true
-    }
-  }
-  endSeg()
-  return out
-}
+export { segments } from '../lib/shellwords.mjs'
 
 const git = (dir, args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 5000 })
 
@@ -70,27 +26,13 @@ export function check(call) {
   if (call?.tool_name !== 'Bash') return ''
   const cmd = String(call.tool_input?.command ?? '')
   if (!/\breset\b/.test(cmd) || !/\bgit\b/.test(cmd)) return ''
-  let dir = call.cwd || process.cwd()
   let fetched = false
-  for (const seg of segments(cmd)) {
-    let w = seg
-    while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w = w.slice(1) // FOO=1 git …
-    if (w[0] === 'cd' && w[1] && !w[1].includes('$')) {
-      dir = path.resolve(dir, w[1].replace(/^~(?=\/|$)/, process.env.HOME || '~'))
-      continue
-    }
-    if (w[0] !== 'git') continue
-    let i = 1
-    let gdir = dir
-    while (i < w.length && w[i].startsWith('-')) {
-      if (w[i] === '-C' && w[i + 1]) gdir = path.resolve(dir, w[++i])
-      else if (w[i] === '-c') i++
-      i++
-    }
-    const sub = w[i]
+  for (const c of commands(cmd, call.cwd || process.cwd())) {
+    const g = gitCall(c)
+    if (!g) continue
+    const { sub, args, dir: gdir } = g
     if (sub === 'fetch' || sub === 'pull') fetched = true
     if (sub !== 'reset') continue
-    const args = w.slice(i + 1)
     if (args.some(a => ['--hard', '--keep', '--merge', '-p', '--patch', '--'].includes(a))) continue
     const refs = args.filter(a => !a.startsWith('-'))
     if (refs.length !== 1) continue // no ref (HEAD) or paths

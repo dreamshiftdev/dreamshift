@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { aboutFolder, defaultFolderOf, facts, freePath, homeRelative, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, recentFolders, rules, slug, subfolders, within, type Candidate } from './folderpick.ts';
+import { aboutFolder, defaultFolderOf, facts, freePath, homeRelative, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, recentFolders, rules, folderSlug, subfolders, within, type Candidate } from './folderpick.ts';
 
 const root = '/home/p/Source';
 const cands: Candidate[] = [
@@ -42,11 +42,11 @@ test('a new folder: a clean name in the root, next free number when it exists', 
   assert.equal(readChoice('{"new": "!!!"}', cands, root, none), null);
 });
 
-test('slug and freePath', () => {
-  assert.equal(slug('Größe Über Ärger'), 'grosse-uber-arger');
-  assert.equal(slug('Kış Bahçesi'), 'kis-bahcesi');
-  assert.equal(slug('Smørrebrød Łódź'), 'smorrebrod-lodz');
-  assert.equal(slug('a'.repeat(60)).length, 40);
+test('folderSlug and freePath', () => {
+  assert.equal(folderSlug('Größe Über Ärger'), 'grosse-uber-arger');
+  assert.equal(folderSlug('Kış Bahçesi'), 'kis-bahcesi');
+  assert.equal(folderSlug('Smørrebrød Łódź'), 'smorrebrod-lodz');
+  assert.equal(folderSlug('a'.repeat(60)).length, 40);
   assert.equal(freePath('/r', ''), '/r/new-project');
 });
 

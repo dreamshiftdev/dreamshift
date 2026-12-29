@@ -1,5 +1,5 @@
-import type { ChildProcess } from 'node:child_process';
-import { createInterface } from 'node:readline';
+import { ChildProcess } from 'node:child_process';
+import { jsonLines } from '../kit/lib/jsonlines.mjs';
 import { endProcess } from './capout.ts';
 import { type CodexLogin, isTokenRefresh, codexLoginParams, tokenRefreshAnswer } from './codexauth.ts';
 import { commandText } from '../web/slash.ts';
@@ -69,7 +69,7 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     child.kill();
     return;
   }
-  const lines = createInterface({ input: stdout, crlfDelay: Infinity });
+  const lines = jsonLines(stdout);
   stderr?.resume();
   return new Promise((resolve) => {
     let finished = false;
@@ -152,5 +152,6 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
 }
 
 /** Ends a Codex app server and waits until its process is gone: Codex lets go of a thread's writer lock only then
- *  (endProcess: killed hard after `graceMs`, no longer than one second more). One that never started is no wait. */
-export const stopAppServer = (child: ChildProcess, graceMs = 2000): Promise<void> => (child.pid === undefined ? Promise.resolve() : endProcess(child, { graceMs }));
+ *  (endProcess: killed hard after `graceMs`, no longer than one second more). A live remote MacProc has no pid. */
+export const stopAppServer = (child: ChildProcess, graceMs = 2000): Promise<void> =>
+  child instanceof ChildProcess && child.pid === undefined ? Promise.resolve() : endProcess(child, { graceMs }).then(() => {});

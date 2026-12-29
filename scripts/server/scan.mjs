@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFileAtomic } from '../../kit/lib/writeatomic.cjs';
 import { audit, listenerName, parseSs, parseUfw } from './secure.mjs';
 
 export const SCAN_VERSION = 1;
@@ -384,11 +385,8 @@ function main() {
   const input = readRaw(args.raw, args);
   if (args.now) input.now = Number(args.now);
   const report = buildReport(input);
-  fs.mkdirSync(path.dirname(args.out), { recursive: true, mode: 0o755 });
-  const tmp = `${args.out}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(report, null, 1)}\n`, { mode: 0o644 });
-  fs.chmodSync(tmp, 0o644); // readable by the service and its agents whatever the umask (names packages, never a secret)
-  fs.renameSync(tmp, args.out);
+  // Readable by the service and its agents whatever the umask (names packages, never a secret).
+  writeFileAtomic(args.out, `${JSON.stringify(report, null, 1)}\n`, { mode: 0o644, dirMode: 0o755 });
   const c = report.counts;
   console.log(`act ${c.act}, watch ${c.watch}, info ${c.info}; known exploited ${c.kev}; reachable ${c.exposed}${report.ok ? '' : `; problems: ${report.errors.join('; ')}`}`);
 }

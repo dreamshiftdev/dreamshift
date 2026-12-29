@@ -101,6 +101,20 @@ test('the bearer key is required; health says nothing else', async () => {
   }
 })
 
+test('a body over the limit gets a 413 the client reads, not a cut connection', async () => {
+  const { g, u } = await start({ a: { type: 'stdio', command: process.execPath, args: [fakeServer] } })
+  try {
+    const big = 'x'.repeat(gw.MAX_BODY + 1)
+    for (const path of ['mcp/a', 'grant']) {
+      const r = await fetch(`${u}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` }, body: big })
+      assert.equal(r.status, 413, path)
+      assert.deepEqual(await r.json(), { error: 'The request is too large.' }, path)
+    }
+  } finally {
+    await g.close()
+  }
+})
+
 test("only the person's own key opens their connectors", async () => {
   const { g, base } = await start({ a: { type: 'stdio' } })
   try {

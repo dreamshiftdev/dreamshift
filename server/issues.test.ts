@@ -71,7 +71,7 @@ test('groups: keys, shared with the team or private, a move changes the key and 
 
   const i = issues.addIssue(ann, { title: 'Ship the board', group: 'Taskdesk', labels: ['feature', ' Feature ', ''], priority: 2 });
   assert.equal(i.key, 'TAS-1');
-  assert.deepEqual(i.labels, ['feature', 'Feature']);
+  assert.deepEqual(i.labels, ['feature']);
   assert.equal(i.assignee, 'ann', 'a new one is the maker\'s by default');
   assert.equal(i.status, 'todo');
   assert.ok(issues.findIssue('bob', 'tas-1'), 'Bob finds it by key, any case');
@@ -101,6 +101,23 @@ test('groups: a group can reclaim its previous key and ignores surrounding white
   assert.equal(issues.updateGroup({ person: 'ann' }, g.id, { key: 'OLD' }).key, 'OLD');
   assert.equal(issues.findIssue('ann', item.id)!.key, 'OLD-1');
   assert.equal(issues.findIssue('ann', 'NEW-1')?.id, item.id);
+});
+
+test('Undo of a removed shared group: same id, a teammate\'s to-do back in it, one moved meanwhile stays, only once', () => {
+  const g = issues.addGroup('ann', { name: 'Launch', shared: true });
+  const hers = issues.addIssue(bob, { title: 'Write the post', group: g.id });
+  const moved = issues.addIssue(ann, { title: 'Book the room', group: g.id });
+  const place = () => issues.listIssues('ann').groups.map((x) => x.id);
+  const before = place();
+  issues.removeGroup(ann, g.id);
+  assert.equal(issues.findIssue('ann', hers.id), undefined, 'Bob\'s to-do is out of Ann\'s view');
+  issues.updateIssue(ann, moved.id, { group: 'Taskdesk' });
+  assert.throws(() => issues.restoreGroup(bob, g.id), /no longer/, 'only the person who removed it');
+  assert.equal(issues.restoreGroup(ann, g.id).id, g.id);
+  assert.deepEqual(place(), before, 'at its place in the list');
+  assert.equal(issues.findIssue('ann', hers.id)?.group, g.id);
+  assert.notEqual(issues.findIssue('ann', moved.id)?.group, g.id);
+  assert.throws(() => issues.restoreGroup(ann, g.id), /no longer/);
 });
 
 test('a to-do given away from a private group shows for the person who does it, the rest of the group stays private', () => {
@@ -718,4 +735,47 @@ test('personByRef: a person by id, else by name or git email, any case, spaces a
   assert.equal(issues.personByRef(people, 'Ann@Example.com')?.id, 'ann');
   assert.equal(issues.personByRef(people, 'carl'), undefined);
   assert.equal(issues.personByRef(people, ''), undefined);
+});
+
+test('labels: tagging in another case reuses canonical casing, avoids duplicates and stays listed (#8607)', () => {
+  const first = issues.addIssue(ann, { title: 'First case check', labels: ['CaseBug'] });
+  assert.deepEqual(first.labels, ['CaseBug']);
+
+  const second = issues.addIssue(ann, { title: 'Second case check', labels: ['casebug'] });
+  assert.deepEqual(second.labels, ['CaseBug']);
+
+  const updated = issues.updateIssue(ann, first.id, { labels: ['CaseBug', 'casebug'] });
+  assert.deepEqual(updated.labels, ['CaseBug']);
+
+  issues.removeIssue('ann', first.id);
+  assert.ok(issues.listIssues('ann').labels.some((l) => l.name === 'CaseBug'));
+  issues.removeIssue('ann', second.id);
+});
+
+test('labels: an older file with a tag in several cases keeps the first entry, once, when it loads', () => {
+  const i = issues.addIssue(ann, { title: 'Old tag case', labels: ['OldTag'] });
+  const file = path.join(data, 'issues.json');
+  const old = JSON.parse(fs.readFileSync(file, 'utf8'));
+  old.labels.push({ name: 'oldtag', color: '#123456', savedFor: ['bob'] });
+  old.issues.find((x: { id: string }) => x.id === i.id).labels = ['oldtag', 'OLDTAG', 'Other'];
+  fs.writeFileSync(file, JSON.stringify(old));
+  issues.resetIssuesCache();
+  assert.deepEqual(issues.findIssue('ann', i.id)!.labels, ['OldTag', 'Other']);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(saved.labels.filter((l: { name: string }) => l.name.toLowerCase() === 'oldtag').map((l: { name: string; savedFor?: string[] }) => [l.name, l.savedFor]), [['OldTag', ['bob']]]);
+  assert.deepEqual(saved.issues.find((x: { id: string }) => x.id === i.id).labels, ['OldTag', 'Other']);
+  issues.removeIssue('ann', i.id);
+  issues.removeLabel(bob, 'OldTag');
+});
+
+test('labels: a change of case alone stays one tag, and waits while someone else uses it', () => {
+  const a = issues.addIssue(ann, { title: 'Ann spelling', labels: ['spelling'] });
+  const b = issues.addIssue(bob, { title: 'Bob spelling', labels: ['spelling'] });
+  assert.throws(() => issues.setLabel(bob, { was: 'spelling', name: 'Spelling' }), /spelling stays/);
+  issues.removeIssue('ann', a.id);
+  issues.setLabel(bob, { was: 'spelling', name: 'Spelling' });
+  assert.deepEqual(issues.addIssue(bob, { title: 'Bob again', labels: ['SPELLING'] }).labels, ['Spelling']);
+  issues.resetIssuesCache();
+  assert.deepEqual(issues.listIssues('bob').labels.filter((l) => l.name.toLowerCase() === 'spelling').map((l) => l.name), ['Spelling']);
+  assert.deepEqual(issues.findIssue('bob', b.id)!.labels, ['Spelling']);
 });

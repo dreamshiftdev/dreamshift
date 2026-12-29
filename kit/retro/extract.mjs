@@ -51,6 +51,8 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
       const win = e.at >= since && e.at <= until;
       if (e.kind === 'ask' || e.kind === 'done') {
         if (e.proposal) continue; // Dreamshift's own merge/split cards
+        // Not a done report: the orchestrator still decides on it or turned it back (shared/items/chatitem.ts doneStands).
+        if (e.kind === 'done' && (e.deciding === true || e.turnedBack === true)) continue;
         last = e;
         if (win) {
           if (e.kind === 'ask') { m.asks++; if (/^Waits for your Mac|^Run on your Mac/.test(e.question ?? '')) m.macWaits++; }

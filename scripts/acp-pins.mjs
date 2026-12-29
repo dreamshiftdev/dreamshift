@@ -68,7 +68,8 @@ export async function nextPin(id, pin, listed, today, look) {
     const meta = await look.npm(top.package, version);
     if (!meta?.integrity) return { skip: `${top.package}@${version} is not on npm` };
     if (!meta.time || Date.parse(meta.time) >= Date.parse(today) - 3 * DAY) return { skip: `${top.package}@${version} was published ${meta.time ?? 'at an unknown time'}, less than 3 days ago` };
-    // The packages after the first (Pi for pi-acp) keep their pins: they are their own agents' versions.
+    // The packages after the first (an adapter can start another agent's CLI) keep their pins: they are that agent's
+    // versions, moved on their own.
     next.npm = [{ ...top, version, integrity: meta.integrity }, ...pin.npm.slice(1)];
     return { next };
   }

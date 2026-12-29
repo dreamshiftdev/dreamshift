@@ -318,6 +318,25 @@ test('classifier: answered tasks are saved; a task the model leaves out stays un
   assert.equal(u.categoryOf('x1'), 'ops');
 });
 
+test('classifier: Inbox, messenger and incognito chats are never sent to the model', async () => {
+  const store = await import('./store.ts');
+  let sent = '';
+  const fake = (async (_url: string, init: { body: string }) => {
+    sent += init.body;
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }));
+  }) as typeof fetch;
+  const mail = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', channel: 'inbox', title: 'PRIVATE-MAIL-TITLE' });
+  const inc = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', incognito: true, title: 'PRIVATE-INCOGNITO-TITLE' });
+  // On a computer for one person chats have no owner: a listed Inbox conversation and a messenger chat stay private too.
+  const listed = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', channel: 'inbox', title: 'PRIVATE-LISTED-MAIL-TITLE' });
+  store.updateTask(listed.id, { listed: true });
+  const chat = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', channel: 'whatsapp', title: 'PRIVATE-MESSENGER-TITLE' });
+  const ids = [mail.id, inc.id, listed.id, chat.id];
+  await u.classifyMissing(ids, 'key', fake);
+  assert.equal(sent, '');
+  for (const id of ids) assert.equal(u.categoryOf(id), undefined);
+});
+
 test('classifier: the folder sent to the model hides the home user name on a Mac too', async () => {
   const store = await import('./store.ts');
   let sent = '';
@@ -455,7 +474,7 @@ test('the classifier answer: a brace in prose around the JSON still reads it', (
 test('a deleted chat leaves no title or category behind; chat titles kept by an older version are dropped', async () => {
   const store = await import('./store.ts');
   u.forgetDeletedChats();
-  const t = store.createTask({ prompt: 'Private things', cwd: dir, model: 'opus', title: 'Private chat title', incognito: true });
+  const t = store.createTask({ prompt: 'Private things', cwd: dir, model: 'opus', title: 'Private chat title' });
   const fake = (async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ [t.id]: 'assistant' }) } }] }))) as typeof fetch;
   await u.classifyMissing([t.id], 'key', fake);
   assert.equal(u.categoryOf(t.id), 'assistant');

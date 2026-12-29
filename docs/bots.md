@@ -123,7 +123,7 @@ The Inbox's own Bot (docs/inbox.md, "The Inbox manager"; `server/inboxmanager.ts
 
 ### A fixed Bot's name, face and description
 
-Both fixed Bots have one default name, face and description (`fixedBotDefault` in `web/botdir.ts`, shared by the server and the web); the assistant's description names the messengers linked now ("Your personal assistant in Telegram: …"). Bot settings work on them like on any Bot, but `task.bot` keeps only what the person changed (`fixedBotOwn` in `server/bots.ts`): a rename stores the name, never a copy of the description, so the description keeps following the linked messengers. Everything reads them through `fixedBotOf` (`botOf` for any task).
+Both fixed Bots have one default name, face and description (`fixedBotDefault` in `web/botdir.ts`, shared by the server and the web); the assistant's description names the messengers linked now ("Your personal assistant in Telegram: …"). Bot settings work on them like on any Bot, but `task.bot` keeps only what the person changed (`fixedBotOwn` in `server/bots.ts`): a rename stores the name, never a copy of the description, so the description keeps following the linked messengers. Everything reads them through `fixedBotOf` (`botOf` for any task). Fixed Bots saved before that rule kept a copy of the old default name, face and description (also in the person's UI language); one step at start drops those copies once and keeps what the person changed (`migrateFixedBotDefaults` in `server/migrate.ts`, test `server/fixedbotmigrate.test.ts`, to be removed after 2027-06-30).
 
 ### Fixed Bots in the chat lists
 

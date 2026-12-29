@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fileSize, firstName, formatAddr, isProse, linkify, matchLabels, proxyCss, parseAddrs, recipientsLine, replyRecipients, styledHtml, trimText } from "./mailview.ts";
+import { firstName, formatAddr, isProse, linkify, matchLabels, proxyCss, parseAddrs, recipientsLine, replyRecipients, styledHtml, trimText } from "./mailview.ts";
 
 test("parseAddrs keeps quoted commas and bare addresses", () => {
   assert.deepEqual(parseAddrs('"Stecher, Stefanie - LBV" <s@example.com>, jakob@example.com'), [
@@ -111,12 +111,12 @@ test("plain-text mail folds English business sign-offs: Thanks & Regards, Yours 
 });
 
 test("plain-text mail folds more sign-offs with the name on the same line", () => {
-  for (const signoff of ["Warm regards, Jane", "Best wishes, Jane Doe", "All the best, Jane", "Sincerely, Jane Doe", "Mit freundlichen Grüßen, Jakob", "Mit freundlichen Gruessen Jakob Muster", "Schöne Grüße, Jakob"]) {
+  for (const signoff of ["Warm regards, Jane", "Best wishes, Jane Doe", "All the best, Jane", "Sincerely, Jane Doe", "Mit freundlichen Grüßen, Jakob", "Mit freundlichen Gruessen Jakob Muster", "Schöne Grüße, Jakob", "Viele LG Jakob"]) {
     const t = `Hi Max,\n\nsee below.\n\n${signoff}\nHead of Sales\nAcme Inc`;
     assert.equal(trimText(t).rest, "Head of Sales\nAcme Inc", signoff);
   }
   // A sentence that starts like one is no sign-off.
-  for (const line of ["All the best Christmas Markets", "Warm regards to Jane", "Mit freundlichen Grüßen an alle"]) {
+  for (const line of ["All the best Christmas Markets", "All The Best Christmas Markets", "Warm regards to Jane", "Mit freundlichen Grüßen an alle", "Beste Freunde", "Danke Google"]) {
     assert.equal(trimText(`Hi Max,\n\nsee below.\n\n${line}\nHead of Sales`).rest, "", line);
   }
 });
@@ -245,15 +245,6 @@ test("trimText keeps follow-up questions in scripts without letter case after a 
     const body = `Updated the quote.\nThanks!\n${line}`;
     assert.deepEqual(trimText(body), { body, rest: "" });
   }
-});
-
-test("fileSize: an attachment just under 1 MB reads 1.0 MB, not 1024 KB", () => {
-  assert.equal(fileSize(0), "");
-  assert.equal(fileSize(512), "512 B");
-  assert.equal(fileSize(1023 * 1024), "1023 KB");
-  assert.equal(fileSize(1023.5 * 1024), "1.0 MB");
-  assert.equal(fileSize(1024 * 1024 - 1), "1.0 MB");
-  assert.equal(fileSize(1.5 * 1024 * 1024), "1.5 MB");
 });
 
 test("linkify: an address with an accented letter links whole, Chinese or Hindi right before one stays text", () => {

@@ -750,8 +750,6 @@ export const FR_MESSENGERS: Record<string, string> = {
   "Fills at once / Asks you / Never for agents": "Remplit directement / Vous demande / Jamais pour les agents",
   "Connector level…": "Niveau d’un connecteur…",
   "Fills at once, Asks you or Never for agents": "Remplit directement, Vous demande ou Jamais pour les agents",
-  "That is your own WhatsApp number. Link the second WhatsApp with its own number instead.": "C’est votre propre numéro WhatsApp. Associez plutôt le second WhatsApp avec son propre numéro.",
-  "Write your number with its country code, e.g. +1 555 0100.": "Indiquez votre numéro avec l’indicatif du pays, ex. +1 555 0100.",
   "Step 1: Your own WhatsApp number": "Étape 1 : Votre propre numéro WhatsApp",
   "The number you use WhatsApp with every day. You write to the assistant from it, so it stays as it is and is never linked to Dreamshift.": "Le numéro avec lequel vous utilisez WhatsApp tous les jours. Vous écrivez à l’assistant depuis ce numéro ; il reste donc tel quel et n’est jamais associé à Dreamshift.",
   "Your WhatsApp number": "Votre numéro WhatsApp",

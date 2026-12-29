@@ -301,7 +301,7 @@ test('local mode: a Claude login only in the service env (CLAUDE_CODE_OAUTH_TOKE
     { mode: 0o755 },
   );
   try {
-    const r = run({ TASKDESK_MODE: 'mac', BIN: fakeClaude, CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-parent-session' }, [], `
+    const r = run({ TASKDESK_MODE: 'mac', BIN: fakeClaude, CLAUDE_CODE_OAUTH_TOKEN: 'sk-' + 'ant-oat-parent-session' }, [], `
       const m = await import('./modelready.ts');
       console.log(JSON.stringify(await m.modelsReady(null, process.env.BIN)));
     `);

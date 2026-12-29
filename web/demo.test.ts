@@ -142,8 +142,13 @@ test('demo To-dos labels, groups, delete and restore follow the server', () => {
   assert.equal(edited.name, 'Side quests');
   assert.equal(edited.color, '#123456');
   assert.equal((post(s, '/api/issues/groups', { name: 'Apis' }).body as { key: string }).key, 'API2');
+  const inIg2 = s.issues.filter((i) => i.group === 'ig2').map((i) => i.id);
   handle(s, 'DELETE', '/api/issues/groups/ig2', null, NOW);
   assert.ok(s.issues.every((i) => i.group !== 'ig2'));
+  // Undo: the same group back, its to-dos in it.
+  assert.equal((post(s, '/api/issues/restore', { group: 'ig2' }).body as { id: string }).id, 'ig2');
+  assert.deepEqual(s.issues.filter((i) => i.group === 'ig2').map((i) => i.id), inIg2);
+  handle(s, 'DELETE', '/api/issues/groups/ig2', null, NOW);
 
   assert.equal(handle(s, 'DELETE', '/api/issues/i-CO-12', null, NOW).status, 200);
   assert.ok(s.issues.every((i) => i.id !== 'i-CO-12'));

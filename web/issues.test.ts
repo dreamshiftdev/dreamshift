@@ -203,6 +203,18 @@ test('+ in a section or column sends all its target sets, the group too', () => 
   assert.deepEqual(addBodyFor('Call', { kind: 'lane', lane: 'backlog' }, 'me', 'all'), { ...mine, status: 'backlog', assignee: null });
 });
 
+test('an add field keeps the typed title when the save fails and clears only after it went through', async () => {
+  const { addThenClear } = await import('./issues.ts');
+  let field = 'Call the bank';
+  const clear = () => (field = '');
+  assert.equal(await addThenClear(() => Promise.reject(new Error('503 Service Unavailable')), clear), false);
+  assert.equal(field, 'Call the bank', 'a failed add loses nothing');
+  let saved = false;
+  const save = () => new Promise<void>((r) => setTimeout(() => ((saved = true), r()), 1));
+  assert.equal(await addThenClear(save, () => (assert.ok(saved, 'cleared only after the save'), clear())), true);
+  assert.equal(field, '');
+});
+
 test('done ones go last in a group, last done first', async () => {
   const { doneLast, orderSorter: os } = await import('./issues.ts');
   const xs = [

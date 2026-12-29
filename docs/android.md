@@ -82,8 +82,10 @@ instead" takes the server's address and the short code shown under the QR code (
   connected the 4-second poll loads the list (with the to-dos, issues and Bots) only every 30 s and the open chat every
   15 s; while it is down the poll runs as before. It reconnects after 1, 2, 5, then every 10 s, starts again on a
   network change (`MeshNode.changed`) and another server, and pauses for an hour on an older server without it (404) or
-  a refused token (401), for 5 minutes when another stream of the same person replaced it. The agent's text as it
-  writes it (`?task=`, `delta`) is not used yet. Test `LiveStreamTest`.
+  a refused token (401), for 5 minutes when another stream of the same person replaced it. The open chat
+  goes along as `?task=`: the agent's text shows as it writes it (`delta`, `delta-end`, `AgentText.kt`), in a bubble
+  with the message's look above the Working line, until the chat's load shows the message. Tests `LiveStreamTest`,
+  `AgentTextTest`.
 - Chats load ahead: after the list changed, the newest tasks' chats (their last page, with their ETag) load in the
   background into `ChatCache`, so a chat not opened lately opens on its newest messages (`Store.prefetch`,
   `ChatPrefetch.pick`: not a task at work, each chat at most every minute and only when its task changed, at most 12

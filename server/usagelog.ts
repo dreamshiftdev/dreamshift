@@ -16,6 +16,7 @@ import { isClaude, priceFor, priceIn, priceList, type ModelPrice, type Price } f
 import { wallOf } from '../web/wallclock.ts';
 import { firstJsonObject } from './modeljson.ts';
 import { HOME_DIRS } from './secretmask.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type UsageKind = 'task' | 'workflow' | 'subagent' | 'orchestrator' | 'taskdesk' | 'outside';
 export const KINDS: UsageKind[] = ['task', 'workflow', 'subagent', 'orchestrator', 'taskdesk', 'outside'];
@@ -450,10 +451,7 @@ export function forgetDeletedChats(): void {
 }
 
 function writeCategories(): void {
-  fs.mkdirSync(usageDir(), { recursive: true });
-  const tmp = `${catFile()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(cats));
-  fs.renameSync(tmp, catFile());
+  writeFileAtomic(catFile(), JSON.stringify(cats));
   catMtime = fs.statSync(catFile()).mtimeMs;
 }
 
@@ -521,7 +519,13 @@ async function classifyBatch(items: { id: string; title: string; folder: string;
 export function classifyMissing(taskIds: string[], key: string | null, fetchImpl: typeof fetch = fetch): Promise<void> {
   if (classifying || !key) return classifying ?? Promise.resolve();
   const have = categories();
-  const todo = taskIds.filter((id) => !have[id] && getTask(id)).slice(0, 100);
+  // Private chats never leave the server for the sorter: Inbox, messenger and assistant chats (a channel, also listed
+  // and on a computer for one person, where a chat has no owner) and incognito chats.
+  const sortable = (id: string) => {
+    const t = getTask(id);
+    return !!t && !t.incognito && !t.channel;
+  };
+  const todo = taskIds.filter((id) => !have[id] && sortable(id)).slice(0, 100);
   if (!todo.length) return Promise.resolve();
   classifying = (async () => {
     for (let i = 0; i < todo.length; i += 20) {

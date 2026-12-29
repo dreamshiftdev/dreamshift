@@ -17,7 +17,7 @@ import { reserveLoginTab } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
 import { CopyBtn } from './Chat.tsx';
 import { keyAway } from './surface.tsx';
-import { isTyping, inOverlay, escUsed } from './typing.ts';
+import { isTyping, inOverlay, escUsed, ownEnter } from './typing.ts';
 import { serverText, useT } from './i18n.ts';
 import { refreshModels } from './Models.tsx';
 import { StepNumber, Badge, Button, Card, Chip, Dialog, Highlight, Icon, Kbd, Notice, SearchEmpty, SearchField, Segmented, Shimmer, SkeletonRows } from './ui.tsx';
@@ -204,7 +204,7 @@ export function ProviderWizard({ initialKind, initialAgent, existing, onClose, o
   // Keys: ↵ next, esc back, / search, M show more, 1–9 pick, ↑↓ move; the sign-in step has its own (SignInStep).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(boxRef.current) || inOverlay(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (keyAway(boxRef.current) || inOverlay(e) || ownEnter(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const inField = isTyping(e);
       if (e.key === 'Escape') {
         // In the sign-in step a field or the terminal keeps its own Esc.
@@ -538,7 +538,7 @@ function SignInStep({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(bodyRef.current) || inOverlay(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (keyAway(bodyRef.current) || inOverlay(e) || ownEnter(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const inField = isTyping(e);
       if (e.key === 'Enter' && !e.shiftKey) {
         if (inField && m?.kind === 'key') void saveKey();

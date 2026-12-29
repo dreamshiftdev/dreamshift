@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, defaultKeyName, dropModelNotice, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, defaultKeyName, dropModelNotice, firstSignedInModels, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { roomOf } from './fallback.ts';
+import { providerLimit } from '../web/vendors.ts';
 
 const claude: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: ['opus', 'sonnet'] };
 const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: ['moonshotai/kimi-k3.1-pro', 'shared/model'] };
@@ -115,10 +117,18 @@ test('parseCodexRateLimits reads single and multi-bucket Codex rate-limit snapsh
     }),
     [
       { group: 'Codex', window: '5h', pct: 25, resetsAt: 1_796_485_410_000 },
-      { group: 'GPT-5.3 Spark', window: 'day', pct: 100, resetsAt: 1_796_489_000_000 },
+      { group: 'GPT-5.3 Spark', window: 'day', pct: 100, resetsAt: 1_796_489_000_000, oneModel: true },
     ],
   );
   assert.deepEqual(parseCodexRateLimits(null), []);
+});
+
+test('a full ChatGPT plan with an empty meter of one model has no room', () => {
+  const resetsAt = Math.floor(Date.now() / 1000) + 86_400;
+  const week = (usedPercent: number) => ({ primary: { usedPercent, windowDurationMins: 10080, resetsAt } });
+  const usage = parseCodexRateLimits({ rateLimitsByLimitId: { codex: week(100), codex_bengalfox: { limitName: 'GPT-5.3-Codex-Spark', ...week(0) } } });
+  assert.equal(roomOf(usage), 0);
+  assert.deepEqual(providerLimit({ usage }), { resetsAt: resetsAt * 1000 });
 });
 
 test('parseOpenRouterUsage turns resetting spending caps into usage windows and ignores prepaid balances', () => {
@@ -442,4 +452,15 @@ test('a provider hint that names the app has its German, Spanish and French text
     if (!info.hint || !/Dreamshift|Taskdesk/.test(info.hint)) continue;
     for (const [lang, table] of [['de', DE_SERVER], ['es', ES_SERVER], ['fr', FR_SERVER]] as const) assert.ok(table[info.hint], `${kind}: no ${lang} text for "${info.hint}"`);
   }
+});
+
+test('firstSignedInModels: a signed-out account\'s built-in list only stands when nobody is signed in', async () => {
+  const lists: Record<string, { signedIn: boolean; models: string[] }> = {
+    out: { signedIn: false, models: ['retired-model', 'new-model'] },
+    in: { signedIn: true, models: ['new-model'] },
+  };
+  const read = async (id: string) => lists[id];
+  assert.deepEqual(await firstSignedInModels(['out', 'in'], read), ['new-model']);
+  assert.deepEqual(await firstSignedInModels(['out'], read), ['retired-model', 'new-model']);
+  assert.deepEqual(await firstSignedInModels(['broken', 'out'], async (id) => (id === 'broken' ? Promise.reject(new Error('no answer')) : lists[id])), ['retired-model', 'new-model']);
 });

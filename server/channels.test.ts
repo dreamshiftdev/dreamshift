@@ -243,6 +243,18 @@ test('a question the agent text just asked goes out once: the card adds only its
   store.patchEvent(task.id, ask.id, { answered: 'Evening check' });
 });
 
+test('a card with several questions goes out with all of them, and a number is no answer to the first alone', async () => {
+  sent.length = 0;
+  // Asked in the text already: the card still brings the first question's choices, since no buttons show them.
+  store.addEvent(task.id, { kind: 'assistant', text: 'Two things before I book. Which hotel do you want?' } as never);
+  const ask = addAsk({ question: 'Which hotel do you want?', options: [{ label: 'Adler' }, { label: 'Post' }], more: [{ question: 'Breakfast?', options: [{ label: 'Yes' }, { label: 'No' }] }] });
+  await until('the card', () => sent.length > 1);
+  assert.match(sent[1].parts.join(''), /Which hotel do you want\?[^]*1\. Adler[^]*Breakfast\?[^]*1\. Yes/);
+  assert.equal(sent[1].choices, undefined, 'no button answers the whole card');
+  assert.equal(ch.routeReply(store.getEvents(task.id), '1').body.text, '1');
+  store.patchEvent(task.id, ask.id, { answered: '1' });
+});
+
 test('a scheduled run whose text stayed in the chat still sends its card with the question', async () => {
   sent.length = 0;
   store.updateTask(task.id, { freshRun: { jobId: 'j1', sessionId: null, lastUuid: null, startedAt: Date.now() } });

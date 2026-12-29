@@ -1,5 +1,10 @@
 package dev.taskdesk.mobile
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,12 +43,17 @@ class I18nTest {
         assertEquals(java.util.Locale.UK, I18n.localeOf(Lang.EN))
     }
 
-    @Test fun pluralPicksTheSingularOnlyForOne() {
-        assertEquals("1 login", plural("1 login", "{n} logins", 1))
-        assertEquals("2 logins", plural("1 login", "{n} logins", 2))
-        assertEquals("0 logins", plural("1 login", "{n} logins", 0))
-        assertEquals("ended · 1 call", plural("ended · 1 call", "ended · {n} calls", 1L))
-        assertEquals("Moved 3 items to Bank.", plural("Moved 1 item to {name}.", "Moved {n} items to {name}.", 3, "name" to "Bank"))
-        assertEquals("Moved 1 item to Bank.", plural("Moved 1 item to {name}.", "Moved {n} items to {name}.", 1, "name" to "Bank"))
+    /** A count's text (plural): every case of web/plural.cases.json (a test resource from web/), the same cases
+     *  web/i18n.test.ts and the iPhone's I18nTests run. */
+    @Test fun pluralCases() {
+        val text = javaClass.classLoader!!.getResource("plural.cases.json")!!.readText()
+        val cases = Json.parseToJsonElement(text).jsonObject["cases"]!!.jsonArray
+        assertTrue(cases.size >= 5)
+        for (c in cases) {
+            val o = c.jsonObject
+            fun s(k: String) = o[k]!!.jsonPrimitive.content
+            val vars = o["vars"]?.jsonObject?.map { (k, v) -> k to v.jsonPrimitive.content }.orEmpty()
+            assertEquals(s("name"), s("want"), plural(s("one"), s("other"), o["n"]!!.jsonPrimitive.long, *vars.toTypedArray()))
+        }
     }
 }

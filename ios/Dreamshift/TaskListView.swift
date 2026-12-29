@@ -254,6 +254,7 @@ struct TaskListView: View {
                     }
                     .tag(MainTab.bots)
             }
+            // COMPAT-UNTIL 2027-07-12: older servers without issues (plain To-dos list)
             // To-dos: one stable NavigationStack and tab tag so loading `store.issueList` never swaps tab controllers
             // under iPhone Duo's side strip (the root swaps between IssuesView and the plain list for older servers).
             if showTodosTab {
@@ -311,9 +312,10 @@ struct TaskListView: View {
                 }, later: { headsUp = nil }, reply: { text, askId in
                     guard let api = store.api else { return tr("Offline") }
                     do {
-                        try await api.reply(t.id, text: text, mode: "continue", askId: askId)
+                        let r = try await api.reply(t.id, text: text, mode: "continue", askId: askId)
                         headsUp = nil
-                        store.show(tr("Sent to {title}.", ["title": t.title]), icon: "checkmark")
+                        // Held for the owner's OK: its text shows from API.exchange instead.
+                        if Held.text(data: r) == nil { store.show(tr("Sent to {title}.", ["title": t.title]), icon: "checkmark") }
                         Task { await store.refresh() }
                         return nil
                     } catch {
@@ -1461,6 +1463,8 @@ struct TaskListView: View {
                 }
             }
         }
+        // `-demoWaitingDraft <text>`: a draft waits for New chat (as Undo or a failed start leaves one; NewChatDraftUITests).
+        if let w = d.string(forKey: "demoWaitingDraft") { store.waitingDrafts = [WaitingDraft(text: w, id: "0000d1af", projectId: nil)] }
         if d.bool(forKey: "demoNew") { showNew = true }
         // `-demoProject <id>` (with `-demoProjects 1` on the in-app demo): that project's page once the projects are in.
         if let pid = d.string(forKey: "demoProject") {
@@ -1648,14 +1652,8 @@ struct TaskListView: View {
     /// Priority on (`minutes`: 0 = until turned off) or off (nil), as the open chat's menu sets it (TaskDetailView).
     private func setPriority(_ t: TaskItem, _ minutes: Int?) {
         let st = store
-        var body: [String: Any] = ["on": minutes != nil]
-        if let minutes, minutes > 0 { body["minutes"] = minutes }
         Haptics.selection()
-        Task {
-            if await st.run(t.id, "priority", body: body) {
-                st.show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: nil, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
-            }
-        }
+        Task { await st.setPriority(t.id, minutes) }
     }
 
     private func scheduledRunNow(_ taskId: String, jobId: String) {
@@ -1783,7 +1781,7 @@ struct TaskRow: View, Equatable {
     let task: TaskItem
     /// A shared server: whose task it is (every row while Everyone is picked, else a teammate's).
     var owner: PersonItem?
-    /// News the person has not seen (web/unread.ts): the title is heavier.
+    /// News the person has not seen (web/unread.ts): a dot at the row's end, like the web's; the title keeps its weight.
     var unread = false
     /// A handover offered to me: who hands it over (web/takeover.ts offeredToMe). The row gets the handover mark and
     /// a second line "From Alice · take it over?".
@@ -1808,6 +1806,7 @@ struct TaskRow: View, Equatable {
         if priority { parts.append(tr("Priority")) }
         parts.append(task.rowTitle)
         parts.append(task.rowText)
+        if unread { parts.append(tr("Unread")) }
         if task.bot != nil { parts.append("Bot") }
         return parts.joined(separator: ", ")
     }
@@ -1831,14 +1830,15 @@ struct TaskRow: View, Equatable {
             }
             if let offerFrom {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title, highlighting: searchQuery).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(title, highlighting: searchQuery).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                     Text(tr("From {name} · take it over?", ["name": offerFrom]))
                         .font(.footnote.weight(.semibold)).foregroundStyle(Palette.info).lineLimit(1)
                 }
             } else {
-                Text(title, highlighting: searchQuery).font(.body.weight(unread ? .heavy : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                Text(title, highlighting: searchQuery).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
             }
             Spacer(minLength: 4)
+            if unread { Dot(tone: .info, size: .sm) }
             if task.priority?.until != nil { PriorityLeft(task: task) }
             if let since {
                 RunTime(since: since).frame(width: 58, alignment: .trailing)
@@ -2067,13 +2067,9 @@ struct PriorityHeadsUp: View {
             askId = nil; cardQuestion = nil; answer = ""; sendError = nil
             // The chat's end is enough (the server brings the newest question along); the whole chat of a Bot was 100 MB.
             guard let api, let evs = try? await api.events(task.id, limit: ChatModel.tail), !Task.isCancelled else { return }
-            for e in evs.reversed() {
-                if e.kind == "ask", e.answered != true, e.closed == nil {
-                    askId = e.id
-                    cardQuestion = e.question
-                    return
-                }
-                if e.kind == "done" || e.kind == "error" { return }
+            if let e = DockRules.peekAsk(evs) {
+                askId = e.id
+                cardQuestion = e.question
             }
         }
     }

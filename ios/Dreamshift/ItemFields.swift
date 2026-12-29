@@ -5,80 +5,8 @@ import Foundation
 /// (server/phoneitems.ts). The views read the event's fields, so every event is filled from its item when it is
 /// decoded: each field the event leaves out is taken from the item. An older server sends the event's own fields
 /// (and maybe no item), which then stay as they are. The same rule as Android's ItemFields.kt, both run every case of
-/// shared/items/itemonly.cases.json.
-protocol ItemBaseFields {
-    var labelKey: String? { get }
-    var vars: [String: String]? { get }
-    var subs: [String: ChatItem.Part]? { get }
-    var label: String? { get }
-    var icon: String? { get }
-    var act: String? { get }
-    var source: ChatItem.Source? { get }
-    var args: [ChatItem.StepArg]? { get }
-    var cmd: String? { get }
-}
-
-extension ChatItem.UserMessageItem: ItemBaseFields {}
-extension ChatItem.AssistantMessageItem: ItemBaseFields {}
-extension ChatItem.ReasoningItem: ItemBaseFields {}
-extension ChatItem.CommandItem: ItemBaseFields {}
-extension ChatItem.FileChangeItem: ItemBaseFields {}
-extension ChatItem.SearchItem: ItemBaseFields {}
-extension ChatItem.WebItem: ItemBaseFields {}
-extension ChatItem.BrowserItem: ItemBaseFields {}
-extension ChatItem.ComputerItem: ItemBaseFields {}
-extension ChatItem.DynamicToolItem: ItemBaseFields {}
-extension ChatItem.SubagentItem: ItemBaseFields {}
-extension ChatItem.TodoListItem: ItemBaseFields {}
-extension ChatItem.RequestItem: ItemBaseFields {}
-extension ChatItem.NoticeItem: ItemBaseFields {}
-extension ChatItem.ErrorItem: ItemBaseFields {}
-extension ChatItem.CompactionItem: ItemBaseFields {}
-extension ChatItem.ActivityItem: ItemBaseFields {}
-
-extension ChatItem {
-    /// The fields every item has; nil for an item of a type this app does not know.
-    var base: ItemBaseFields? {
-        switch self {
-        case .userMessage(let x): return x
-        case .assistantMessage(let x): return x
-        case .reasoning(let x): return x
-        case .command(let x): return x
-        case .fileChange(let x): return x
-        case .search(let x): return x
-        case .web(let x): return x
-        case .browser(let x): return x
-        case .computer(let x): return x
-        case .dynamicTool(let x): return x
-        case .subagent(let x): return x
-        case .todoList(let x): return x
-        case .request(let x): return x
-        case .notice(let x): return x
-        case .error(let x): return x
-        case .compaction(let x): return x
-        case .activity(let x): return x
-        case .unknown: return nil
-        }
-    }
-
-    /// A tool step's output as the opened step shows it (a thought's is its text).
-    var stepOutput: String? {
-        switch self {
-        case .reasoning(let x): x.text
-        case .command(let x): x.output
-        case .fileChange(let x): x.output
-        case .search(let x): x.output
-        case .web(let x): x.output
-        case .browser(let x): x.output
-        case .computer(let x): x.output
-        case .dynamicTool(let x): x.output
-        case .subagent(let x): x.output
-        case .todoList(let x): x.output
-        default: nil
-        }
-    }
-}
-
+/// shared/items/itemonly.cases.json. `ChatItem.base` (the fields every item has) and `stepOutput` (a tool step's output)
+/// are generated with the items (scripts/gen-contracts.ts, Gen/ChatItem.swift).
 extension ChatEvent {
     /// The event with every field it leaves out read from its item (server/phoneitems.ts `SAME`: which field of which
     /// kind). A tool step takes its label, icon, argument lines, command and output from the item only when it has no
