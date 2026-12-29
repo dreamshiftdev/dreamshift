@@ -22,7 +22,7 @@ export type ItemSecrets = { username?: string; password?: string; otp?: string }
  *  It does not spell the letters NFKD leaves whole (ø, ł, ß: kit/lib/letters.mjs) like an account name does: the slug
  *  is stored with the vault and seals its token, so a new spelling would change the id of a vault already set up and
  *  its sealed box would no longer open. The copies (electron/devicekey.cjs, iOS LoginsKey.slugOf, Android Slug.of)
- *  keep the same rule. */
+ *  keep the same rule: all four run every case of web/vaultslug.cases.json. */
 export const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'vault';
 /** Whether a vault set up as `had` is the one named `name` again, not another whose name only gives the same id
  *  (every name in Cyrillic, Japanese, … gives "vault"). Pure. */

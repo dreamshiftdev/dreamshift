@@ -386,10 +386,11 @@ test('a family-account vault syncs at most hourly, and a rate limit pauses it', 
   mac._resetSyncClock();
 });
 
-test('vault ids drop accents instead of splitting the word', async () => {
+test('vault ids: every case of web/vaultslug.cases.json (the desktop app, iPhone and Android run the same)', async () => {
   const { slugOf } = await import('./onepass.ts');
-  assert.equal(slugOf('Privat · geschützt'), 'privat-geschutzt');
-  assert.equal(slugOf('Acme (Freigabe)'), 'acme-freigabe');
+  const { slugs } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'web', 'vaultslug.cases.json'), 'utf8')) as { slugs: { name: string; slug: string }[] };
+  assert.ok(slugs.length > 20);
+  for (const c of slugs) assert.equal(slugOf(c.name), c.slug, JSON.stringify(c.name));
 });
 
 test('a vault whose name only gives the same id is another vault, not the same one set up again', async () => {
