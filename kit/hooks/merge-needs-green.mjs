@@ -45,21 +45,7 @@ const MERGE_API = new RegExp(AT + String.raw`(?:` + GH + String.raw`\s+api|(?:\\
  *  claude.ai connector (`mcp__claude_ai_GitHub__…`). */
 export const githubTool = (name, tool) => new RegExp(String.raw`^mcp__(?:plugin_[^_]+_|claude_ai_)?github[^_]*__${tool}$`, 'i').test(name)
 
-/** The PR a tool call merges: { target, repo } (target '' = the current branch's PR), or null. */
-export function mergeTarget(call) {
-  const name = String(call?.tool_name ?? '')
-  const input = call?.tool_input ?? {}
-  if (githubTool(name, 'merge_pull_request')) {
-    if (!input.owner || !input.repo || !input.pullNumber) return null
-    return { target: String(input.pullNumber), repo: `${input.owner}/${input.repo}` }
-  }
-  if (name !== 'Bash') return null
-  const cmd = String(input.command ?? '')
-  const api = MERGE_API.exec(cmd)
-  const m = MERGE.exec(cmd)
-  // The REST merge is a PUT; a GET on the same address only asks whether the PR is merged.
-  const put = api && /(?:-X|--method|--request)(?:\s+|=)?['"]?PUT\b/i.test(api[0] + cmd.slice(api.index + api[0].length).split(/[;&|\n]/)[0])
-  if (!m) return put ? { target: api[2], repo: api[1] } : null
+function parseCliMerge(m) {
   // Without the ) of (cd x && gh pr merge 5).
   const words = (`${m[1]} ${m[2]}`.match(/"[^"]*"|'[^']*'|[^\s)]+/g) ?? [])
   let target = ''
@@ -77,6 +63,34 @@ export function mergeTarget(call) {
     if (!target) target = w.replace(/^['"]|['"]$/g, '')
   }
   return { target, repo }
+}
+
+/** Every PR a tool call merges, in order: [{ target, repo }, …] (target '' = the current branch's PR). */
+export function mergeTargets(call) {
+  const name = String(call?.tool_name ?? '')
+  const input = call?.tool_input ?? {}
+  if (githubTool(name, 'merge_pull_request')) {
+    if (!input.owner || !input.repo || !input.pullNumber) return []
+    return [{ target: String(input.pullNumber), repo: `${input.owner}/${input.repo}` }]
+  }
+  if (name !== 'Bash') return []
+  const cmd = String(input.command ?? '')
+  const found = []
+  for (const m of cmd.matchAll(new RegExp(MERGE.source, 'g'))) {
+    found.push({ index: m.index, ...parseCliMerge(m) })
+  }
+  for (const api of cmd.matchAll(new RegExp(MERGE_API.source, 'g'))) {
+    // The REST merge is a PUT; a GET on the same address only asks whether the PR is merged.
+    const put = /(?:-X|--method|--request)(?:\s+|=)?['"]?PUT\b/i.test(api[0] + cmd.slice(api.index + api[0].length).split(/[;&|\n]/)[0])
+    if (put) found.push({ index: api.index, target: api[2], repo: api[1] })
+  }
+  found.sort((a, b) => a.index - b.index)
+  return found.map(({ target, repo }) => ({ target, repo }))
+}
+
+/** The first PR a tool call merges: { target, repo } (target '' = the current branch's PR), or null. */
+export function mergeTarget(call) {
+  return mergeTargets(call)[0] ?? null
 }
 
 /** Commands that cancel a workflow run (also behind xargs or inside a quoted `bash -c '…'`). */
@@ -173,6 +187,52 @@ export function verdict(checks) {
   return null
 }
 
+/** Why any merge in `call` must wait or use the merge queue, or null. `runGh` runs `gh <args>`. */
+export function checkMerges(call, runGh = (args, cwd, timeout) => spawnSync('gh', args, { cwd, encoding: 'utf8', timeout }).stdout) {
+  const targets = mergeTargets(call)
+  if (!targets.length) return null
+  const cwd = call?.cwd || process.cwd()
+  const cmd = String(call?.tool_input?.command ?? '')
+  const labelsByRepo = new Map()
+  const trunkByRepo = new Map()
+  for (const t of targets) {
+    const repo = repoOf(t)
+    const key = repo ?? ''
+    if (!labelsByRepo.has(key)) {
+      let labels = []
+      try { labels = (JSON.parse(runGh(['label', 'list', ...(repo ? ['--repo', repo] : []), '--search', 'queue', '--json', 'name', '--limit', '50'], cwd, 10_000) || '[]') || []).map((l) => l.name) } catch {}
+      labelsByRepo.set(key, labels)
+    }
+    const labels = labelsByRepo.get(key)
+    let pr = null
+    if (labels.includes('queue')) {
+      const rr = repo ? ['--repo', repo] : []
+      try {
+        const p = JSON.parse(runGh(['pr', 'view', ...(t.target ? [t.target] : []), ...rr, '--json', 'baseRefName,headRefName,isCrossRepository'], cwd, 10_000))
+        if (!trunkByRepo.has(key)) {
+          const r = JSON.parse(runGh(['repo', 'view', ...(repo ? [repo] : []), '--json', 'defaultBranchRef'], cwd, 10_000))
+          trunkByRepo.set(key, r.defaultBranchRef?.name)
+        }
+        pr = { base: p.baseRefName, head: p.headRefName, fork: p.isCrossRepository, trunk: trunkByRepo.get(key) }
+      } catch {}
+    }
+    const queued = queueBlock(t, labels, pr, cmd)
+    if (queued) return queued
+    const args = ['pr', 'checks', ...(t.target ? [t.target] : []), ...(t.repo ? ['--repo', t.repo] : []), '--json', 'name,bucket']
+    const ask = (extra) => {
+      try { const v = JSON.parse(runGh([...args, ...extra], cwd, 25_000) || '[]'); return Array.isArray(v) ? v : [] } catch { return null }
+    }
+    // The required checks when the branch has any (only the core blocks; the slow ones run after the merge),
+    // else every check.
+    const required = ask(['--required'])
+    const checks = required && required.length ? required : ask([])
+    if (!checks) continue
+    const why = Array.isArray(checks) ? verdict(checks) : null
+    if (why) return `PR ${t.target || '(current branch)'}: ${why}`
+  }
+  return null
+}
+
 const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
   let call = {}
@@ -187,40 +247,9 @@ if (isMain) {
     process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${cancel}\n`)
     process.exit(2)
   }
-  const t = mergeTarget(call)
-  if (!t) process.exit(0)
-  const repo = repoOf(t)
-  const lr = spawnSync('gh', ['label', 'list', ...(repo ? ['--repo', repo] : []), '--search', 'queue', '--json', 'name', '--limit', '50'], { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 10_000 })
-  let labels = []
-  try { labels = (JSON.parse(lr.stdout || '[]') || []).map((l) => l.name) } catch {}
-  let pr = null
-  if (labels.includes('queue')) {
-    const opt = { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 10_000 }
-    const rr = repo ? ['--repo', repo] : []
-    try {
-      const p = JSON.parse(spawnSync('gh', ['pr', 'view', ...(t.target ? [t.target] : []), ...rr, '--json', 'baseRefName,headRefName,isCrossRepository'], opt).stdout)
-      const r = JSON.parse(spawnSync('gh', ['repo', 'view', ...(repo ? [repo] : []), '--json', 'defaultBranchRef'], opt).stdout)
-      pr = { base: p.baseRefName, head: p.headRefName, fork: p.isCrossRepository, trunk: r.defaultBranchRef?.name }
-    } catch {}
-  }
-  const queued = queueBlock(t, labels, pr, String(call.tool_input?.command ?? ''))
-  if (queued) {
-    process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${queued}\n`)
-    process.exit(2)
-  }
-  const args = ['pr', 'checks', ...(t.target ? [t.target] : []), ...(t.repo ? ['--repo', t.repo] : []), '--json', 'name,bucket']
-  const ask = (extra) => {
-    const r = spawnSync('gh', [...args, ...extra], { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 25_000 })
-    try { const v = JSON.parse(r.stdout || '[]'); return Array.isArray(v) ? v : [] } catch { return null }
-  }
-  // The required checks when the branch has any (only the core blocks; the slow ones run after the merge),
-  // else every check.
-  const required = ask(['--required'])
-  let checks = required && required.length ? required : ask([])
-  if (!checks) process.exit(0)
-  const why = Array.isArray(checks) ? verdict(checks) : null
+  const why = checkMerges(call)
   if (why) {
-    process.stderr.write(`Blocked by taskdesk (merge-needs-green): PR ${t.target || '(current branch)'}: ${why}\n`)
+    process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${why}\n`)
     process.exit(2)
   }
   process.exit(0)

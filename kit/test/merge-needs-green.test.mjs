@@ -1,8 +1,13 @@
 // merge-needs-green (hooks/merge-needs-green.mjs): which calls are merges, and when the checks block them.
 // Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
-import { mergeTarget, verdict, levelBlock, cancelBlock, queueBlock, repoOf, watchBlock } from '../hooks/merge-needs-green.mjs'
+import { fileURLToPath } from 'node:url'
+import { mergeTarget, mergeTargets, checkMerges, verdict, levelBlock, cancelBlock, queueBlock, repoOf, watchBlock } from '../hooks/merge-needs-green.mjs'
 import { HOOKS } from '../lib/hooks.mjs'
 
 const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } })
@@ -195,4 +200,57 @@ test('the GitHub plugin and the claude.ai connector merge and cancel like a GitH
   const runs = (name) => new RegExp(`^(?:${matcher})$`).test(name)
   for (const name of ['Bash', 'mcp__github__merge_pull_request', 'mcp__plugin_github_github__merge_pull_request', 'mcp__claude_ai_GitHub__cancel_workflow_run', 'mcp__plugin_github_github__actions_run_trigger']) assert.ok(runs(name), name)
   assert.equal(runs('mcp__plugin_github_github__get_pull_request'), false)
+})
+
+test('mergeTargets collects every merge in chained, semicolon, newline and mixed API commands', () => {
+  assert.deepEqual(mergeTargets(bash('gh pr merge 12 --squash && gh pr merge 13 --squash')), [{ target: '12', repo: null }, { target: '13', repo: null }])
+  assert.deepEqual(mergeTargets(bash('gh pr merge 12; gh pr merge 13 -R a/b')), [{ target: '12', repo: null }, { target: '13', repo: 'a/b' }])
+  assert.deepEqual(mergeTargets(bash('gh pr merge 12\ngh pr merge 13')), [{ target: '12', repo: null }, { target: '13', repo: null }])
+  assert.deepEqual(mergeTargets(bash('gh pr merge 12 && curl -X PUT https://api.github.com/repos/o/r/pulls/13/merge')), [{ target: '12', repo: null }, { target: '13', repo: 'o/r' }])
+  assert.deepEqual(mergeTargets(bash('gh api repos/o/r/pulls/12/merge && gh api -X PUT repos/o/r/pulls/13/merge')), [{ target: '13', repo: 'o/r' }])
+  assert.deepEqual(mergeTargets(bash('gh pr view 12')), [])
+})
+
+test('checkMerges checks every merge in one command (&&, ; and newline), blocking when a later PR is red', () => {
+  const fakeGh = (args) => {
+    if (args[0] === 'label') return '[]'
+    if (args[0] === 'pr' && args[1] === 'checks') {
+      const pr = args[2]
+      if (pr === '13') return JSON.stringify([{ name: 'CI', bucket: 'fail' }])
+      if (pr === '15') return JSON.stringify([{ name: 'CI', bucket: 'pending' }])
+      return JSON.stringify([{ name: 'CI', bucket: 'pass' }])
+    }
+    return '[]'
+  }
+  for (const sep of [' && ', '; ', '\n']) {
+    const why = checkMerges(bash(`gh pr merge 12 --squash${sep}gh pr merge 13 --squash`), fakeGh)
+    assert.match(why ?? '', /^PR 13: checks failed: CI/, sep)
+  }
+  assert.match(checkMerges(bash('gh pr merge 12 && gh pr merge 15'), fakeGh) ?? '', /^PR 15: checks still run: CI/)
+  assert.equal(checkMerges(bash('gh pr merge 12 --squash && gh pr merge 14 --squash'), fakeGh), null)
+
+  // Queue guard also applies to later merges in the same command.
+  const queueGh = (args) => {
+    if (args[0] === 'label') return JSON.stringify([{ name: 'queue' }])
+    if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify({ baseRefName: 'master', headRefName: 'fix', isCrossRepository: args[2] === '12' })
+    if (args[0] === 'repo') return JSON.stringify({ defaultBranchRef: { name: 'master' } })
+    return JSON.stringify([{ name: 'CI', bucket: 'pass' }])
+  }
+  assert.match(checkMerges(bash('gh pr merge 12 && gh pr merge 13'), queueGh) ?? '', /merge queue.*wait 13/)
+
+  if (process.platform !== 'win32') {
+    const hook = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../hooks/merge-needs-green.mjs')
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-mock-'))
+    try {
+      const p = path.join(bin, 'gh')
+      fs.writeFileSync(p, `#!/bin/sh\nif [ "$1" = "label" ]; then echo "[]"; exit 0; fi\nif [ "$3" = "13" ]; then echo '[{"name":"CI","bucket":"fail"}]'; else echo '[{"name":"CI","bucket":"pass"}]'; fi\n`)
+      fs.chmodSync(p, 0o755)
+      const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, TASKDESK_BOT_LEVEL: '' }
+      const res = spawnSync(process.execPath, [hook], { input: JSON.stringify(bash('gh pr merge 12 --squash && gh pr merge 13 --squash')), env, encoding: 'utf8' })
+      assert.equal(res.status, 2)
+      assert.match(res.stderr, /PR 13: checks failed: CI/)
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true })
+    }
+  }
 })
