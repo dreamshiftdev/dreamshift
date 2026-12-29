@@ -102,7 +102,7 @@ test('new tasks, archive, later, to-dos and issues change the demo; unknown call
   post(s, '/api/tasks/t3/remind', { until: NOW + 3_600_000 });
   assert.equal(s.tasks.find((t) => t.id === 't3')!.remindAt, NOW + 3_600_000);
   post(s, '/api/todos', { text: 'Call the bank' });
-  assert.ok(s.todos.some((t) => t.text === 'Call the bank'));
+  assert.ok(s.issues.some((t) => t.text === 'Call the bank'));
   post(s, '/api/issues/API-11', { status: 'done' });
   assert.equal(s.issues.find((i) => i.key === 'API-11')!.doneAt, NOW);
   assert.ok(s.issues.every((i) => i.assignee !== 'agent' && !i.agentTask));
@@ -182,6 +182,17 @@ test('creating and renaming to-do groups persists in demo state with distinct id
   assert.notEqual(gA.id, gB.id);
   assert.ok((get(s, '/api/todos') as { groups: { id: string }[] }).groups.some((g) => g.id === gB.id));
   post(s, `/api/todos/groups/${gB.id}`, { name: 'Trips', color: '#10b981' });
-  assert.equal(s.todoGroups.find((g) => g.id === gB.id)?.name, 'Trips');
-  assert.equal(s.todoGroups.find((g) => g.id === gB.id)?.color, '#10b981');
+  assert.equal(s.issueGroups.find((g) => g.id === gB.id)?.name, 'Trips');
+  assert.equal(s.issueGroups.find((g) => g.id === gB.id)?.color, '#10b981');
+});
+
+test('to-dos and groups created or edited via /api/todos sync with /api/issues', () => {
+  const s = seed(NOW);
+  const g = post(s, '/api/todos/groups', { name: 'Team' }).body as { id: string; name: string };
+  assert.ok((get(s, '/api/issues') as { groups: { id: string }[] }).groups.some((x) => x.id === g.id));
+  const made = post(s, '/api/todos', { text: 'Sing a song', group: g.id }).body as { id: string; text: string };
+  assert.ok((get(s, '/api/issues') as { issues: { id: string; group: string }[] }).issues.some((i) => i.id === made.id && i.group === g.id));
+  assert.ok((get(s, '/api/todos') as { todos: { id: string; done: boolean }[] }).todos.some((t) => t.id === made.id && !t.done));
+  post(s, `/api/todos/${made.id}`, { done: true });
+  assert.equal(s.issues.find((i) => i.id === made.id)?.status, 'done');
 });

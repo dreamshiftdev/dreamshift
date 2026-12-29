@@ -229,7 +229,7 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
       case '/api/settings':
         return ok(s.settings);
       case '/api/todos':
-        return ok({ todos: s.todos, groups: s.todoGroups });
+        return ok({ todos: s.issues.filter((i) => i.assignee === d.person.id && i.status !== 'canceled' && !i.card).map((i) => ({ ...i, done: i.status === 'done' })), groups: s.issueGroups });
       case '/api/issues':
         return ok({ issues: s.issues, groups: s.issueGroups, labels: s.issueLabels, people: [{ id: d.person.id, name: d.person.name }], me: d.person.id });
       case '/api/folders':
@@ -302,7 +302,7 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
   }
   if (url === '/api/tasks' && method === 'POST') {
     const todo = b.todo as Obj | undefined;
-    const own = todo?.id ? s.todos.find((x) => x.id === todo.id) : undefined;
+    const own = todo?.id ? s.issues.find((x) => x.id === todo.id || x.key === todo.id) : undefined;
     return ok(newTask(s, now, String(own?.text ?? (typeof b.prompt === 'string' && b.prompt.trim() ? b.prompt : 'New chat')), b.cwd, d));
   }
   if (p[1] === 'settings' && p.length === 3) {
@@ -434,48 +434,22 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
   if (p[1] === 'todos') {
     const id = p[2];
     if (id === 'groups') {
-      if (method === 'DELETE' && p[3]) {
-        // A to-do group (the To-dos page): its to-dos stay, without a group; Undo puts it back (removedGroups).
-        const index = s.todoGroups.findIndex((x) => x.id === p[3]);
-        const g = s.todoGroups[index];
-        if (!g) return ok();
-        s.todoGroups = s.todoGroups.filter((x) => x !== g);
-        const members = s.todos.filter((t) => t.group === p[3]);
-        for (const t of members) t.group = null;
-        s.removedGroups[p[3]] = { group: g, index, members: members.map((t) => String(t.id)), todo: true };
-        return ok();
-      }
-      if (!p[3] && method === 'POST') {
-        const n = cleanGroupName(b.name);
-        if (!n) return bad('A group needs a name.');
-        const same = s.todoGroups.find((x) => String(x.name).toLowerCase() === n.toLowerCase());
-        if (same) return ok(same);
-        s.n += 1;
-        const color = typeof b.color === 'string' && COLOR.test(b.color) ? b.color.toLowerCase() : nextColor(s.todoGroups.map((x) => String(x.color)));
-        const g: Obj = { id: `g${s.n}`, name: n, color };
-        s.todoGroups.push(g);
-        return ok(g);
-      }
-      if (p[3] && method === 'POST') {
-        const g = s.todoGroups.find((x) => x.id === p[3]);
-        if (!g) return missing('No such group.');
-        if ('name' in b) {
-          const n = cleanGroupName(b.name);
-          if (!n) return bad('A group needs a name.');
-          if (s.todoGroups.some((x) => x !== g && String(x.name).toLowerCase() === n.toLowerCase())) return bad(`There is a group "${n}" already.`);
-          g.name = n;
-        }
-        if (typeof b.color === 'string' && COLOR.test(b.color)) g.color = b.color.toLowerCase();
-        return ok(g);
-      }
-      return missing();
+      const next = p[3] ? `/api/issues/groups/${p[3]}` : '/api/issues/groups';
+      return handle(s, method, next, !p[3] && method === 'POST' ? { shared: false, ...b } : b, now, d);
     }
-    if (method === 'DELETE') s.todos = s.todos.filter((t) => t.id !== id);
-    else if (!id) {
-      s.n += 1;
-      s.todos.push({ id: `o${s.n}`, at: now, ...b });
-    } else Object.assign(s.todos.find((t) => t.id === id) ?? {}, b);
-    return ok();
+    if (method === 'DELETE') return id ? handle(s, 'DELETE', `/api/issues/${id}`, null, now, d) : ok();
+    if (!id) {
+      const res = handle(s, 'POST', '/api/issues', { assignee: d.person.id, status: 'todo', group: null, ...b }, now, d);
+      return res.status === 200 && res.body && typeof res.body === 'object' ? ok({ ...(res.body as Obj), done: false }) : res;
+    }
+    const patch: Obj = { ...b };
+    if ('done' in patch) {
+      patch.status = patch.done ? 'done' : 'todo';
+      if (!patch.done) patch.doneAt = null;
+      delete patch.done;
+    }
+    const res = handle(s, 'POST', `/api/issues/${id}`, patch, now, d);
+    return res.status === 200 && res.body && typeof res.body === 'object' ? ok({ ...(res.body as Obj), done: (res.body as Obj).status === 'done' }) : res;
   }
   if (p[1] !== 'tasks' || p.length < 4) return missing();
   const t = s.tasks.find((x) => x.id === p[2]);
