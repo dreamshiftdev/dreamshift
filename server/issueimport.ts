@@ -582,10 +582,10 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     const created = csvDate(cell(r, 'created'), createdDayFirst, tz);
     const notes = cell(r, 'notes');
     const url = cell(r, 'url');
-    // The same row again (the same file once more, or a newer export): its id, else its title, group and date.
+    // The same row again: its id with its created time (which stays when the issue moves or the file has another name), else group + id or hash.
     // Two id-less rows can share that identity (monthly "Pay rent" rows with different due dates): number the
     // repeats within the file, so both import and the same file again still matches row for row.
-    let ext = `${groupName.toLowerCase()}/${id || createHash('sha1').update(`${text}\n${created ?? ''}`).digest('hex').slice(0, 12)}`;
+    let ext = `${(id && cell(r, 'created')) || groupName.toLowerCase()}/${id || createHash('sha1').update(`${text}\n${created ?? ''}`).digest('hex').slice(0, 12)}`;
     if (!id) {
       const n = (seen.get(ext) ?? 0) + 1;
       seen.set(ext, n);

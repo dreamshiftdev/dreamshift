@@ -572,3 +572,10 @@ test('CSV import: status and priority come from the standard values of the tools
   const { items } = fromCsv(rowsOf('Title,Status,Priority\nShip,Done,High\nPlan,Almost done,Very high\n'), 'tasks.csv');
   assert.deepEqual(items.map((i) => [i.status, i.priority]), [['done', 2], ['backlog', 0]]);
 });
+
+test('CSV import: a newer export under another file name closes the to-do done there and adds none', () => {
+  const v1 = 'ID,Title,Status,Project,Created\nLIN-12,Fix the login page,Todo,,2026-12-01T10:00:00.000Z\n';
+  importCsv(null, v1, 'issues.csv');
+  importCsv(null, v1.replace('Todo,', 'Done,Website'), 'issues (1).csv');
+  assert.deepEqual(issues.listIssues(null).issues.filter((i) => i.text === 'Fix the login page').map((i) => i.status), ['done']);
+});
