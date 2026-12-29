@@ -55,6 +55,16 @@ test('long prompts: the override price from its threshold on', () => {
   close(priceFor(h, 100_000).i, 0.5);
 });
 
+test('long prompts: a model with several thresholds takes the highest one the prompt reaches', () => {
+  const overrides = [{ min_prompt_tokens: 32000, prompt: '0.0000001' }, { min_prompt_tokens: 256000, prompt: '0.0000002' }];
+  for (const list of [overrides, [...overrides].reverse()]) {
+    const q = priceIn(parseOpenRouter({ data: [{ id: 'qwen/qwen3.7-flash', pricing: { prompt: '0.00000003', overrides: list } }] }), 'qwen/qwen3.7-flash')!;
+    close(priceFor(q, 31_999).i, 0.03);
+    close(priceFor(q, 32_000).i, 0.1);
+    close(priceFor(q, 256_000).i, 0.2);
+  }
+});
+
 test('without a list: built-in Claude prices, nothing for other models', () => {
   close(priceIn(null, 'claude-fable-5-2')!.o, 40);
   close(priceIn(null, 'Claude-Opus-5-5')!.o, 20);

@@ -10,8 +10,8 @@ import path from 'node:path';
 
 /** $ per million tokens: new input, output, cache read, cache write (5 min), cache write (1 h). */
 export type Price = { i: number; o: number; cr: number; cw: number; c1: number };
-/** A model's price, and a higher one from `min` prompt tokens on (OpenRouter's `overrides`). */
-export type ModelPrice = Price & { over?: Price & { min: number } };
+/** A model's price, and the next one from `min` prompt tokens on (OpenRouter's `overrides`), which may have a next one too. */
+export type ModelPrice = Price & { over?: ModelPrice & { min: number } };
 export type PriceList = { fetched: number; source: string; models: Record<string, ModelPrice> };
 
 export const SOURCE = 'https://openrouter.ai/api/v1/models';
@@ -53,8 +53,11 @@ export function parseOpenRouter(body: unknown, now = Date.now()): PriceList {
     if (!m?.id || !m.pricing || m.id.includes(':')) continue;
     const base = fromOr(m.pricing);
     if (base.i <= 0 && base.o <= 0) continue;
-    const ov = m.pricing.overrides?.find((x) => typeof x.min_prompt_tokens === 'number');
-    models[m.id.replace(/^~/, '')] = ov ? { ...base, over: { ...fromOr({ ...m.pricing, ...ov }), min: ov.min_prompt_tokens! } } : base;
+    // From the highest threshold down, so each price holds the next one.
+    let over: ModelPrice['over'];
+    for (const ov of (m.pricing.overrides ?? []).filter((x) => typeof x.min_prompt_tokens === 'number').sort((a, b) => b.min_prompt_tokens! - a.min_prompt_tokens!))
+      over = { ...fromOr({ ...m.pricing, ...ov }), min: ov.min_prompt_tokens!, ...(over ? { over } : {}) };
+    models[m.id.replace(/^~/, '')] = over ? { ...base, over } : base;
   }
   return { fetched: now, source: SOURCE, models };
 }
@@ -114,9 +117,9 @@ function lookup(list: PriceList | null, model: string): ModelPrice | null {
   return BUILTIN.find(([re]) => re.test(bare))?.[1] ?? null;
 }
 
-/** The price that applies to one call: the long-prompt price once the prompt reaches its threshold. */
+/** The price that applies to one call: the long-prompt price with the highest threshold the prompt reaches. */
 export function priceFor(mp: ModelPrice, promptTokens: number): Price {
-  return mp.over && promptTokens >= mp.over.min ? mp.over : mp;
+  return mp.over && promptTokens >= mp.over.min ? priceFor(mp.over, promptTokens) : mp;
 }
 
 // ---- the list on disk and its refresh ----
