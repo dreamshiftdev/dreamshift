@@ -468,7 +468,7 @@ test('the classifier answer: a brace in prose around the JSON still reads it', (
 test('a deleted chat leaves no title or category behind; chat titles kept by an older version are dropped', async () => {
   const store = await import('./store.ts');
   u.forgetDeletedChats();
-  const t = store.createTask({ prompt: 'Private things', cwd: dir, model: 'opus', title: 'Private chat title', incognito: true });
+  const t = store.createTask({ prompt: 'Private things', cwd: dir, model: 'opus', title: 'Private chat title' });
   const fake = (async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ [t.id]: 'assistant' }) } }] }))) as typeof fetch;
   await u.classifyMissing([t.id], 'key', fake);
   assert.equal(u.categoryOf(t.id), 'assistant');
