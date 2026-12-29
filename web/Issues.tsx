@@ -37,7 +37,7 @@ import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable, undoNewChat } from "./undo.ts";
 import { clip } from "../shared/text/clip.ts";
 import { langLocale, serverText, t, useT } from "./i18n.ts";
-import { isTyping, inField, inOverlay, ownEsc, escUsed, ownEnter } from "./typing.ts";
+import { isTyping, inField, inOverlay, ownEsc, escUsed, ownEnter, renameKeys } from "./typing.ts";
 import "./css/todos-simple.css";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
@@ -1973,7 +1973,7 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
               <RadioGroupItem key={c} value={c} style={{ background: c }} aria-label={tr("Colour {c}", { c })} />
             ))}
           </RadioGroup>
-          <Input className="is-inline-input" defaultValue={g.name} aria-label={tr("Name")} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== g.name && void save(g, { name: e.target.value })} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
+          <Input className="is-inline-input" data-own-esc defaultValue={g.name} aria-label={tr("Name")} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== g.name && void save(g, { name: e.target.value })} onKeyDown={(e) => renameKeys(e, g.name)} />
           {multi && (
             <span className="is-share">
               <Checkbox id={`is-share-${g.id}`} checked={g.shared} onCheckedChange={(v) => void save(g, { shared: v === true })} />
@@ -2042,11 +2042,11 @@ function TagsPanel({ data, onClose, flash }: { data: IssueList; onClose: () => v
           <RadioGroup className="is-colors" value={tag.color} disabled={busy} onValueChange={(color) => void change(tag, { ...tag, color })} aria-label={tr("Colour")}>
             {GROUP_COLORS.map((c) => <RadioGroupItem key={c} value={c} style={{ background: c }} aria-label={tr("Colour {c}", { c })} />)}
           </RadioGroup>
-          <Input className="is-inline-input" maxLength={30} defaultValue={tag.name} aria-label={tr("Name")} onBlur={(e) => {
+          <Input className="is-inline-input" data-own-esc maxLength={30} defaultValue={tag.name} aria-label={tr("Name")} onBlur={(e) => {
             const value = e.target.value.trim();
             e.target.value = tag.name;
             if (value && value !== tag.name) void change(tag, { ...tag, name: value });
-          }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+          }} onKeyDown={(e) => renameKeys(e, tag.name)} />
           <IconButton disabled={busy} label={tr("Remove {name}", { name: tag.name })} tip={tr("Remove {name}", { name: tag.name })} onClick={() => void change(tag)}><I.trash /></IconButton>
         </div>
       ))}

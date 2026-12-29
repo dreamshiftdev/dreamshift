@@ -31,7 +31,7 @@ class El {
 (globalThis as any).Element = El;
 const doc = { activeElement: null as El | null, querySelector: () => null };
 (globalThis as any).document = doc;
-const { escUsed, fieldKey, guardComposing, inField, inOverlay, isTyping, isWebKit, ownEnter, ownEsc } = await import('./typing.ts');
+const { escUsed, fieldKey, guardComposing, inField, inOverlay, isTyping, isWebKit, ownEnter, ownEsc, renameKeys } = await import('./typing.ts');
 
 const body = new El('BODY');
 const key = (target: El) => ({ target }) as unknown as Event;
@@ -59,6 +59,19 @@ test('Enter or Space on a link or button the keyboard focused is the element\'s 
   assert.equal(press('Enter', new El('DIV', body, 'is-row')), false);
   assert.equal(press('Enter', button, { metaKey: true }), false);
   assert.equal(press('j', button), false);
+});
+
+test('renaming a group or a tag: Esc puts the old name back, Enter keeps the new one', () => {
+  // The field saves the name it holds when it loses the focus.
+  const press = (key: string) => {
+    const did: string[] = [];
+    const field = { value: 'New', blur: () => did.push(`saves ${field.value}`) };
+    renameKeys({ key, preventDefault: () => did.push('prevent'), stopPropagation: () => did.push('stop'), currentTarget: field }, 'Old');
+    return did;
+  };
+  assert.deepEqual(press('Escape'), ['prevent', 'stop', 'saves Old']);
+  assert.deepEqual(press('Enter'), ['saves New']);
+  assert.deepEqual(press('a'), [], 'typing goes on');
 });
 
 test('text fields, selects, editable text and the terminal are fields', () => {

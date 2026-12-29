@@ -23,6 +23,7 @@ import { isMultiplayer } from "./team.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { useT, plural } from "./i18n.ts";
 import { csvText } from "./csvtext.ts";
+import { renameKeys } from "./typing.ts";
 import "./css/todo-settings.css";
 
 type Source = "linear" | "github" | "csv";
@@ -208,7 +209,7 @@ function GroupsBlock({ data, error, onReload, flash }: { data: IssueList | null;
           {open === g.id && (
             <div className="tds-group-edit">
               <SetRow label={tr("Name")}>
-                <Input className="tds-name" defaultValue={g.name} aria-label={tr("Name")} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== g.name && void save(g, { name: e.target.value.trim() })} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
+                <Input className="tds-name" data-own-esc defaultValue={g.name} aria-label={tr("Name")} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== g.name && void save(g, { name: e.target.value.trim() })} onKeyDown={(e) => renameKeys(e, g.name)} />
               </SetRow>
               <SetRow label={tr("Colour")}>
                 <span className="tds-colors" role="radiogroup" aria-label={tr("Colour")}>

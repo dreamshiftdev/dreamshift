@@ -6,7 +6,7 @@
 // list, + adds one, ⋯ renames, recolours or removes them. Reminders fire on the server (server/todos.ts) as a push to
 // the phones; the open app shows a note (App.tsx `todo-due`).
 import { DatePick, TimePick } from "./DatePick.tsx";
-import { inOverlay, ownEsc, escUsed } from "./typing.ts";
+import { inOverlay, ownEsc, escUsed, renameKeys } from "./typing.ts";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { langLocale, useT } from "./i18n.ts";
 import { undoable } from "./undo.ts";
@@ -430,6 +430,7 @@ function useDialogKeys(onClose: () => void, onSave?: () => void, onAgent?: () =>
     const onKey = (e: KeyboardEvent) => {
       // An open date or time picker in the dialog handles its own keys (arrows, Enter, Escape closes only the picker).
       if (inOverlay(e) || ownEsc(e)) return;
+      if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.hasAttribute("data-own-enter")) return;
       if (e.key === "Escape") {
         escUsed(e);
         ref.current.onClose();
@@ -632,7 +633,7 @@ function GroupsDialog({ groups, onClose, onError }: { groups: TodoGroup[]; onClo
         {list.map((g) => (
           <div key={g.id} className="todo-group-row">
             <IconButton size="sm" className="todo-color" style={{ background: g.color }} label={tr("Next colour")} onClick={() => recolor(g)} />
-            <Input aria-label={tr("Name")} defaultValue={g.name} onBlur={(e) => rename(g, e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
+            <Input aria-label={tr("Name")} data-own-esc data-own-enter defaultValue={g.name} onBlur={(e) => rename(g, e.target.value)} onKeyDown={(e) => renameKeys(e, g.name)} />
             <IconButton label={tr("Remove the group")} onClick={() => remove(g)}>
               <I.trash />
             </IconButton>

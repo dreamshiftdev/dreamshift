@@ -45,6 +45,17 @@ export function escUsed(e: Event | { preventDefault(): void; stopPropagation(): 
   else e.stopPropagation();
 }
 
+/** Enter and Esc in a field that renames something and saves when it loses the focus (it carries `data-own-esc`): Enter
+ *  leaves the field, Esc puts the old name back first, so there is nothing to save. */
+export function renameKeys(e: { key: string; preventDefault(): void; stopPropagation(): void; currentTarget: { value: string; blur(): void } }, was: string): void {
+  if (e.key !== "Enter" && e.key !== "Escape") return;
+  if (e.key === "Escape") {
+    escUsed(e);
+    e.currentTarget.value = was;
+  }
+  e.currentTarget.blur();
+}
+
 // A focused link or button (or a control with such a role) takes Enter and Space itself: it follows the link or clicks.
 const OWN_ENTER = "a[href], button, [role=button], [role=radio], [role=checkbox], [role=switch]";
 
