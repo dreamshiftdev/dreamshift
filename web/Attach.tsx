@@ -21,7 +21,7 @@ type Item = { key: string; name: string; size: number; preview?: string; upload?
 type RefHooks = { onImage?: (n: number) => void; onImageRemoved?: (n: number) => void; onDrop?: () => void };
 
 /** What the reply box keeps of its uploaded files (local storage, per task), so a reload or another task in between
- *  does not lose them while the draft's "[image #n]" still names them. Files still uploading are not kept. */
+ *  does not lose them while the draft's "[image #n]" still names them. A reload does not keep files still uploading. */
 type Kept = { name: string; size: number; image: boolean; upload: Upload; pick?: Picked };
 export const keptKey = (taskId: string) => `files:${taskId}`;
 
@@ -50,48 +50,76 @@ function writeKept(key: string, items: Item[]) {
 
 const revoke = (url?: string) => url?.startsWith('blob:') && URL.revokeObjectURL(url);
 
+// Uploads run on when the box goes (another chat is opened), so what they need is not the box's own state: each upload's
+// promise (a message can be sent before it ends, see `settled`), each file for Try again, the open boxes by `keep`, and
+// the list of a box with a file still uploading or failed, which local storage does not hold.
+const uploads = new Map<string, Promise<Upload | null>>();
+const sources = new Map<string, File>();
+const boxes = new Map<string, (fn: (list: Item[]) => Item[]) => void>();
+const waiting = new Map<string, Item[]>();
+
+/** A box's files: the waiting ones first, then any local storage got since (a sent message taken back). */
+function keptItems(keep?: string): Item[] {
+  const stored = readKept(keep);
+  const held = keep ? waiting.get(keep) : undefined;
+  return held ? [...held, ...stored.filter((s) => !held.some((h) => h.upload?.path === s.upload!.path))] : stored;
+}
+
+function keepItems(keep: string, items: Item[]) {
+  writeKept(keep, items);
+  if (items.some((it) => !it.upload && !it.pickOnly)) waiting.set(keep, items);
+  else waiting.delete(keep);
+}
+
 /** Files the person drops, pastes or picks for a message. They upload at once; the message then names their paths
  *  (images with their number, so "[image #2]" in the text names one file). */
 export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const tr = useT();
   const hooksRef = useRef(hooks);
   hooksRef.current = hooks;
-  const [items, setItems] = useState<Item[]>(() => readKept(keep));
+  const [items, setItems] = useState<Item[]>(() => keptItems(keep));
   // How many images are attached now: an image added gets the next number at once (before React renders).
   const imageCount = useRef(-1);
   if (imageCount.current < 0) imageCount.current = items.filter((it) => it.preview).length;
   // `keep`: the uploaded files stay in local storage under this key until the message is sent or they are removed.
   useEffect(() => {
-    if (keep) writeKept(keep, items);
+    if (keep) keepItems(keep, items);
   }, [keep, items]);
+  useEffect(() => {
+    if (!keep) return;
+    boxes.set(keep, setItems);
+    return () => void (boxes.get(keep) === setItems && boxes.delete(keep));
+  }, [keep]);
+  /** A change that may come after the box went: it goes to the box now open for `keep`, else to what is kept for it. */
+  const change = useCallback((fn: (list: Item[]) => Item[]) => {
+    if (!keep) return setItems(fn);
+    const box = boxes.get(keep);
+    if (box) box(fn);
+    else keepItems(keep, fn(keptItems(keep)));
+  }, [keep]);
   const [dragging, setDragging] = useState(false);
   // The composer's image open in the lightbox (its index among the images) and where its tile sits.
   const [open, setOpen] = useState<{ i: number; from: DOMRect } | null>(null);
   const depth = useRef(0);
   const input = useRef<HTMLInputElement>(null);
-  // Each upload's promise: a message can be sent before its uploads end (see `settled`).
-  const uploads = useRef(new Map<string, Promise<Upload | null>>());
-
-  // Each file as given, or its bytes once read (uploadfile.ts): a Try again sends them without the file added again.
-  const sources = useRef(new Map<string, File>());
-
   /** Starts (or starts again) one file's upload; a failure says why below the tiles, with Try again when it can help. */
   const start = (key: string, file: File) => {
-    sources.current.set(key, file);
+    // The file as given, or its bytes once read (uploadfile.ts): a Try again sends them without the file added again.
+    sources.set(key, file);
     // Read at once and tried again after a passing network failure (uploadfile.ts).
-    const p = sendFile(file, api.upload, tr, { onHeld: (held) => sources.current.has(key) && sources.current.set(key, held) }).then(
-      (u) => (sources.current.delete(key), setItems((list) => list.map((it) => (it.key === key ? { ...it, upload: u } : it))), u),
+    const p = sendFile(file, api.upload, tr, { onHeld: (held) => sources.has(key) && sources.set(key, held) }).then(
+      (u) => (sources.delete(key), change((list) => list.map((it) => (it.key === key ? { ...it, upload: u } : it))), u),
       (e: unknown) => {
         const error = uploadErrorText(e, tr);
         // To the service's client errors (bug reports), so the real causes show; English for the team. i18n-ignore
         reportError('error', new Error(`Upload failed (${file.type || 'no type'}, ${file.size} bytes): ${(e as Error)?.message ?? e}`));
         const retry = canRetry(e);
-        if (!retry) sources.current.delete(key);
-        setItems((list) => list.map((it) => (it.key === key ? { ...it, error, retry } : it)));
+        if (!retry) sources.delete(key);
+        change((list) => list.map((it) => (it.key === key ? { ...it, error, retry } : it)));
         return null;
       },
     );
-    uploads.current.set(key, p);
+    uploads.set(key, p);
   };
 
   const add = useCallback((files: FileList | File[] | null, opts: { pick?: Picked } = {}) => {
@@ -106,7 +134,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
 
   /** Try again for a failed file: the same tile and image number, the bytes already read. */
   const retry = (key: string) => {
-    const file = sources.current.get(key);
+    const file = sources.get(key);
     if (!file) return;
     setItems((list) => list.map((it) => (it.key === key ? { ...it, error: undefined, retry: undefined } : it)));
     start(key, file);
@@ -148,8 +176,8 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     setItems((list) => {
       const it = list.find((x) => x.key === key);
       revoke(it?.preview);
-      uploads.current.delete(key);
-      sources.current.delete(key);
+      uploads.delete(key);
+      sources.delete(key);
       return list.filter((x) => x.key !== key);
     });
   };
@@ -166,28 +194,30 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
       list.filter((it) => {
         if (!keys.has(it.key)) return true;
         revoke(it.preview);
-        uploads.current.delete(it.key);
-        sources.current.delete(it.key);
+        uploads.delete(it.key);
+        sources.delete(it.key);
         return false;
       }),
     );
   };
   /** `hold`: the previews stay alive, since a send that waits for its uploads may put the files back (`putBack`). */
   const clear = (hold = false) => {
-    if (keep) writeKept(keep, []); // Starting a task can unmount the composer before its effect runs.
+    if (keep) keepItems(keep, []); // Starting a task can unmount the composer before its effect runs.
     setOpen(null);
     imageCount.current = 0;
     if (!hold) items.forEach((it) => revoke(it.preview));
-    uploads.current.clear();
-    if (!hold) sources.current.clear();
+    for (const it of items) {
+      uploads.delete(it.key);
+      if (!hold) sources.delete(it.key);
+    }
     setItems([]);
   };
   /** Files of a send whose upload failed come back into the box (in front of any added since), the failed ones
    *  marked with their error, so the person can remove or add them again and send once more (#2971). */
   const putBack = useCallback((back: Item[]) => {
     imageCount.current += back.filter((it) => it.preview).length;
-    setItems((list) => [...back, ...list]);
-  }, []);
+    change((list) => [...back, ...list]);
+  }, [change]);
 
   const uploading = items.some((it) => !it.upload && !it.error && !it.pickOnly);
   const ready = items.filter((it) => it.upload);
@@ -214,7 +244,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
    */
   const settled = () => {
     const live = items.filter((it) => !it.error && !it.pickOnly);
-    const pending = live.map((it) => Promise.resolve(it.upload ?? uploads.current.get(it.key) ?? null));
+    const pending = live.map((it) => Promise.resolve(it.upload ?? uploads.get(it.key) ?? null));
     const snapshot = items;
     return async (typed: string) => {
       const text = plainRefs(typed);
@@ -224,7 +254,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
       const failed = live.filter((_, i) => !got[i]);
       if (failed.length) {
         const byKey = new Map(live.map((it, i) => [it.key, got[i]] as const));
-        putBack(snapshot.map((it) => (byKey.has(it.key) ? (byKey.get(it.key) ? { ...it, upload: byKey.get(it.key)! } : { ...it, error: it.error ?? tr('Upload failed'), retry: sources.current.has(it.key) }) : it)));
+        putBack(snapshot.map((it) => (byKey.has(it.key) ? (byKey.get(it.key) ? { ...it, upload: byKey.get(it.key)! } : { ...it, error: it.error ?? tr('Upload failed'), retry: sources.has(it.key) }) : it)));
         throw new Error(tr('Upload failed: {name}', { name: failed.map((it) => it.name).join(', ') }));
       }
       snapshot.forEach((it) => revoke(it.preview));
@@ -241,7 +271,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const settledFiles = () => {
     const live = items.filter((it) => !it.error && !it.pickOnly);
     return startFiles(live.map(async (it) => {
-      const file = await (it.upload ?? uploads.current.get(it.key));
+      const file = await (it.upload ?? uploads.get(it.key));
       return file ? { path: file.path, image: !!it.preview } : null;
     }));
   };
@@ -290,7 +320,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
       {failed.map((it) => (
         <span key={it.key} className="attach-failed-line">
           <span>{it.preview ? tr('Image {n} did not upload: {why}', { n: images.indexOf(it) + 1, why: it.error! }) : tr('{name} did not upload: {why}', { name: it.name, why: it.error! })}</span>
-          {it.retry && sources.current.has(it.key) && (
+          {it.retry && sources.has(it.key) && (
             <Button variant="ghost" size="sm" className="attach-retry" onClick={() => retry(it.key)}>
               {tr('Try again')}
             </Button>
