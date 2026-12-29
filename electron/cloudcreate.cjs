@@ -627,7 +627,7 @@ const hostinger = {
 
 const scriptName = (requestId, app = 'Dreamshift') => (requestId ? `${app} setup ${requestId}` : `${app} setup`);
 /** Hostinger's post-install script of one request, or null. A request started before the rename to Dreamshift named
- *  its script "Taskdesk setup <request>": still found, so its retry takes it over (drop after 2027-06-30). */
+ *  its script "Taskdesk setup <request>": still found, so its retry takes it over. COMPAT-UNTIL 2027-07-01: setup requests started before the rename */
 async function hostingerScript(http, requestId) {
   const r = await http('GET', '/api/vps/v1/post-install-scripts');
   const names = [scriptName(requestId), scriptName(requestId, 'Taskdesk')];

@@ -77,10 +77,11 @@ enum Stacks {
     }
 
     /// A stack whose cards are all decided yet still in flight (queued in grace, sent, or running) and not superseded
-    /// by a newer done card: stays in the dock as a live progress monitor (web/stack.ts `monitorStackOf`).
+    /// by a newer done report (`DockRules.doneStands`): stays in the dock as a live progress monitor (web/stack.ts
+    /// `monitorStackOf`).
     static func monitorStack(_ events: [ChatEvent]) -> ChatEvent? {
         for e in events.reversed() {
-            if e.kind == "done" { return nil }
+            if DockRules.doneStands(e) { return nil }
             if e.kind == "stack", (e.closed ?? "").isEmpty {
                 let cards = e.cards ?? []
                 if cards.contains(where: waiting) { return nil }
@@ -732,6 +733,7 @@ struct StackDockCard: View {
             defer { flushing = false }
             do {
                 try await flush()
+            } catch is Held.Waits {
             } catch {
                 Haptics.error()
                 self.error = error.localizedDescription
@@ -834,6 +836,10 @@ struct StackDockCard: View {
                 info = nil
             }
             return true
+        } catch is Held.Waits {
+            // Held for the owner's OK: taken, its text shows; nothing about the card changed yet.
+            if likelyDecides { pending.removeValue(forKey: askedId) }
+            return true
         } catch {
             Haptics.error()
             if likelyDecides { pending.removeValue(forKey: askedId) }
@@ -904,6 +910,8 @@ struct StackDockCard: View {
                     Haptics.error()
                     back(c, n, out, msg)
                 }
+            } catch is Held.Waits {
+                pending.removeValue(forKey: c.id)
             } catch {
                 Haptics.error()
                 pending.removeValue(forKey: c.id)
@@ -939,6 +947,8 @@ struct StackDockCard: View {
                 withAnimation(motion) { advanceTo(c.id) }
             }
             return kind
+        } catch is Held.Waits {
+            return nil
         } catch {
             Haptics.error()
             self.error = error.localizedDescription

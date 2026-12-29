@@ -30,9 +30,9 @@ import { SecretLink } from './secretlink.tsx';
 import { ProviderCard, type KeyHint } from './ProviderCard.tsx';
 import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
-import { serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
+import { serverText, uiLocale, t, useT, whenAt, plural } from './i18n.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
-import { inOverlay, escUsed } from './typing.ts';
+import { inOverlay, escUsed, ownEnter } from './typing.ts';
 import { accountLabel, agentIdOf, capHit, statusLoader } from './provideraccount.ts';
 import { inUseFromStatuses, rowInUse, type InUse } from './inuse.ts';
 import { roomOf } from './suborder.ts';
@@ -401,7 +401,7 @@ export function AccountSwitch({
     onClose();
     (first ? first() : Promise.resolve())
       .then(() => api.useForNew(agent, account))
-      .then((r) => (setPreferred({ agent, account }), setUse(r.use), load(), void refreshModels(), onSwitched(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}` : ''}`)))
+      .then((r) => (setPreferred({ agent, account }), setUse(r.use), load(), void refreshModels(), onSwitched(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${plural('{n} chat goes on.', '{n} chats go on.', r.resumed)}` : ''}`)))
       .catch((e) => (load(), void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
   };
   const pickAccount = (a: Account) => {
@@ -538,7 +538,7 @@ export function AccountSwitch({
     onClose();
     api
       .use(p.id, model)
-      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}`)))
+      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${plural('{n} chat goes on.', '{n} chats go on.', r.resumed)}`)))
       .catch((e) => (void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
   };
 
@@ -562,7 +562,7 @@ export function AccountSwitch({
       return () => window.removeEventListener('keydown', onEsc, true);
     }
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway() || rowMenuOpen() || inOverlay(e)) return;
+      if (keyAway() || rowMenuOpen() || inOverlay(e) || ownEnter(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const cur = rows[active];
       const prov = cur?.type === 'prov' || cur?.type === 'pacct' ? cur.p : null;
@@ -876,17 +876,11 @@ export function AccountSwitch({
         title="AI providers" // i18n-ignore: SetTitle translates it
         sub={
           noModel && noModel === waiting
-            ? waiting > 1
-              ? tr('No AI model is connected yet, so {n} chats wait. Connect one below, then reply to go on.', { n: waiting })
-              : tr('No AI model is connected yet, so 1 chat waits. Connect one below, then reply to go on.')
+            ? plural('No AI model is connected yet, so 1 chat waits. Connect one below, then reply to go on.', 'No AI model is connected yet, so {n} chats wait. Connect one below, then reply to go on.', waiting)
             : loginExpired && loginExpired === waiting
-              ? waiting > 1
-                ? tr('The Claude login expired, so {n} chats wait. Sign in again (S on the account) or pick another account, then reply to go on.', { n: waiting })
-                : tr('The Claude login expired, so 1 chat waits. Sign in again (S on the account) or pick another account, then reply to go on.')
+              ? plural('The Claude login expired, so 1 chat waits. Sign in again (S on the account) or pick another account, then reply to go on.', 'The Claude login expired, so {n} chats wait. Sign in again (S on the account) or pick another account, then reply to go on.', waiting)
               : waiting
-                ? waiting > 1
-                  ? tr('{n} chats wait for a usage limit. Pick an account or a model and they go on.', { n: waiting })
-                  : tr('{n} chat waits for a usage limit. Pick an account or a model and it goes on.', { n: waiting })
+                ? plural('{n} chat waits for a usage limit. Pick an account or a model and it goes on.', '{n} chats wait for a usage limit. Pick an account or a model and they go on.', waiting)
                 : providersOnly
                   ? tr('Google Antigravity, OpenAI Codex, OpenRouter, local models or a custom endpoint. Pick one and new chats run on it.')
                   : tr('New chats run on the account or provider you pick.')
@@ -1082,7 +1076,7 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
       const up = e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p');
       if (down) setActive((i) => Math.max(0, Math.min(shown.length - 1, i + 1)));
       else if (up) setActive((i) => Math.max(0, i - 1));
-      else if (e.key === 'Enter' && (e.target === searchRef.current || !(e.target instanceof HTMLButtonElement))) run(shown[active]);
+      else if (e.key === 'Enter' && !ownEnter(e)) run(shown[active]);
       else if (e.key === 'Escape' && q) {
         setQ('');
         searchRef.current?.focus();
@@ -1201,7 +1195,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(inputRef.current)) return;
+      if (keyAway(inputRef.current) || ownEnter(e)) return;
       if (picker.current?.contains(e.target as Node) && e.key !== 'Escape') return;
       if (e.key === 'Tab' && !e.shiftKey && e.target === inputRef.current) {
         e.preventDefault();

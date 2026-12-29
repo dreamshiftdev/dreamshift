@@ -10,7 +10,7 @@
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
 import { hide, suggestFor } from './browserhistory.ts';
-import { clip as clipText } from '../web/imagerefs.ts';
+import { clip as clipText } from '../shared/text/clip.ts';
 import { MacTunnelGuard, macAgentFilter } from './macrules.ts';
 import { attachBridgeClient, bridgeFill, bridgeTaskSig, bridgeTaskTab, chromeBridgeOnline, onChromeBridgeChange, verifyBridgeTaskSig } from './chromebridge.ts';
 import crypto from 'node:crypto';
@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { CdpCaller, CdpMux, PipeTransport, SocketTransport, webUrl, type MuxClient } from './cdpmux.ts';
 import { blockedSite, cookiesForSite, normSite, siteOf, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
-import { adminOnServer, isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
+import { adminOnServer, isMultiplayer, listPeople, onPersonAdded, type Person, type PersonId } from './people.ts';
 import { byAgent, type Ctx } from './ctx.ts';
 import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
@@ -39,6 +39,7 @@ import { hostSocket } from './browserhost.ts';
 import { RealInput } from './realinput.ts';
 import { applyWebRtcPolicy, browserExits, browserNetworkArgs, browserTimeZone, carefulSites, loadSiteRoutes, localProxyPort, proxyConfig, saveSiteRoute, setLocalProxyPort, siteOfUrl } from './browsernet.ts';
 import { SiteProxy } from './browserproxy.ts';
+import { endProcess } from './capout.ts';
 import { Pacer, pacedMethod } from './careful.ts';
 import { noteRouteChoice, seedHomeIp } from './homeip.ts';
 import { hardSiteHint } from './hardsites.ts';
@@ -52,6 +53,7 @@ import { type FillRequest, type FillResult, fillTab, pickTab } from './loginfill
 import { type CardRequest, type CardResult, fillCardTab } from './cardfill.ts';
 import { CARD_COOLDOWN_MS, CARD_HOLD_MS, cardHolds, droppedSites, loadSensitive, planWipe, SiteTrail, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeReason } from './sensitive.ts';
 import { homeData } from './datahome.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DATA_DIR = process.env.TASKDESK_DATA ?? homeData();
@@ -444,24 +446,7 @@ export class ServerBrowser {
         clearTimeout(t);
       } catch {}
     }
-    if (proc.exitCode !== null || proc.signalCode !== null) return;
-    await new Promise<void>((r) => {
-      const t = setTimeout(() => {
-        try {
-          proc.kill('SIGKILL');
-        } catch {}
-        r();
-      }, 5_000);
-      proc.once('exit', () => {
-        clearTimeout(t);
-        r();
-      });
-      try {
-        proc.kill('SIGTERM');
-      } catch {
-        r();
-      }
-    });
+    await endProcess(proc, { graceMs: 5_000 });
   }
 
   /** Chrome again with fresh flags (a new route): it stops and starts again; its tabs come back (browsertabs.ts). */
@@ -2928,7 +2913,6 @@ export async function startBrowsers() {
     if ((e.type === 'task' && e.task?.status === 'archived') || e.type === 'task-deleted') sweepAllSoon();
   });
   const sandbox = !/^(0|off|false|no)$/i.test(process.env.TASKDESK_BROWSER_SANDBOX?.trim() ?? '');
-  const names = activeProfileNames();
   if (isMultiplayer()) {
     const admin = listPeople().find((p) => p.admin);
     try {
@@ -2950,7 +2934,51 @@ export async function startBrowsers() {
   } catch (e) {
     console.error(`[browser] residential IP list: ${(e as Error).message}`);
   }
+  launch = { bin, sandbox, host };
+  profileStarts = startProfiles();
+  // A person added while the service runs (Settings › Team) gets their browser now, not at the next start; one added
+  // while these first profiles start waits for them.
+  onPersonAdded(() => void startNewProfiles());
+  await profileStarts;
+  // Sensitive sites: profiles on disk whose Chrome does not run here (e.g. "default" after the move to multiplayer)
+  // are wiped once on disk; running ones are checked every few minutes (wiped after 30 minutes without a tab).
+  try {
+    for (const d of fs.readdirSync(path.join(BROWSER_DIR, 'profiles'))) {
+      if (!profiles.has(d) && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(d)) void wipeSensitive(d, 'start');
+    }
+  } catch {}
+  setInterval(() => {
+    for (const name of profiles.keys()) void wipeSensitive(name, 'timer');
+  }, SENSITIVE_TICK_MS).unref();
+  // "Try it through the residential IP" (siteblock.ts) ends after 2 hours: the site goes back to its old exit.
+  setInterval(() => {
+    try {
+      if (endTrials().length) void applyBrowserNetwork();
+    } catch (e) {
+      console.error(`[browser] residential IP trials: ${(e as Error).message}`);
+    }
+  }, 60_000).unref();
+}
+
+/** What startBrowsers found once (the Chrome, its sandbox, the browser host), for every profile started later. */
+let launch: { bin: string; sandbox: boolean; host: string | null } | null = null;
+/** The profile starts, one after the other: a person added during one waits for it instead of starting twice. */
+let profileStarts: Promise<void> = Promise.resolve();
+
+/** Starts a person added while the service runs (people.ts onPersonAdded): every active profile without a Chrome. */
+export function startNewProfiles(): Promise<void> {
+  if (!launch) return profileStarts;
+  profileStarts = profileStarts.catch(() => {}).then(startProfiles).catch((e) => console.error(`[browser] ${(e as Error).message}`));
+  return profileStarts;
+}
+
+/** Starts Chrome and its agent endpoint for each active profile that has none yet. */
+async function startProfiles() {
+  if (!launch) return;
+  const { bin, sandbox, host } = launch;
+  const names = activeProfileNames();
   for (const name of names) {
+    if (shuttingDown) return;
     if (profiles.has(name)) continue;
     // A real window on a virtual screen when Xvfb is there: the panel's video then follows its size (xdisplay.ts).
     const xvfb = xvfbBin();
@@ -3099,24 +3127,6 @@ export async function startBrowsers() {
     writeMcpConfig(p, name === names[0]);
     void browser.start().then((m) => console.log(m ? `[browser ${name}] Chrome ${browser.version ?? '?'} up (${path.basename(bin)}, sandbox ${sandbox ? 'on' : 'off'}, ${host ? `browser host, ${windowed ? 'window' : 'headless'}${browser.adopted ? ', kept from before' : ''}` : display ? `window on ${display}` : 'headless'})` : `[browser ${name}] did not start: ${browser.error}`));
   }
-  // Sensitive sites: profiles on disk whose Chrome does not run here (e.g. "default" after the move to multiplayer)
-  // are wiped once on disk; running ones are checked every few minutes (wiped after 30 minutes without a tab).
-  try {
-    for (const d of fs.readdirSync(path.join(BROWSER_DIR, 'profiles'))) {
-      if (!profiles.has(d) && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(d)) void wipeSensitive(d, 'start');
-    }
-  } catch {}
-  setInterval(() => {
-    for (const name of profiles.keys()) void wipeSensitive(name, 'timer');
-  }, SENSITIVE_TICK_MS).unref();
-  // "Try it through the residential IP" (siteblock.ts) ends after 2 hours: the site goes back to its old exit.
-  setInterval(() => {
-    try {
-      if (endTrials().length) void applyBrowserNetwork();
-    } catch (e) {
-      console.error(`[browser] residential IP trials: ${(e as Error).message}`);
-    }
-  }, 60_000).unref();
 }
 
 /** Where uploads wait for Chrome: in the browser directory (a Chrome in the browser host has its own /tmp). */
@@ -3183,9 +3193,7 @@ function macTaskConfigFile(p: Profile, task: { id: string; label?: string }): st
 }
 
 function writePrivate(file: string, text: string) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, text, { mode: 0o600 });
 }
 
 /** chrome-devtools-mcp from this checkout (a dependency), started with node. */

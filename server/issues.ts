@@ -9,6 +9,7 @@ import { applyDueFields } from './duefields.ts';
 // issue follows its task: title, Done with report_done or Archive (`syncFromTask`). The old to-do calls (/api/todos,
 // the phone apps) read and write the same issues: "my to-dos" are the issues a person does themselves.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast, eventsLoaded, getEvents, getTask, listTasks, onChange, patchEvent, type ChatEvent, type Task } from './store.ts';
@@ -17,9 +18,9 @@ import { getPerson, isMultiplayer, listPeople, type Person } from './people.ts';
 import { getSettings } from './settings.ts';
 import { dueZone, personZone } from './cronzone.ts';
 import { cleanDue, cleanGroupName, nextColor, pastFires, type Zone } from '../web/todos.ts';
-import { todoCardOf } from '../shared/items/chatitem.ts';
+import { doneReportOf } from '../shared/items/chatitem.ts';
 import { blockState, byIdOf, cleanLabel, groupKeyFor, isGroupKey, ISSUE_STATUSES, makesLoop, type IssueStatus } from '../web/issues.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { UNDO_DEFAULT } from '../web/sendlater.ts';
 
 export type { IssueStatus } from '../web/issues.ts';
@@ -122,7 +123,7 @@ function load(): File {
 
 /** A file from before #8607 can hold one tag in several cases: the tag list keeps its first entry (as adding a tag
  *  picks it) and every to-do takes that name, once, so every app matches tags exactly. Remove after 2027-06-30 (each
- *  install has loaded and saved it by then). */
+ *  install has loaded and saved it by then). COMPAT-UNTIL 2027-07-01: issue files saved with a tag in several cases */
 function canonLabels(f: File): boolean {
   const names = new Map<string, StoredLabel>();
   let changed = false;
@@ -162,11 +163,7 @@ function adoptSingle(f: File): boolean {
 }
 
 function write(f: File) {
-  const file = FILE();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(f, null, 1), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(FILE(), JSON.stringify(f, null, 1), { mode: 0o600 });
 }
 
 function save(f: File) {
@@ -725,7 +722,11 @@ export function updateGroup(actor: Actor, id: string, body: Record<string, unkno
   return g;
 }
 
-/** Removes a group; its issues stay, without a group (their keys stay as they are). */
+/** Removed groups, kept for Undo like removed issues (`removed`): the group with its id and the issues that were in
+ *  it, also the teammates' ones the person who removed it may no longer see. */
+const removedGroups = new Map<string, { group: Group; index: number; members: string[]; by: string; at: number }>();
+
+/** Removes a group; its issues stay, without a group (their keys stay as they are), and Undo can put it back (`restoreGroup`). */
 export function removeGroup(actor: Actor, id: string) {
   const f = load();
   const me = meOf(actor.person);
@@ -736,9 +737,39 @@ export function removeGroup(actor: Actor, id: string) {
     const others = f.issues.some((i) => i.group === id && i.creator !== me);
     if (others) throw new Error('Others have issues in this group: only the person who made it can remove it.');
   }
-  f.groups.splice(f.groups.indexOf(g), 1);
-  for (const i of f.issues) if (i.group === id) delete i.group;
+  const index = f.groups.indexOf(g);
+  f.groups.splice(index, 1);
+  const members: string[] = [];
+  for (const i of f.issues) if (i.group === id) delete i.group, members.push(i.id);
   save(f);
+  const now = Date.now();
+  for (const [k, r] of removedGroups) if (now - r.at > UNDO_MS) removedGroups.delete(k);
+  removedGroups.set(id, { group: { ...g }, index, members, by: me, at: now });
+}
+
+/** Puts a removed group back (Undo), with the same id, colour, key and sharing, at its place in the list; its issues that
+ *  are still without a group go back into it (one moved meanwhile stays where it is now). */
+export function restoreGroup(actor: Actor, id: string): Group {
+  const f = load();
+  const me = meOf(actor.person);
+  const kept = removedGroups.get(id);
+  if (!kept || kept.by !== me || Date.now() - kept.at > UNDO_MS) throw new Error('This group can no longer be put back.');
+  if (f.groups.some((x) => x.id === id)) throw new Error('This group is there already.');
+  const g = kept.group;
+  if (f.groups.some((x) => seesGroup(me, x) && x.name.toLowerCase() === g.name.toLowerCase())) throw new Error(`There is a group "${g.name}" already.`);
+  if (f.groups.length >= 60) throw new Error('At most 60 groups.');
+  const back = f.issues.filter((i) => !i.group && kept.members.includes(i.id));
+  agentGroupLabelRefusal(actor, back);
+  // Its key stays unless another group took it meanwhile: addGroupTo then makes a free one, and its issues keep the keys
+  // they have (as after a move, `findIssue` still finds them by those).
+  const made = addGroupTo(f, g.owner, g.name, { id, color: g.color, shared: g.shared, key: g.key });
+  f.groups.splice(f.groups.indexOf(made), 1);
+  f.groups.splice(Math.min(kept.index, f.groups.length), 0, made);
+  for (const i of back) i.group = id;
+  save(f);
+  removedGroups.delete(id);
+  for (const i of back) pushToCard(i);
+  return made;
 }
 
 const sameLabel = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -1007,14 +1038,13 @@ export function watchTasks() {
 // ---------- done-card to-dos (report_done's open_todos) ----------
 
 type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
-const newestDone = (taskId: string): DoneEv | undefined => getEvents(taskId).findLast((e): e is DoneEv => e.kind === 'done' && !(e as { hidden?: boolean }).hidden);
-/** The done card whose to-dos are issues (`todoCardOf`, the one rule of every card to-do). */
-const todoCard = (taskId: string): DoneEv | undefined => todoCardOf(getEvents(taskId));
+/** A task's done report (`doneReportOf`): its to-dos are issues, its summary is what the chat did. */
+const doneReport = (taskId: string): DoneEv | undefined => doneReportOf(getEvents(taskId));
 const cardText = (v: string) => text(v, 500).replace(/\n+/g, ' ');
 
-/** The issue of a done card's to-do (the card whose to-dos count, `todoCardOf`; `index` on it), if there is one. */
+/** The issue of a done card's to-do (the done report, `doneReportOf`; `index` on it), if there is one. */
 export function issueOfCard(taskId: string, index: number): Issue | undefined {
-  const card = todoCard(taskId);
+  const card = doneReport(taskId);
   return card ? load().issues.find((i) => i.card?.task === taskId && i.card.event === card.id && i.card.i === index) : undefined;
 }
 
@@ -1032,14 +1062,14 @@ export function moveCardTodos(taskId: string, from: string, to: string): number 
   return moved;
 }
 
-/** Makes the open to-dos of a task's done card whose to-dos count (`todoCardOf`) issues of the task's person (assigned to them, `taskId` links
+/** Makes the open to-dos of a task's done report (`doneReportOf`) issues of the task's person (assigned to them, `taskId` links
  *  the task) and keeps them in step with the card: ticked, text, due date, reminders, group. Idempotent: one issue per
  *  card to-do. A newer card that lists the same open to-do (same text) keeps its issue; an open one it no longer lists
  *  is closed as "won't do" (it left the to-do list before, too), unless an agent or another person took it. */
 export function syncCardTodos(taskId: string): boolean {
   const task = getTask(taskId);
   if (!task || task.incognito) return false;
-  const card = todoCard(taskId);
+  const card = doneReport(taskId);
   if (!eventsLoaded(taskId)) return false; // A failed history read leaves the existing card links alone.
   const f = load();
   const todos = card?.todos ?? [];
@@ -1148,6 +1178,7 @@ function pushToCard(i: Issue) {
 
 /** "My to-dos": what the person does themselves, open or done. `cards`: also the done cards' to-dos (older phone apps
  *  read those from their task's `openTodos`, so by default they are left out here and show only once). */
+// COMPAT-UNTIL 2027-07-05: older phone apps that read card to-dos from openTodos
 export function myTodos(person: string | null, o: { cards?: boolean } = {}): Issue[] {
   const me = meOf(person);
   return listIssues(person).issues.filter((i) => i.assignee === me && i.status !== 'canceled' && (o.cards || !i.card));
@@ -1273,11 +1304,12 @@ export function importUpdates(person: string | null, list: ImportedIssue[]): num
   }).length;
 }
 
-/** The outside ids of a source's issues this person sees that are still open here (a run again asks for their state). */
+/** The outside ids of a source's issues this person sees that are open here or were open there when last seen (a run again
+ *  asks for their state, so a close there is recorded also while the to-do is done here and a reopen then follows). */
 export function openImported(person: string | null, source: 'linear' | 'github' | 'csv'): IssueExt[] {
   const f = load();
   const me = meOf(person);
-  return f.issues.filter((i) => i.ext?.[source] && !closed(i.status) && sees(f, me, i)).map((i) => i.ext!);
+  return f.issues.filter((i) => i.ext?.[source] && (!closed(i.status) || !closed(i.ext!.state ?? i.status)) && sees(f, me, i)).map((i) => i.ext!);
 }
 
 /** How many to-dos from a source this person sees here, and how many of them are open (Settings › To-dos › Import). */
@@ -1372,7 +1404,7 @@ export function doneBlockers(i: Pick<Issue, 'blockedBy'>, canRead: (taskId: stri
     if (!b || b.status !== 'done') return [];
     const linked = b.agentTask ?? b.taskId ?? undefined;
     const task = linked && canRead(linked) ? linked : undefined;
-    const summary = task ? newestDone(task)?.summary : undefined;
+    const summary = task ? doneReport(task)?.summary : undefined;
     return [{ key: b.key, text: b.text, ...(task ? { task } : {}), ...(summary ? { summary: text(summary, 1500) } : {}) }];
   });
 }

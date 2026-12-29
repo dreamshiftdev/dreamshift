@@ -104,6 +104,22 @@ test('the timer: a reminder that is due goes out once, with the group in the tex
   assert.deepEqual(sent, ['To-do due now|Cloudflare-Kosten prüfen · Examplecorp']);
 });
 
+test('a reminder that goes out late (the computer slept) names the time that is really left', () => {
+  const due = '2099-03-10T15:00';
+  const titleAt = (minutesBefore: number) => {
+    const t = todos.addTodo(null, { text: 'Call the bank', due, remind: [180, 7200] });
+    const sent: string[] = [];
+    todos.checkTodoReminders((n) => n.ref.todo === t.id && sent.push(n.title), rules.dueAt(due) - minutesBefore * 60_000);
+    todos.removeTodo(null, t.id);
+    return sent;
+  };
+  assert.deepEqual(titleAt(180), ['To-do due in 3 hours'], 'on time: the step the person picked');
+  assert.deepEqual(titleAt(6), ['To-do due in 6 min']);
+  assert.deepEqual(titleAt(60), ['To-do due in 1 hour']);
+  assert.deepEqual(titleAt(130), ['To-do due in 2 hours']);
+  assert.deepEqual(titleAt(6700), ['To-do due in 5 days']);
+});
+
 test("due dates are the person's wall clock: in their zone on a server in UTC, across daylight saving time too", () => {
   const LA = dueZone('America/Los_Angeles');
   const iso = (t: number) => new Date(t).toISOString();

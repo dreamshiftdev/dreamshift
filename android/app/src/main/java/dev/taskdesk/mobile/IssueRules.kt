@@ -16,6 +16,14 @@ object IssueRules {
     /** The board's Done lane shows the issues done in the last 14 days, unless "Show older". */
     const val RECENT_MS = 14 * 86_400_000.0
 
+    /** A new to-do's page closes only once the add went through (web/issues.ts addThenClear): `error` is the add's
+     *  answer, null once added; a failed add keeps the page open with the typed title and its error. True when added. */
+    fun addThenClose(error: String?, close: () -> Unit): Boolean {
+        if (error != null) return false
+        close()
+        return true
+    }
+
     /** A new group's key from its name (web/issues.ts groupKeyFor, the "groupKeys" cases of web/issues.cases.json):
      *  initials of several words, else the first letters, a letter first, made unique against `taken` with a digit. */
     fun groupKeyFor(name: String, taken: List<String>): String {
@@ -37,8 +45,8 @@ object IssueRules {
         return cut.ifEmpty { null }
     }
 
-    /** The spaces of JavaScript's `\s`, which the web's rule folds (Java's own `\s` is only ASCII). */
-    private val SPACES = Regex("[\\t\\n\\u000B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
+    /** The spaces of JavaScript's `\s` (JsSpace), which the web's rule folds. */
+    private val SPACES = Regex("[${JsSpace.CLASS}]+")
 
     /** A group's key as a person may type it (web/issues.ts isGroupKey): 1 to 6 capital letters or digits, a letter first. */
     fun isGroupKey(k: String) = Regex("[A-Z][A-Z0-9]{0,5}").matches(k)

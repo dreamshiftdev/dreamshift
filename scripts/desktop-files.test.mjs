@@ -85,7 +85,7 @@ test('feedsFor makes each Mac zip a feed that points into the release it goes to
   const arm = JSON.parse(feeds['RELEASES-darwin-arm64.json']);
   assert.equal(arm.currentRelease, '0.5.200');
   assert.equal(arm.releases[0].updateTo.url, 'https://github.com/o/r/releases/download/v0.5.0-beta.2/Taskdesk-darwin-arm64.zip');
-  assert.deepEqual(Object.keys(feedsFor(['Taskdesk-darwin-universal.zip'], { base: 'b', version: '1.0.0' })), ['RELEASES.json']);
+  assert.deepEqual(feedsFor(['Taskdesk-darwin-universal.zip'], { base: 'b', version: '1.0.0' }), {}, 'the universal bridge ended on 2026-12-20');
   assert.deepEqual(feedsFor(['TaskdeskSetup.exe'], { base: 'b', version: '1.0.0' }), {});
 });
 

@@ -20,7 +20,7 @@ import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { botTaken, chunks, claimCode, dropCodes, firstSeen, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, setAsideCode, store, unbold, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, MD_LINK, type Channel, type InMsg } from './channels.ts';
 import { UI_LANGUAGES, serverTextIn } from '../web/i18n/server.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { plainInput } from '../web/textin.ts';
 
 /** `names`: how each allowed user is called ("Ada"), shown next to their id in Settings. `dms`: each allowed user's

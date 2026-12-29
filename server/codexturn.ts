@@ -23,7 +23,7 @@ import { type CodexAuth, isTokenRefresh, codexLoginParams, tokenRefreshAnswer } 
 import { recordRawEvent } from './engines/rawrecord.ts';
 import { type SessionState, codexSessionEvents } from './sessionstate.ts';
 import { codexFailure } from './turnfailure.ts';
-import { clipEnd } from '../web/imagerefs.ts';
+import { clipEnd } from '../shared/text/clip.ts';
 
 /** The agent's text as it is written (one piece of an `agent_message` item). */
 export type AgentTextDelta = { type: 'agent_message.delta'; item_id: string; delta: string };

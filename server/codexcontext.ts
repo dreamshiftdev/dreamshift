@@ -153,4 +153,4 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
 
 /** Ends a Codex app server and waits until its process is gone: Codex lets go of a thread's writer lock only then
  *  (endProcess: killed hard after `graceMs`, no longer than one second more). One that never started is no wait. */
-export const stopAppServer = (child: ChildProcess, graceMs = 2000): Promise<void> => (child.pid === undefined ? Promise.resolve() : endProcess(child, { graceMs }));
+export const stopAppServer = (child: ChildProcess, graceMs = 2000): Promise<void> => (child.pid === undefined ? Promise.resolve() : endProcess(child, { graceMs }).then(() => {}));

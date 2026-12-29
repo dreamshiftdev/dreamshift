@@ -9,6 +9,7 @@
 // Multiplayer: keys are per person, in the token store (secrets/providers/<person>/<NAME>, tokenstore.ts); the person
 // sets them in the app. A session of that person gets the key as a secret through the run-as wrapper (providerSecrets).
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,7 +36,7 @@ import { AGENT_SIGNED_OUT } from './turnfailure.ts';
 import { openModel } from './openmodels.ts';
 import { displayName, learnNames } from './modelnames.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { kitBin, kitCommandLine, kitDir, kitLink } from './kitcmd.ts';
 import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe, recheckProbe } from './acpprobe.ts';
@@ -104,7 +105,7 @@ export type ProviderStatus = Provider & {
   ready: boolean;
   status: string;
   keyCommand?: string;
-  /** The first sign-in command (older clients); `loginMethods` has every way to sign in. */
+  /** The first sign-in command (older clients); `loginMethods` has every way to sign in. COMPAT-UNTIL 2027-07-05: clients without loginMethods */
   loginCommand?: string;
   /** Every way this provider signs in, best first (loginmethods.ts; the add-provider wizard). */
   loginMethods: LoginMethod[];
@@ -358,10 +359,7 @@ function lastAccountNumber(kind: string, list: Provider[], removing = false): nu
   const file = path.join(DATA_DIR, `last-${kind}-account`);
   const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : 1;
   const last = Math.max(saved, ...accountsOf(kind, list).map((p) => p.id === kind ? 1 : Number(p.id.slice(kind.length + 1))));
-  if (removing && last > saved) {
-    fs.writeFileSync(file + '.tmp', String(last));
-    fs.renameSync(file + '.tmp', file);
-  }
+  if (removing && last > saved) writeFileAtomic(file, String(last));
   return last;
 }
 
@@ -885,6 +883,7 @@ export function parseCodexRateLimits(raw: unknown): UsageWindow[] {
   };
   const out: UsageWindow[] = [];
   const seen = new Set<string>();
+  const hasCodex = entries.some(([x]) => x === 'codex');
   for (const [id, snap] of entries) {
     if (!snap || typeof snap !== 'object') continue;
     const rawName = typeof snap.limitName === 'string' && snap.limitName.trim() ? snap.limitName.trim() : '';
@@ -898,7 +897,7 @@ export function parseCodexRateLimits(raw: unknown): UsageWindow[] {
       const k = `${group}\u0000${window}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      out.push({ group, window, pct: Math.max(0, Math.min(100, Math.round(w.usedPercent))), resetsAt: toMs(w.resetsAt) });
+      out.push({ group, window, pct: Math.max(0, Math.min(100, Math.round(w.usedPercent))), resetsAt: toMs(w.resetsAt), ...(id !== 'codex' && hasCodex ? { oneModel: true } : {}) });
     }
   }
   return out;

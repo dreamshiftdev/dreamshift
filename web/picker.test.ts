@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { PICKED_HEAD, pickBlock, pickLines, pickName, pickScript, sourceOf, splitPicks, type Picked } from './picker.ts';
+import { PICKED_HEAD, pagePick, phonePickScript, pickBlock, pickLines, pickName, pickScript, sourceOf, splitPicks, type Picked, type PickInfo } from './picker.ts';
 import { excerptOf } from './quote.ts';
 
 /** Whether the text holds half an emoji: an unpaired surrogate (not text, and strict APIs refuse it). */
@@ -158,7 +158,59 @@ test('Vue: an element in a slot is written in the component that fills the slot,
   assert.deepEqual(slotted.component, { framework: 'vue', chain: ['BaseCard', 'App'], file: '/shop/src/App.vue' });
 });
 
-// The same cases the phone apps read back (ios/DreamshiftTests/PicksTests.swift): change them together.
+/** Runs the phones' script (web/phone-pick.js) at the middle of the top half of a page zoomed in 2x (its visual viewport
+ *  200×300 at 100,50), where `el` is; gives the points it looked at and the pick. */
+async function phonePick(el: object): Promise<{ at: number[][]; pick: Picked & { styles: unknown } }> {
+  const at: number[][] = [];
+  const page: Record<string, unknown> = {
+    document: { title: 'Shop', elementFromPoint: (x: number, y: number) => (at.push([x, y]), el) },
+    window: { visualViewport: { width: 200, height: 300, offsetLeft: 100, offsetTop: 50 } },
+    location: { href: 'http://localhost:3000/' }, innerWidth: 400, innerHeight: 600, devicePixelRatio: 3,
+    getComputedStyle: () => ({ getPropertyValue: (k: string) => ({ display: 'flex', color: 'red' })[k] ?? '' }),
+    HTMLIFrameElement: class {}, HTMLFrameElement: class {},
+  };
+  const script = fs.readFileSync(new URL('./phone-pick.js', import.meta.url), 'utf8');
+  const json = await new Function(...Object.keys(page), `return (${script}\n)(0.5, 0.25)`)(...Object.values(page));
+  return { at, pick: JSON.parse(json) };
+}
+const field = (tagName: string, outerHTML: string) => ({
+  tagName, nodeType: 1, id: '', classList: [], children: [], outerHTML, innerText: 'Buy', parentElement: null, getAttribute: () => null,
+  getBoundingClientRect: () => ({ left: 150, top: 100, width: 50, height: 30 }), getRootNode: () => ({ querySelectorAll: () => [1] }),
+});
+
+test('the phones: the element at the tapped point, its box as fractions of the visual viewport, styles in order', async () => {
+  const { at, pick } = await phonePick(field('BUTTON', '<button>Buy</button>'));
+  assert.deepEqual(at, [[200, 125]]);
+  assert.deepEqual(pick.crop, { x: 0.25, y: 50 / 300, width: 0.25, height: 0.1 });
+  assert.deepEqual(pick.styles, [['display', 'flex'], ['color', 'red']]);
+  assert.equal(pick.text, 'Buy');
+});
+
+test('never what a person typed: a field has no text, its value and a textarea\'s text stay out of the HTML', async () => {
+  const input = await phonePick(field('INPUT', '<input type="password" data-x="a>b" value="hunter2">'));
+  assert.equal(input.pick.text, '');
+  assert.equal(input.pick.html, '<input type="password" data-x="a>b">');
+  const area = await phonePick(field('TEXTAREA', '<textarea name="note">my secret</textarea>'));
+  assert.equal(area.pick.html, '<textarea name="note"></textarea>');
+});
+
+test('web/phone-pick.js is what web/picker.ts makes (node scripts/phone-pick.mjs --write)', () => {
+  assert.equal(fs.readFileSync(new URL('./phone-pick.js', import.meta.url), 'utf8'), phonePickScript());
+});
+
+// The same cases the phone apps run (ios/DreamshiftTests/PicksTests.swift, Android's PicksTest): change them together.
+test('the shared block lines of web/picker.cases.json, from a local pick or a server browser one', () => {
+  const { lines } = JSON.parse(fs.readFileSync(new URL('./picker.cases.json', import.meta.url), 'utf8')) as {
+    lines: Array<{ name: string; n: number; pick?: Omit<Picked, 'styles'> & { styles: [string, string][] }; info?: PickInfo; lines: string[] }>;
+  };
+  assert.ok(lines.length >= 4);
+  for (const c of lines) {
+    const p = c.pick ? { ...c.pick, styles: Object.fromEntries(c.pick.styles) } : pagePick(c.info!);
+    assert.deepEqual(pickLines(p, c.n), c.lines, c.name);
+  }
+});
+
+// The same cases the phone apps read back (ios/DreamshiftTests/PicksTests.swift, Android's PicksTest): change them together.
 test('the shared cases of web/picker.cases.json', () => {
   const { cases } = JSON.parse(fs.readFileSync(new URL('./picker.cases.json', import.meta.url), 'utf8')) as {
     cases: Array<{ name: string; text: string; body: string; picks: ReturnType<typeof splitPicks>['picks'] }>;

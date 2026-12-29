@@ -17,6 +17,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { canonicalLink } = require('./deeplink.cjs');
 const { isLoopbackName } = require('./thismachine.cjs');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 
 /** The header (and cookie) that carries the per-start secret (meshclient.SecretName). */
 const HEADER = 'X-Taskdesk-Net';
@@ -414,11 +415,8 @@ function start({ bin, control, target, state, hostname = deviceName(), port, ssh
  * user's folder); other users cannot.
  */
 function writeLive(file, { url, secret, ssh = '', name = '', chromePort = 0, hostKeys = [] }) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
   const extra = { ...(ssh ? { ssh } : {}), ...(name ? { name } : {}), ...(chromePort ? { chromePort } : {}), ...(hostKeys.length ? { hostKeys } : {}) };
-  fs.writeFileSync(tmp, `${JSON.stringify({ url, secret, ...extra, pid: process.pid })}\n`, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, `${JSON.stringify({ url, secret, ...extra, pid: process.pid })}\n`, { mode: 0o600 });
 }
 function removeLive(file) {
   try {

@@ -271,6 +271,7 @@ class LiveStream(
             c.execute().use { res ->
                 RestartNotice.noteHeader(res.header(RestartNotice.HEADER))
                 when {
+                    // COMPAT-UNTIL 2027-07-12: older servers without the stream route (404 pause; iPhone LiveStream.swift too)
                     res.code == 404 -> return End.UNSUPPORTED
                     res.code == 401 -> return End.REFUSED
                     res.code == 502 && p.mesh != null && res.header(dev.taskdesk.mobile.api.Api.NET_ERROR_HEADER) == "removed" -> {

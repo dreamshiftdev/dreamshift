@@ -1201,6 +1201,70 @@
       "want": null
     },
     {
+      "name": "monitorStackOf: a done card the orchestrator still decides on does not supersede it",
+      "fn": "monitorStackOf",
+      "events": [
+        {
+          "id": "s1",
+          "at": 1,
+          "kind": "stack",
+          "title": "Old",
+          "cards": [
+            {
+              "id": "a",
+              "question": "Q a",
+              "links": [],
+              "options": [{ "label": "Go" }],
+              "rev": 1,
+              "state": "decided",
+              "decision": { "option": 0, "label": "Go", "reply": "Go", "at": 1, "sent": true }
+            }
+          ]
+        },
+        {
+          "id": "d1",
+          "at": 2,
+          "kind": "done",
+          "summary": "All set",
+          "deciding": true
+        }
+      ],
+      "want": "s1"
+    },
+    {
+      "name": "monitorStackOf: a done card the orchestrator turned back does not supersede it",
+      "fn": "monitorStackOf",
+      "events": [
+        {
+          "id": "s1",
+          "at": 1,
+          "kind": "stack",
+          "title": "Old",
+          "cards": [
+            {
+              "id": "a",
+              "question": "Q a",
+              "links": [],
+              "options": [{ "label": "Go" }],
+              "rev": 1,
+              "state": "decided",
+              "decision": { "option": 0, "label": "Go", "reply": "Go", "at": 1, "sent": true }
+            }
+          ]
+        },
+        {
+          "id": "d1",
+          "at": 2,
+          "kind": "done",
+          "summary": "All set",
+          "closed": "Not done yet.",
+          "turnedBack": true,
+          "deciding": false
+        }
+      ],
+      "want": "s1"
+    },
+    {
       "name": "monitorStackOf: null when closed",
       "fn": "monitorStackOf",
       "events": [

@@ -30,7 +30,7 @@ const UNSPACED_END = new RegExp(`[${UNSPACED_SCRIPTS}]$`, "u");
 const UNSPACED_OR_SIGN_END = new RegExp(`(?:[${UNSPACED_SCRIPTS}]|(?![\\x00-\\x7f])\\p{P})$`, "u");
 
 /** `said` put into `text` at the cursor, with a space on each side where the text around it needs one. */
-export function insertAt(text: string, at: number, said: string): { text: string; caret: number } {
+export function insertDictated(text: string, at: number, said: string): { text: string; caret: number } {
   const s = said.trim();
   if (!s) return { text, caret: at };
   const i = Math.max(0, Math.min(at, text.length));
@@ -57,6 +57,13 @@ export const joinSaid = joinTranscript;
 
 /** A box's saved text with dictated text added at its end. */
 export const appendSaid = (saved: string, said: string) => (saved.trim() ? `${saved.replace(/\s+$/, "")} ${said.trim()}` : said.trim());
+
+/** A saved draft with the live dictated text `live` (inserted at `at`) replaced by `next`; null: the person changed it. */
+export function swapLive(saved: string, live: string, at: number, next: string): string | null {
+  if (!live) return next ? appendSaid(saved, next) : saved;
+  const i = saved.startsWith(live, at) ? at : saved.indexOf(live);
+  return i < 0 ? null : saved.slice(0, i) + next + saved.slice(i + live.length);
+}
 
 type Job = {
   recording: Recording;

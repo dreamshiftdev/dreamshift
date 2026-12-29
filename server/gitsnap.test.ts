@@ -159,6 +159,25 @@ test('an ignored file in place of a folder blocks only a restore that would repl
   assert.equal(fs.readFileSync(config, 'utf8'), 'only copy\n');
 });
 
+test('restore keeps the files of a folder that had its own .git when the snapshot was taken', () => {
+  const dir = repo();
+  const app = path.join(dir, 'app');
+  fs.mkdirSync(app);
+  git(app, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(app, 'index.ts'), 'mine\n');
+  git(app, 'add', '-A');
+  git(app, 'commit', '-q', '-m', 'app');
+  const snap = parseSnapshot(sh(snapshotScript(dir, 'nested', 1)))!;
+  // The agent makes the folder part of the checkout, and edits a file next to it.
+  fs.rmSync(path.join(app, '.git'), { recursive: true });
+  git(dir, 'add', 'app');
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
+
+  for (const dry of [true, false]) assert.deepEqual(parseRestore(sh(restoreScript(dir, snap.commit, dry))).filesChanged, ['a.txt']);
+  assert.equal(fs.readFileSync(path.join(app, 'index.ts'), 'utf8'), 'mine\n');
+  assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'one\ntwo\n');
+});
+
 test('no git checkout, a gone snapshot, and pruning', () => {
   const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'td-nogit-'));
   assert.equal(parseSnapshot(sh(snapshotScript(plain, 't3'))), null);

@@ -22,6 +22,7 @@ import { GOOGLE_KEYS } from './googleclient.mjs'
 import { emailOf } from './signin.mjs'
 
 /** The day the phone-held kind goes (server/vault.ts PHONE_ACCOUNTS_UNTIL): until then old ones still run here. */
+// COMPAT-UNTIL 2027-07-01: phone-held accounts added in older phone apps (server/vault.ts PHONE_ACCOUNTS_UNTIL too)
 export const PHONE_ACCOUNTS_UNTIL = '2027-06-30'
 
 /** The recipe a phone-held account moves to: the same MCP server, signed in on the server. */

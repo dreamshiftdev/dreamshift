@@ -7,6 +7,18 @@ final class IssueRulesTests: XCTestCase {
         Issue(id: id, key: id.uppercased(), text: text ?? id, status: status, priority: priority, labels: [], assignee: assignee, creator: "me", due: due, order: order, doneAt: doneAt, at: at, updatedAt: updatedAt ?? at)
     }
 
+    /// web/issues.test.ts: the new to-do page closes only once the add went through; a failed add (a 503) keeps it
+    /// open with the typed title.
+    func testAddThenCloseKeepsThePageWhenAddingFails() {
+        var closed = false
+        let failed = IssueRules.addThenClose("Not connected", close: { closed = true })
+        XCTAssertFalse(failed)
+        XCTAssertFalse(closed, "a failed add keeps the page and its title")
+        let added = IssueRules.addThenClose(nil, close: { closed = true })
+        XCTAssertTrue(added)
+        XCTAssertTrue(closed)
+    }
+
     func testLaneOf() {
         XCTAssertEqual(IssueRules.lane(issue("a", "done", "me")), .done)
         XCTAssertEqual(IssueRules.lane(issue("b", "canceled", nil)), .done)

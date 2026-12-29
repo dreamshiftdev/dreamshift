@@ -23,8 +23,30 @@ final class UsageReportTests: XCTestCase {
         return try! JSONDecoder().decode(UsageSummary.self, from: Data(json.utf8))
     }
 
+    /// The plan-price wait: every case of web/usageplans.cases.json, the same cases web/usageplans.test.ts and Android's
+    /// UsageRulesTest run.
+    func testPlansCases() throws {
+        struct Plans: Codable { var plansPending: Bool?; var plansLoading: [String]? }
+        struct Case: Decodable { var name: String; var summary: Plans; var pending: Bool; var waiting: [String] }
+        struct Cases: Decodable { var cases: [Case] }
+        let url = try XCTUnwrap(Bundle(for: UsageReportTests.self).url(forResource: "usageplans.cases", withExtension: "json"))
+        let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)).cases
+        XCTAssertGreaterThanOrEqual(cases.count, 5)
+        for c in cases {
+            let data = try JSONEncoder().encode(c.summary)
+            let fields = String(decoding: data, as: UTF8.self).dropFirst().dropLast()
+            let s = summary(fields.isEmpty ? "" : ",\(fields)")
+            XCTAssertEqual(UsageReport.plansPending(s), c.pending, c.name)
+            XCTAssertEqual(UsageReport.waiting(s, actual: true), Set(c.waiting), c.name)
+            XCTAssertEqual(UsageReport.waiting(s, actual: false), [], c.name)
+        }
+    }
+
     func testOlderServerPendingWithoutVendorList() {
         let s = summary(#","plansPending":true"#)
+        XCTAssertTrue(UsageReport.plansPending(s))
+        XCTAssertTrue(UsageReport.plansPending(summary(#","plansPending":true,"plansLoading":["claude"]"#)))
+        XCTAssertFalse(UsageReport.plansPending(summary(#","plansPending":false,"plansLoading":[]"#)))
         let waiting = UsageReport.waiting(s, actual: true)
         XCTAssertTrue(UsageReport.loading(s.providers![0], waiting: waiting))
         XCTAssertFalse(UsageReport.loading(s.providers![1], waiting: waiting))

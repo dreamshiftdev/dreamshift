@@ -8,7 +8,7 @@
 import { DatePick, TimePick } from "./DatePick.tsx";
 import { inOverlay, ownEsc, escUsed } from "./typing.ts";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useT } from "./i18n.ts";
+import { langLocale, useT } from "./i18n.ts";
 import { undoable } from "./undo.ts";
 import { api, type OwnTodo, type Task, type TodoFields, type TodoGroup } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -193,7 +193,7 @@ export const YourTodos = memo(function YourTodos({ tasks, all, onOpen, onTick, o
   const row = (r: Row) => {
     const g = groupOf(r.group);
     const agent = agentOf(r);
-    const due = r.due ? dueLabel(r.due, now, tr) : null;
+    const due = r.due ? dueLabel(r.due, now, tr, langLocale()) : null;
     const from = fromOf(r);
     return (
       <div className={`todo-row${r.done ? " done" : ""}`} key={r.key}>
@@ -499,7 +499,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, agentTask
     ["Next Monday", () => dayOf(nextMonday())],
     ["In a week", () => dayOf(plusDays(7))],
   ];
-  const preview = due ? dueLabel(due, Date.now(), tr) : null;
+  const preview = due ? dueLabel(due, Date.now(), tr, langLocale()) : null;
 
   return (
     <Surface className="todo-dialog" onClose={onClose}>
@@ -615,22 +615,12 @@ function GroupsDialog({ groups, onClose, onError }: { groups: TodoGroup[]; onClo
       .catch((e: Error) => onError(e.message));
   };
   const remove = (g: TodoGroup) => {
-    // No confirm: Z (and the toast's Undo) makes the group again (a new id) and puts its to-dos back in it.
-    api
-      .issues()
-      .then((data) => {
-        const full = data.groups.find((x) => x.id === g.id);
-        const members = data.issues.filter((i) => i.group === g.id).map((i) => i.id);
-        return undoable(
-          tr("Removed the group “{name}”", { name: g.name }),
-          () => api.deleteTodoGroup(g.id),
-          async () => {
-            const n = await api.addIssueGroup({ name: g.name, color: g.color, shared: full?.shared, key: full?.key });
-            await Promise.all(members.map((id) => api.editIssue(id, { group: n.id })));
-            reload();
-          },
-        );
-      })
+    // No confirm: Z (and the toast's Undo) puts the group back on the server (same id, its to-dos in it).
+    undoable(
+      tr("Removed the group “{name}”", { name: g.name }),
+      () => api.deleteTodoGroup(g.id),
+      () => api.restoreIssueGroup(g.id).then(reload),
+    )
       .then(() => setList((l) => l.filter((x) => x.id !== g.id)))
       .catch((e: Error) => onError(e.message));
   };

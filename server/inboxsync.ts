@@ -102,7 +102,8 @@ export function sendInput(t: Pick<InboxThread, 'ext' | 'messages'>, s: InboxSour
     const r = slackReplyTarget(t, msg);
     return { ...base, channelId: r.channel, threadTs: r.threadTs, ...(how.broadcast === true ? { broadcast: true } : {}) };
   }
-  const own = (v: unknown) => (typeof v === 'string' && v.trim() ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, 2000) : undefined);
+  // Recipients as typed, never cut (the send refuses a field over COMPOSE_MAX.line first).
+  const own = (v: unknown) => (typeof v === 'string' && v.trim() ? v.replace(/[\r\n]+/g, ' ').trim() : undefined);
   const mode = how.mode === 'reply' || how.mode === 'forward' ? how.mode : undefined;
   // A forward's attachments the person kept: their numbers in the message (default all).
   const files = mode === 'forward' && Array.isArray(how.files) ? [...new Set(how.files.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 100))] : undefined;
@@ -272,21 +273,27 @@ export async function sendInCode(person: string | null, input: SendInput): Promi
 export type ComposeFields = { to?: unknown; cc?: unknown; bcc?: unknown; subject?: unknown; text?: unknown };
 /** Fields longer than this are refused, never cut: a cut address could be another real address. */
 export const COMPOSE_MAX = { line: 4000, subject: 500, text: 50_000 };
+const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
+/** The one length check of recipient fields, for every send (New mail, a reply, the outbox): refused, never cut. */
+export function recipientsTooLong(f: Pick<ComposeFields, 'to' | 'cc' | 'bcc'>): string | null {
+  return len(f.to) > COMPOSE_MAX.line || len(f.cc) > COMPOSE_MAX.line || len(f.bcc) > COMPOSE_MAX.line ? 'Too many recipients in one field.' : null;
+}
 export function composeTooLong(f: ComposeFields): string | null {
-  const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
-  if (len(f.to) > COMPOSE_MAX.line || len(f.cc) > COMPOSE_MAX.line || len(f.bcc) > COMPOSE_MAX.line) return 'Too many recipients in one field.';
+  const many = recipientsTooLong(f);
+  if (many) return many;
   if (len(f.subject) > COMPOSE_MAX.subject) return 'The subject is too long.';
   if (len(f.text) > COMPOSE_MAX.text) return 'The text is too long for one mail.';
   return null;
 }
 export function composeInput(s: InboxSource, f: ComposeFields): ComposeInput {
-  const line = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, n) : '');
+  const line = (v: unknown, n = Infinity) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, n) : '');
+  // Recipients never cut: composeTooLong refused a longer field before.
   return {
     connector: s.connector,
     account: s.account,
-    to: line(f.to, 4000),
-    ...(line(f.cc, 4000) ? { cc: line(f.cc, 4000) } : {}),
-    ...(line(f.bcc, 4000) ? { bcc: line(f.bcc, 4000) } : {}),
+    to: line(f.to),
+    ...(line(f.cc) ? { cc: line(f.cc) } : {}),
+    ...(line(f.bcc) ? { bcc: line(f.bcc) } : {}),
     subject: line(f.subject, 500),
     text: typeof f.text === 'string' ? f.text.slice(0, 50_000) : '',
   };

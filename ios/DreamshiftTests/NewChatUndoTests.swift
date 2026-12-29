@@ -18,11 +18,11 @@ final class NewChatUndoTests: XCTestCase {
             let chat = c.chat.map { NewChatUndo.Line(kind: $0.kind, hidden: $0.hidden != nil, labelKey: $0.labelKey) }
             XCTAssertEqual(NewChatUndo.wentOn(chat), c.wentOn, c.name)
         }
-        for c in file.clip { XCTAssertEqual(NewChatUndo.clip(c.text, c.max), c.out, c.name) }
+        for c in file.clip { XCTAssertEqual(UndoText.clip(c.text, c.max), c.out, c.name) }
     }
 
     func testQuote() {
-        XCTAssertEqual(NewChatUndo.quote("Fix\n the  login"), "“Fix the login”")
-        XCTAssertEqual(NewChatUndo.quote(String(repeating: "x", count: 50), max: 10), "“\(String(repeating: "x", count: 9))…”")
+        XCTAssertEqual(UndoText.quote("Fix\n the  login"), "“Fix the login”")
+        XCTAssertEqual(UndoText.quote(String(repeating: "x", count: 50), max: 10), "“\(String(repeating: "x", count: 9))…”")
     }
 }

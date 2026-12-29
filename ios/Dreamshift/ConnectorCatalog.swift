@@ -402,7 +402,7 @@ enum CatalogRules {
         out.connected = names
         return out
     }
-    /// Letters NFKD does not split, as kit/lib/letters.mjs spells them.
+    /// Letters NFKD does not split, as kit/lib/letters.mjs spells them; the cases in web/letters.cases.json hold the three to it.
     private static let spell: [Unicode.Scalar: String] = [
         "ı": "i", "ə": "a", "ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ß": "ss",
         "ħ": "h", "ŧ": "t",

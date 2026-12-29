@@ -6,7 +6,7 @@
 // runs in (asPerson); outside any person's scope it is the server's own settings.json. The name is the person's name
 // from people.json.
 import { sidebarOf } from '../web/sidesort.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import type { Sidebar } from '../web/api.ts';
 import { AGENT_TODOS, agentTodosOf, doneWindowOf, todoStyleOf, type AgentTodos, type DoneWindow, type TodoStyle } from '../web/issues.ts';
 export { AGENT_TODOS, agentTodosOf, type AgentTodos };
@@ -27,6 +27,7 @@ import { botsOn } from './bots.ts';
 import { careReportsOf, type CareReports } from './care.ts';
 import { loadTour, tourDeveloper } from './onboarding.ts';
 import { setAside } from './setaside.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 /** A folder (and everything below it) and the connectors (MCP servers) its sessions get. */
 export type McpRule = { folder: string; servers: string[] };
@@ -126,7 +127,7 @@ export function keybindingsOf(v: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
   for (const [saved, keys] of Object.entries(v as Record<string, unknown>).slice(0, 400)) {
-    // Preview became Local browser (#3658): a key saved under the old id moves along. Goes after 2027-06-30.
+    // Preview became Local browser (#3658): a key saved under the old id moves along. COMPAT-UNTIL 2027-07-01: settings saved under the Preview id
     const id = saved.replace(/^task\.preview(?=$|-)/, 'task.local-browser');
     if (id !== saved && Object.hasOwn(v, id)) continue;
     if (/^[a-z][a-z0-9-]*\.[a-z0-9-]+$/.test(id) && id.length <= 60 && typeof keys === 'string' && keys.length <= 40) out[id] = keys;
@@ -255,13 +256,11 @@ export function saveSettings(patch: Partial<Settings>, person: string | null = c
     // Only a missing file is a first save; a file that does not read is kept aside, not saved over.
     setAside(file, e);
   }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
   // Sidebar folders became projects (web/sidesort.ts `sidebarOf` reads the old shape the same way every time). The first
   // save in the new shape keeps the old one next to it, so nothing of the person's sidebar is lost and it can go back.
   const legacy = legacySidebar(raw);
   if (legacy) raw.sidebarFolders = legacy;
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify({ ...raw, ...next }, null, 2));
-  fs.renameSync(`${file}.tmp`, file);
+  writeFileAtomic(file, JSON.stringify({ ...raw, ...next }, null, 2));
   cache.set(person ?? '', next);
   // The person's open windows read their settings again at once (web/App.tsx, `settings`), also when an agent or another window changed one.
   broadcast(person ? { type: 'settings', person } : { type: 'settings' });

@@ -54,16 +54,16 @@ test('a changed command, a missing build or an unpinned agent is left for a pers
 });
 
 test('an npm agent takes the registry version with npm\'s integrity, published 3 days before', async () => {
-  const pin = { version: '0.0.35', published: '2026-11-21', npm: [{ package: 'pi-acp', version: '0.0.35', integrity: 'sha512-old' }, { package: 'pi', version: '1.8.0', integrity: 'sha512-pi' }], cmd: 'node_modules/.bin/pi-acp', pathBins: ['pi'] };
-  const listed = { date: '2026-12-22T00:00:00Z', entry: { version: '0.0.36', distribution: { npx: { package: 'pi-acp@0.0.36' } } } };
-  const r = await nextPin('pi-acp', pin, listed, TODAY, look({ 'pi-acp@0.0.36': { integrity: 'sha512-new', time: '2026-12-21T09:00:00Z' } }));
-  // The second package (the agent pi-acp starts) keeps its own pin.
-  assert.deepEqual(r.next.npm, [{ package: 'pi-acp', version: '0.0.36', integrity: 'sha512-new' }, pin.npm[1]]);
-  assert.deepEqual(r.next.pathBins, ['pi']);
-  const young = await nextPin('pi-acp', pin, listed, TODAY, look({ 'pi-acp@0.0.36': { integrity: 'sha512-new', time: '2026-12-26T09:00:00Z' } }));
+  // An adapter package that starts another agent's CLI (pathBins): the CLI's package keeps its own pin.
+  const pin = { version: '0.0.35', published: '2026-11-21', npm: [{ package: 'demo-acp', version: '0.0.35', integrity: 'sha512-old' }, { package: 'demo-cli', version: '1.8.0', integrity: 'sha512-cli' }], cmd: 'node_modules/.bin/demo-acp', pathBins: ['demo'] };
+  const listed = { date: '2026-12-22T00:00:00Z', entry: { version: '0.0.36', distribution: { npx: { package: 'demo-acp@0.0.36' } } } };
+  const r = await nextPin('demo-acp', pin, listed, TODAY, look({ 'demo-acp@0.0.36': { integrity: 'sha512-new', time: '2026-12-21T09:00:00Z' } }));
+  assert.deepEqual(r.next.npm, [{ package: 'demo-acp', version: '0.0.36', integrity: 'sha512-new' }, pin.npm[1]]);
+  assert.deepEqual(r.next.pathBins, ['demo']);
+  const young = await nextPin('demo-acp', pin, listed, TODAY, look({ 'demo-acp@0.0.36': { integrity: 'sha512-new', time: '2026-12-26T09:00:00Z' } }));
   assert.match(young.skip, /less than 3 days/);
   const other = { ...listed, entry: { ...listed.entry, distribution: { npx: { package: 'something-else@1.0.0' } } } };
-  assert.match((await nextPin('pi-acp', pin, other, TODAY, look())).skip, /by hand/);
+  assert.match((await nextPin('demo-acp', pin, other, TODAY, look())).skip, /by hand/);
 });
 
 test('a binary out of npm platform packages (Grok Build) moves with the wrapper\'s version', async () => {

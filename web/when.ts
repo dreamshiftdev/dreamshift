@@ -183,7 +183,7 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8, tr: Tr = 
   // "today 4:30" and "tomorrow 3:30" can mean the afternoon too, as "today 4" does.
   if (intent?.kind === 'wall' && intent.maybePm && intent.time) {
     const [h, mm] = intent.time;
-    const typed = new RegExp(`\\b${h}[:.]${String(mm).padStart(2, '0')}\\b(?!\\.)`);
+    const typed = new RegExp(`\\b${h}[:.h]${String(mm).padStart(2, '0')}\\b(?!\\.)`);
     add(cap(s.replace(typed, (t) => clock(h + 12, mm, `${t} PM`))), resolveReminder({ ...intent, time: [h + 12, mm] }, nowMs));
   }
 

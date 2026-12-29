@@ -30,6 +30,8 @@ import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 import { setAside } from './setaside.ts';
 import { isInside } from './safefile.ts';
+import { writeFileAtomic, writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
+import { normalizeNumber } from './phonenumber.ts';
 
 type Baileys = typeof import('baileys');
 type Socket = ReturnType<Baileys['makeWASocket']>;
@@ -72,18 +74,6 @@ const authDir = (person: string | null) => path.join(dirOf(person), 'auth');
 const configFile = (person: string | null) => path.join(dirOf(person), 'config.json');
 
 // ---------- pure helpers (tested in whatsapp.test.ts) ----------
-
-/** A phone number as WhatsApp keys it: digits with the country code ("+1 555 …" and "001555…" → "1555…"). */
-export function normalizeNumber(raw: unknown): string | null {
-  let d = String(raw ?? '').trim();
-  // "+49 (0) 170": the zero in brackets is dialled inside the country only.
-  if (/^(\+|00)/.test(d)) d = d.replace(/\(\s*0\s*\)/, '');
-  d = d.replace(/[^\d+]/g, '');
-  if (d.startsWith('+')) d = d.slice(1);
-  else if (d.startsWith('00')) d = d.slice(2);
-  d = d.replace(/\D/g, '');
-  return /^[1-9]\d{6,14}$/.test(d) ? d : null;
-}
 
 /** The phone number of a personal jid ("1555…@s.whatsapp.net", also with a device ":3"), else null (a group, a LID). */
 export function numberOfJid(jid: string | null | undefined): string | null {
@@ -148,7 +138,7 @@ export function readConfig(person: string | null): WaConfig {
   try {
     const c = JSON.parse(fs.readFileSync(file, 'utf8')) as WaConfig;
     if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error('not an object');
-    return { allow: Array.isArray(c.allow) ? c.allow.map(normalizeNumber).filter((x): x is string => !!x) : [], taskId: c.taskId ?? null, replyTo: c.replyTo ?? null, avatar: c.avatar ?? null, guests: c.guests ?? {}, invites: c.invites ?? {}, line: c.line ?? null, notes: typeof c.notes === 'string' ? c.notes : null };
+    return { allow: Array.isArray(c.allow) ? [...new Set(c.allow.map(normalizeNumber).filter((x): x is string => !!x))] : [], taskId: c.taskId ?? null, replyTo: c.replyTo ?? null, avatar: c.avatar ?? null, guests: c.guests ?? {}, invites: c.invites ?? {}, line: c.line ?? null, notes: typeof c.notes === 'string' ? c.notes : null };
   } catch (e) {
     // Only a missing file is a first start; a file that does not read is kept aside, not saved over.
     setAside(file, e);
@@ -158,10 +148,7 @@ export function readConfig(person: string | null): WaConfig {
 
 function writeConfig(person: string | null, patch: Partial<WaConfig>) {
   const next = { ...readConfig(person), ...patch };
-  fs.mkdirSync(dirOf(person), { recursive: true, mode: 0o700 });
-  const tmp = `${configFile(person)}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, configFile(person));
+  writeFileAtomic(configFile(person), JSON.stringify(next, null, 2), { mode: 0o600, dirMode: 0o700 });
   return next;
 }
 
@@ -338,6 +325,7 @@ export async function status(person: string | null): Promise<WaStatus> {
     // `qrText`: what the code holds, so the web app draws it itself (web/QrCode.tsx: sharp, full screen); `qr` stays for
     // older apps. Error correction L and the standard quiet zone of 4 modules: fewer, bigger modules, it is on a screen.
     out.qrText = c.qr;
+    // COMPAT-UNTIL 2027-07-05: older apps that show the qr image, not qrText
     out.qr = await QRCode.toDataURL(c.qr, { errorCorrectionLevel: 'L', margin: 4, width: 360 });
     // A file too, so an agent can show it on a card (media under <data>/uploads is servable).
     const dir = path.join(uploadsDir(person), 'whatsapp');
@@ -351,13 +339,14 @@ export async function status(person: string | null): Promise<WaStatus> {
       c.qrFile = path.join(dir, `${own}${randomBytes(12).toString('hex')}.png`);
     }
     const target = c.qrFile;
-    const tmp = `${target}.${randomBytes(4).toString('hex')}.tmp`;
-    await QRCode.toFile(tmp, c.qr, { errorCorrectionLevel: 'L', margin: 4, width: 480, type: 'png' });
-    // The link may have ended while it was written: then the file must not come back.
+    const png = await QRCode.toBuffer(c.qr, { errorCorrectionLevel: 'L', margin: 4, width: 480, type: 'png' });
+    // The link may have ended while it was drawn: then the file must not come back.
     if (c.qrFile === target) {
-      fs.renameSync(tmp, target);
-      out.qrFile = target;
-    } else fs.rmSync(tmp, { force: true });
+      await writeFileAtomicAsync(target, png);
+      // Or while it was written.
+      if (c.qrFile === target) out.qrFile = target;
+      else fs.rmSync(target, { force: true });
+    }
   }
   if (c?.state === 'linking' && c.code) out.code = c.code;
   return out;

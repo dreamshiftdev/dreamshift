@@ -24,12 +24,12 @@ export const refOf = (id: string): Ref => ({ id, title: getTask(id)?.title ?? id
 
 /** Adds an activity row to a task. */
 /** Another task's agent: the row reads "<text> by the agent of <link to that task>". */
-export function activity(taskId: string, act: Act, text: string, opts: { ref?: Ref; who?: string; by?: By; backToBots?: boolean } = {}) {
+export function activity(taskId: string, act: Act, text: string, opts: { ref?: Ref; who?: string; by?: By; backToBots?: boolean; ended?: string[] } = {}) {
   const foreign = opts.by?.foreign === true;
   if (foreign) text = `${text} by the agent of`;
   const ref = foreign ? opts.by?.ref : opts.ref;
   const who = foreign ? undefined : (opts.who ?? opts.by?.who);
-  return addEvent(taskId, { kind: 'activity', act, text, ...(ref ? { ref } : {}), ...(who ? { who } : {}), ...(opts.backToBots ? { backToBots: true as const } : {}) });
+  return addEvent(taskId, { kind: 'activity', act, text, ...(ref ? { ref } : {}), ...(who ? { who } : {}), ...(opts.backToBots ? { backToBots: true as const } : {}), ...(opts.ended ? { ended: opts.ended } : {}) });
 }
 
 /** The row of Back to Bots (a Bot goes idle, never archived): marked, so Undo finds it by the mark (undoBackToBots in

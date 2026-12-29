@@ -4,7 +4,7 @@
 // a title and a legend. Other kinds (3D surfaces, radar, bubble, stock) draw what they can as columns or say so.
 // Pure: the file's text only goes into the SVG escaped, colours only through the caller's checked `color`.
 import { child, find, findAll, isOn, kids, type XmlNode } from './officezip.ts';
-import { clip as cutAt } from '../web/imagerefs.ts';
+import { clip as cutAt } from '../shared/text/clip.ts';
 import { shortCount } from '../kit/lib/count.mjs';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);

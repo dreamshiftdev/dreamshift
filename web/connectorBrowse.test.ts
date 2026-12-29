@@ -15,7 +15,6 @@ import {
   isAddress,
   kindQuery,
   looksOf,
-  accountName,
   accountRequired,
   accountTitle,
   formOf,
@@ -152,18 +151,6 @@ test("another account: the form asks for its name once the service is connected,
   assert.deepEqual(missingOf({ missing: { keys: [], vars: [], account: ["docs-a"] } }), { keys: [], vars: [], clientId: false, account: ["docs-a"] });
   // A service that takes no second account never asks.
   assert.equal(accountRequired(item({ auth: key, accounts: false, connected: ["maps"] })), false);
-  // The name as Connect takes it, the same rule as the server's.
-  assert.equal(accountName(" Big Client "), "big-client");
-  assert.equal(accountName("Acme_GmbH!"), "acme-gmbh");
-  // Accents drop and letters like đ, ł and ø are spelled out; a name with no letter or digit stays empty.
-  assert.equal(accountName("Računi"), "racuni");
-  assert.equal(accountName("Đorđe"), "dorde");
-  assert.equal(accountName("Büro Süd"), "buro-sud");
-  assert.equal(accountName("Łódź"), "lodz");
-  assert.equal(accountName("Søren"), "soren");
-  assert.equal(accountName("Əli"), "ali");
-  assert.equal(accountName("Acme™"), "acmetm");
-  assert.equal(accountName("★"), "");
   assert.equal(accountTitle({ name: "linear", title: "Linear" }, "linear-acme"), "Linear · acme");
   assert.equal(accountTitle({ name: "linear", title: "Linear" }, "linear"), "Linear");
   assert.equal(accountTitle({ name: "linear", title: "Linear" }, "linear-"), "Linear");

@@ -65,7 +65,6 @@ import dev.taskdesk.mobile.SettingsTree
 import dev.taskdesk.mobile.SettingsUndo
 import dev.taskdesk.mobile.api.CsvPreview
 import dev.taskdesk.mobile.api.GithubRepos
-import dev.taskdesk.mobile.api.Issue
 import dev.taskdesk.mobile.api.IssueGroup
 import dev.taskdesk.mobile.api.IssueImportResult
 import dev.taskdesk.mobile.api.IssueImportRun
@@ -291,14 +290,14 @@ private fun GroupsBlock(call: SettingsCall, data: IssueList?, multi: Boolean, of
         if (adding.isNotBlank()) Button(onClick = { add() }, enabled = !offline, modifier = Modifier.padding(start = 8.dp)) { Text(tr("Add")) }
     }
     data.groups.firstOrNull { it.id == open }?.let { g ->
-        GroupEditor(g, data.issues, call, multi, offline, onNote, reload) { open = null }
+        GroupEditor(g, call, multi, offline, onNote, reload) { open = null }
     }
 }
 
 /** One group's editor: Name, Colour, Shared with the team (a shared server) and Remove the group. Each change is saved at
  *  once and offers Undo, like the web's. */
 @Composable
-private fun GroupEditor(g: IssueGroup, issues: List<Issue>, call: SettingsCall, multi: Boolean, offline: Boolean, onNote: (Note?) -> Unit, reload: () -> Unit, onClose: () -> Unit) {
+private fun GroupEditor(g: IssueGroup, call: SettingsCall, multi: Boolean, offline: Boolean, onNote: (Note?) -> Unit, reload: () -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var name by remember(g.id) { mutableStateOf(g.name) }
     var confirm by remember { mutableStateOf(false) }
@@ -316,14 +315,12 @@ private fun GroupEditor(g: IssueGroup, issues: List<Issue>, call: SettingsCall, 
         }
     }
     fun remove() {
-        val members = issues.filter { it.group == g.id }.map { it.id }
         scope.launch {
             runCatching { call(path, "DELETE", null) }
                 .onSuccess {
                     onNote(null); onClose(); reload()
                     SettingsUndo.record(tr("Removed the group “{name}”", "name" to g.name)) {
-                        val n = call.send<IssueGroup>("/api/issues/groups", mapOf("name" to g.name, "color" to g.color, "shared" to g.shared, "key" to g.key))
-                        members.forEach { id -> runCatching { call.send<Issue>("/api/issues/" + java.net.URLEncoder.encode(id, "UTF-8"), mapOf("group" to n.id)) } }
+                        runCatching { call.send<IssueGroup>("/api/issues/restore", mapOf("group" to g.id)) }.onFailure { onNote(failed(it)) }
                         reload()
                     }
                 }

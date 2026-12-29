@@ -23,7 +23,7 @@ import { addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, login
 import { forgetCatalog } from './connectorcatalog.ts';
 import { listTasks, updateTask } from '../store.ts';
 import { renameSourceConnector } from '../inbox.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 
 /** The signed-in person (multiplayer, a person and not an agent), or null. */
 function me(ctx: Ctx): Person | null {

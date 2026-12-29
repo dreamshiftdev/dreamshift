@@ -103,6 +103,23 @@ test('groups: a group can reclaim its previous key and ignores surrounding white
   assert.equal(issues.findIssue('ann', 'NEW-1')?.id, item.id);
 });
 
+test('Undo of a removed shared group: same id, a teammate\'s to-do back in it, one moved meanwhile stays, only once', () => {
+  const g = issues.addGroup('ann', { name: 'Launch', shared: true });
+  const hers = issues.addIssue(bob, { title: 'Write the post', group: g.id });
+  const moved = issues.addIssue(ann, { title: 'Book the room', group: g.id });
+  const place = () => issues.listIssues('ann').groups.map((x) => x.id);
+  const before = place();
+  issues.removeGroup(ann, g.id);
+  assert.equal(issues.findIssue('ann', hers.id), undefined, 'Bob\'s to-do is out of Ann\'s view');
+  issues.updateIssue(ann, moved.id, { group: 'Taskdesk' });
+  assert.throws(() => issues.restoreGroup(bob, g.id), /no longer/, 'only the person who removed it');
+  assert.equal(issues.restoreGroup(ann, g.id).id, g.id);
+  assert.deepEqual(place(), before, 'at its place in the list');
+  assert.equal(issues.findIssue('ann', hers.id)?.group, g.id);
+  assert.notEqual(issues.findIssue('ann', moved.id)?.group, g.id);
+  assert.throws(() => issues.restoreGroup(ann, g.id), /no longer/);
+});
+
 test('a to-do given away from a private group shows for the person who does it, the rest of the group stays private', () => {
   const g = issues.addGroup('ann', { name: 'Office', shared: false });
   const given = issues.addIssue(ann, { title: 'Order the printer', group: g.id, assignee: 'bob' });

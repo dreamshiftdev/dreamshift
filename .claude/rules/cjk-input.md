@@ -32,7 +32,7 @@ Where it runs today (the parse inputs):
 - Typed slash commands (`parseSlash` in `web/slash.ts`: only the name is made plain, the arguments stay as typed).
   The copy that goes to Claude Code gets its name in ASCII (`commandText`: `Chat.tsx` send, `agentWords` in
   `server/runner.ts`, `compactRequest` in `server/codexcontext.ts`); the chat still shows what was typed.
-- The phone code typed by hand (`normalizeCode` in `web/paircode.ts`, Android `PairCode.normalize`; cases in
+- The phone code typed by hand (`normalizeCode` in `web/paircode.ts`, Android and iPhone `PairCode.normalize`; cases in
   `web/paircode.cases.json`).
 - CSV import dates and priorities (`csvDate`, `dayFirstDates`, `csvPriority` in `server/issueimport.ts`).
 - Number fields: `parseNumber` (usage caps `web/CapForm.tsx`, a Bot's AI limit in `web/BotDetails.tsx`, chats at once

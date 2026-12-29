@@ -16,7 +16,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { Ctx } from './ctx.ts';
 import { viaUnixSocket } from './identity.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { DATA_DIR, broadcast } from './store.ts';
 import { macAgentFilter } from './macrules.ts';
 import { TabClaims } from './tabclaims.ts';
@@ -24,6 +24,7 @@ import { readCapped } from './routes/router.ts';
 import { CHROME_BETA_ID, CHROME_STORE_ID, LEGACY_STORE_ID, type StoreChannel } from './chromestore.ts';
 import { CdpCaller, Redactor, USES_TAB } from './cdpmux.ts';
 import { fillTab, type FillRequest, type FillResult } from './loginfill.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const EXT_SRC_DIR = path.join(ROOT, 'chrome-extension', 'extension');
@@ -43,11 +44,7 @@ function loadTokens(): SavedTokens {
 }
 
 function saveTokens(data: SavedTokens) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = `${FILE()}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
-  fs.chmodSync(tmp, 0o600);
-  fs.renameSync(tmp, FILE());
+  writeFileAtomic(FILE(), JSON.stringify(data, null, 2), { mode: 0o600 });
 }
 
 /** Existing bridge token for `person`, or null when none has been created yet. */

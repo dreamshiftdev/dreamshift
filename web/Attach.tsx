@@ -10,11 +10,10 @@ import { Button, Count, CloseX, IconButton } from "./ui.tsx";
 import { canRetry, sendFile, uploadErrorText } from './uploadfile.ts';
 import { reportError } from './errors.ts';
 import { escUsed } from './typing.ts';
+import { sizeText } from './sizetext.ts';
 
 /** `pick`: an element picked in the local browser (picker.ts); the image is its screenshot. */
 type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string; retry?: boolean; pick?: Picked; pickOnly?: boolean };
-
-const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 /** What the composer does when images come and go: put "[image #n]" into its text, take it out again (imagerefs.ts). */
 /** `onDrop`: files were dropped on the zone; called before they are added, so the composer can take the focus first
@@ -303,7 +302,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const chips = items.length ? (
     <div className="attach-row">
       {items.map((it) => {
-        const status = it.error ?? (it.upload ? (it.size ? kb(it.size) : '') : tr('Uploading…'));
+        const status = it.error ?? (it.upload ? (it.size ? sizeText(it.size) : '') : tr('Uploading…'));
         if (it.preview && it.pick) {
           // An element picked in the local browser reads as an element (its name), with its screenshot as the thumbnail.
           const n = images.indexOf(it);

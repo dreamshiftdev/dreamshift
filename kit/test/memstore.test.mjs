@@ -211,7 +211,7 @@ test('save refuses: wrong type, no why for feedback, secrets, near duplicates (u
   const { store } = fresh()
   assert.throws(() => store.save({ ...fb, type: 'misc' }), /type must be/)
   assert.throws(() => store.save({ ...fb, why: undefined }), /needs a why/)
-  assert.throws(() => store.save({ type: 'reference', description: 'Stripe key', body: 'The key is sk-live-abcdefghijklmnopqrstuvwxyz123' }), /secret|API key/i)
+  assert.throws(() => store.save({ type: 'reference', description: 'Stripe key', body: `The key is ${['sk', 'live', 'abcdefghijklmnopqrstuvwxyz123'].join('_')}` }), /secret|Stripe key/i)
   assert.throws(() => store.save({ type: 'reference', description: 'x', body: 'x'.repeat(LIMITS.body + 1) }), /longer than/)
   store.save(fb)
   assert.throws(() => store.save({ ...fb, name: 'other-name', description: 'Merge Taskdesk PRs without asking once CI is green' }), /nearly the same: "merge-taskdesk-prs/)
