@@ -11,12 +11,13 @@ enum SearchMatch {
         var to: [Int] = []
     }
 
-    /// Letters that do not come apart under NFD, the final sigma, the apostrophes ’ and ʼ, and Lao and Thai letters also typed as two (kit/lib/fold.mjs SPECIAL).
+    /// Letters that do not come apart under NFD, the final sigma, the apostrophes ’ and ʼ, Lao and Thai letters also typed as two, and the Arabic-script pairs ی/ى→ي, ک→ك, ة→ه (kit/lib/fold.mjs SPECIAL).
     private static let special: [UInt32: String] = [
         0xDF: "ss", 0x1E9E: "ss", 0xE6: "ae", 0xC6: "ae", 0x153: "oe", 0x152: "oe", 0xF8: "o", 0xD8: "o", 0x142: "l", 0x141: "l",
         0x111: "d", 0x110: "d", 0xF0: "d", 0xD0: "d", 0xFE: "th", 0xDE: "th", 0x131: "i", 0x130: "i", 0x3C2: "\u{3C3}",
         0x2019: "'", 0x2BC: "'",
         0xEB3: "\u{ECD}\u{EB2}", 0xEDC: "\u{EAB}\u{E99}", 0xEDD: "\u{EAB}\u{EA1}", 0xE33: "\u{E4D}\u{E32}",
+        0x6CC: "\u{64A}", 0x649: "\u{64A}", 0x6A9: "\u{643}", 0x629: "\u{647}",
     ]
 
     /// Lao and Thai "am" with a tone mark: the tone before the ring (kit/lib/fold.mjs toneFirst).
@@ -29,8 +30,19 @@ enum SearchMatch {
         return u
     }
 
-    /// The combining accents NFD splits off Latin, Greek and Cyrillic letters; only these are dropped.
-    private static func isAccent(_ u: UInt32) -> Bool { u >= 0x300 && u <= 0x36F }
+    /// The combining accents NFD splits off Latin, Greek and Cyrillic letters, and the Arabic vowel and hamza marks; only
+    /// these are dropped (kit/lib/fold.mjs isAccent).
+    private static func isAccent(_ u: UInt32) -> Bool { (0x300...0x36F).contains(u) || (0x64B...0x65F).contains(u) || u == 0x670 }
+
+    /// Invisible format characters (Cf: zero-width non-joiner and joiner, bidi marks, soft hyphen) and the Arabic
+    /// tatweel, dropped in every script (kit/lib/fold.mjs isInvisible).
+    private static func isInvisible(_ s: Unicode.Scalar) -> Bool { s.value == 0x640 || s.properties.generalCategory == .format }
+
+    /// A decimal digit of any script past ASCII as its ASCII digit (۴ → 4), else nil (kit/lib/fold.mjs digitValue).
+    private static func asciiDigit(_ c: Unicode.Scalar) -> String? {
+        guard c.value > 0x7F, c.properties.numericType == .decimal, let v = c.properties.numericValue else { return nil }
+        return String(Int(v))
+    }
 
     /// Whitespace, the same list on every platform (kit/lib/fold.mjs isSpace).
     static func isSpace(_ u: UInt32) -> Bool {
@@ -48,11 +60,13 @@ enum SearchMatch {
     }
 
     /// One character (a code point, or a half-width katakana with its voicing mark) folded (kit/lib/fold.mjs foldChar):
-    /// compatibility forms as their plain letter (NFKD/NFKC), accents off, special letters spelled out, lower case.
+    /// compatibility forms as their plain letter (NFKD/NFKC), accents off, invisible format characters dropped, digits of
+    /// every script as ASCII digits, special letters spelled out, lower case.
     private static func foldPiece(_ piece: [Unicode.Scalar]) -> String {
         let s = piece[0]
         if piece.count == 1, let sp = special[s.value] { return sp }
         if isSpace(s.value) { return " " }
+        if piece.count == 1, isInvisible(s) { return "" }
         let one = string(piece)
         // Hangul compatibility jamo (what a Korean keyboard types alone) stay: NFKC would make them conjoining jamo.
         if (0x3131...0x318E).contains(s.value) { return one }
@@ -64,7 +78,7 @@ enum SearchMatch {
             ? Array(one.precomposedStringWithCompatibilityMapping.precomposedStringWithCanonicalMapping.unicodeScalars) : bare
         var out = ""
         for c in base {
-            if let sp = special[c.value] { out += sp } else { out += string([c]).lowercased() }
+            if let sp = special[c.value] { out += sp } else if let digit = asciiDigit(c) { out += digit } else { out += string([c]).lowercased() }
         }
         return out
     }
