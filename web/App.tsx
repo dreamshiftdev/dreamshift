@@ -5,6 +5,7 @@ import { DrawerHead, FrameNav, SideBrand, SideNewChat, SideViews } from "./SideC
 import { BotDetails, BotTopBento, type BentoViewKind } from "./BotDetails.tsx";
 import type { AskGoal } from "./BotGoal.tsx";
 import { expression } from "./botface.ts";
+import { hasNewLimit, readLimitSeen } from "./limitseen.ts";
 import { ariaKeys, keyText, isPanelKey, modKey, numberKey, onlyModKey } from "./keys.ts";
 import { buildBotSidebar, isModHoldEnd, isModHoldKey, jumpDigit, jumpIndexMap, jumpLabel, MOD_HOLD_DELAY_MS, type BotFolderNode } from "./sidejump.ts";
 import { environmentsAction } from "./envaction.ts";
@@ -2737,9 +2738,11 @@ export function App() {
   useEffect(() => {
     if (!loaded || !setupLoaded) return;
     const ids = new Set(limited.map((t) => t.id));
-    const seen = limitSeen.current;
+    // After a reload the hits from before it are in the browser's storage: they are not new.
+    const seen = limitSeen.current ?? readLimitSeen(store.get("limitSeen"));
     limitSeen.current = ids;
-    if (![...ids].some((id) => !seen?.has(id))) return;
+    store.set("limitSeen", JSON.stringify([...ids]));
+    if (!hasNewLimit(ids, seen)) return;
     // Server mode switches the account by itself at a limit: a short notice, never a window that opens on its own.
     // No model connected at all (#1361): no usage limit to wait for, the same words as the chat's banner.
     if (server && limited.every((t) => t.limitNoModel)) flash(tr("No AI model is connected yet · ⇧A connect a model"));
