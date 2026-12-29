@@ -190,9 +190,9 @@ item's vault is open, every field is sealed again to the target vault for a new 
 `/api/vault/passwords/item` and the old one leaves its vault (`/api/vault/passwords/delete` with `moved: true`), so
 importing its file again does not bring it back there, as after a move on the web. The item's earlier versions go along
 only in a move on the web. Into or out of a protected vault it asks for Face ID (Android: fingerprint, face or the
-screen lock) first. Move to a protected vault… is the web's
-guided split: `GET /api/passwords/<slug>/suggestions` (only the suggestions; the phone listener does not allow the
-item list) and `POST /api/passwords/move-many`, offered on a free vault's page and right after an import into one.
+screen lock) first. Move to a protected vault… is the web's guided split: `GET /api/passwords/<slug>/suggestions` (only
+the suggestions; the phone listener does not allow the item list) and `POST /api/passwords/move-many`, offered on a free
+vault's page and right after an import into one.
 
 AutoFill (`ios/DreamshiftAutoFill`): the app saves the vaults as last seen (sealed fields only) and its Secure Enclave
 key's blob (usable only on that phone, only after Face ID) into a Keychain group it shares with the extension
