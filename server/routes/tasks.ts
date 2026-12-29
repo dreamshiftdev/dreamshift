@@ -250,6 +250,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
     return { newTaskId: twin.id };
   }
   const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || clip(then.reply.split('\n')[0], 80), place: task.place, parentTaskId: task.id, ...(route ? { route } : {}), ...origin(ctx, task.owner) });
+  if (!stayInProject(task, next)) return { error: 'Could not save the chat in this project.' };
   // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
   updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt, ...(ctx.person ? { by: ctx.person } : {}) } });
   if (then.askId) patchEvent(task.id, then.askId, { answered: true });
@@ -437,6 +438,15 @@ function joinProject(taskId: string, projectId: string, person: string | null): 
     console.error('[projects] could not save chat membership:', e instanceof Error ? e.message : e);
     return false;
   }
+}
+
+/** A chat started from another one (a fork, a split, a "new" next step, a reminder's follow-up) goes into the project of
+ *  the chat it comes from (a side chat: its main chat's), in the new chat's owner's sidebar: its agent gets the same
+ *  instructions, chats and files. False: that could not be saved, and the new chat is gone again. */
+function stayInProject(from: Task, next: Task): boolean {
+  const owner = next.owner ?? null;
+  const project = chatProject(getSettings(owner).sidebar, from);
+  return !project || joinProject(next.id, project.id, owner);
 }
 
 /** Multiplayer: who a new task belongs to and who started it (a person, or the agent of a task). Single-user:
@@ -1001,6 +1011,10 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
 (Split off from the Dreamshift chat “${task.title}” (${task.id}), which keeps the rest.)`;
   // Same folder, same person: the person's click started it.
   const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: p.title, place: task.place, parentTaskId: task.id, ...(route ? { route } : {}), ...origin(ctx, task.owner) });
+  if (!stayInProject(task, next)) {
+    patchEvent(task.id, card.id, { answered: undefined });
+    return { status: 500, body: { error: 'Could not save the chat in this project.' } };
+  }
   void sendAs(ctx, next.id, prompt, 'continue');
   void summarize(next.id);
   activity(task.id, 'split', 'Split off', { ref: refOf(next.id) });
@@ -1703,6 +1717,7 @@ export function register(router: Router) {
                 const prompt = `${withNote(st.prompt ?? '', freshNote)}\n\n(Follow-up from the Dreamshift chat "${task.title}".)`;
                 // The follow-up runs in the same folder, so it belongs to the same person (whoever picked the step).
                 const next = createTask({ prompt, cwd: task.cwd, provider: m.want, model: m.model, title: st.label, place: task.place, ...(m.route ? { route: m.route } : {}), ...origin(ctx, task.owner) });
+                if (!stayInProject(task, next)) return json(res, 500, { error: 'Could not save the chat in this project.' });
                 void sendAs(ctx, next.id, prompt, 'continue');
                 void summarize(next.id);
                 newTaskIds.push(next.id);
@@ -2353,10 +2368,7 @@ export function register(router: Router) {
           if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this chat does not exist any more.' });
           const session = await forkAt(task.id, ev.id);
           const next = createTask({ id: typeof body.id === 'string' ? body.id : undefined, prompt: task.prompt, cwd: task.cwd, provider: task.provider ?? 'claude', model: task.model, title: forkedTitle(task.title), place: task.place, parentTaskId: task.id, ...origin(ctx, task.owner) });
-          // It stays in the project of the chat it comes from: its agent gets the same instructions, chats and files.
-          const owner = next.owner ?? null;
-          const project = chatProject(getSettings(owner).sidebar, task);
-          if (project && !joinProject(next.id, project.id, owner)) return json(res, 500, { error: 'Could not save the chat in this project.' });
+          if (!stayInProject(task, next)) return json(res, 500, { error: 'Could not save the chat in this project.' });
           copyEvents(task.id, next.id, ev.id);
           addEvent(next.id, forkedFromNote(task.title, clip(ev.text.split('\n')[0], 80)));
           updateTask(next.id, {
