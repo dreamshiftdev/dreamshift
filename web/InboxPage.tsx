@@ -30,6 +30,7 @@ import {
   channelName,
   initials,
   GROUPS,
+  THREAD_STATES,
   lastAt,
   neighbour,
   sourceName,
@@ -419,23 +420,31 @@ export function InboxList(props: {
   const sources = data?.sources ?? [];
   // A channel that was removed since falls back to All.
   const src = source && sources.some((s) => s.id === source) ? source : null;
-  // Done and snooze act at once, like Superhuman: the row fades and folds up (`leaving`, 150 ms, css/inbox-split.css
-  // `.ib-row-wrap.leaving`), then stays hidden (`gone`) until the server's list no longer has it in this view; the
-  // cursor is on the next row from the first frame. A failed call brings the row back.
+  // Done and snooze act at once, like Superhuman: a row that leaves this view fades and folds up (`leaving`, 150 ms,
+  // css/inbox-split.css `.ib-row-wrap.leaving`), then stays hidden (`gone`) until the server's list catches up.
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
-  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const [gone, setGone] = useState<ReadonlyMap<string, { key: string; state: InboxThread["state"]; snoozeUntil: number | null; updatedAt: number }>>(new Map());
   const hiddenVer = useHiddenVersion();
   const shownAll = useMemo(() => (view === "channels" || view === "scheduled" ? [] : view === "inbox" ? noReplyFirst(viewThreads(threads, "inbox", now, src), outbox?.followups ?? []) : viewThreads(threads, view, now, src)), [threads, view, now, src, outbox]);
+  const listStateRef = useRef<{ key: string; threads: ReadonlyMap<string, InboxThread> }>({ key: "", threads: new Map() });
+  const listKey = `${view}\0${src ?? ""}`;
+  listStateRef.current = { key: listKey, threads: new Map(shownAll.map((t): [string, InboxThread] => [t.id, t])) };
   useEffect(() => {
-    // The server caught up: forget hidden rows it no longer lists here (a thread that comes back shows again).
+    // The server caught up or changed the thread elsewhere: forget the hide so a restored thread shows again.
     setGone((g) => {
       if (!g.size) return g;
-      const ids = new Set(shownAll.map((t) => t.id));
-      const next = new Set([...g].filter((id) => ids.has(id)));
+      const byId = new Map(shownAll.map((t): [string, InboxThread] => [t.id, t]));
+      const next = new Map(
+        [...g].filter(([id, mark]) => {
+          if (mark.key !== listKey) return true;
+          const thread = byId.get(id);
+          return !!thread && thread.state === mark.state && (thread.snoozeUntil ?? null) === mark.snoozeUntil && thread.updatedAt === mark.updatedAt;
+        }),
+      );
       return next.size === g.size ? g : next;
     });
-  }, [shownAll]);
-  const list = useMemo(() => shownAll.filter((t) => !gone.has(t.id) && !isThreadHidden(t)), [shownAll, gone, hiddenVer]);
+  }, [shownAll, listKey]);
+  const list = useMemo(() => shownAll.filter((t) => gone.get(t.id)?.key !== listKey && !isThreadHidden(t)), [shownAll, gone, listKey, hiddenVer]);
   // Keys and the cursor skip rows on their way out.
   const live = useMemo(() => list.filter((t) => !leaving.has(t.id)), [list, leaving]);
   const byId = useMemo(() => new Map(sources.map((s) => [s.id, s])), [sources]);
@@ -455,7 +464,7 @@ export function InboxList(props: {
       // Z brings the row back at once, also before the server's list caught up.
       const back = () => {
         setGone((g) => {
-          const n = new Set(g);
+          const n = new Map(g);
           n.delete(t.id);
           return n;
         });
@@ -468,28 +477,53 @@ export function InboxList(props: {
         call().catch((e: Error) => flash(e.message));
         return;
       }
+      const state = THREAD_STATES.find((value) => value === fields.state) ?? t.state;
+      const snoozeUntil = fields.snoozeUntil === undefined ? t.snoozeUntil : fields.snoozeUntil ?? undefined;
+      const remains =
+        (view === "inbox" || view === "done" || view === "snoozed") &&
+        viewThreads([{ ...t, state, snoozeUntil }], view, now, src).some((thread) => thread.id === t.id);
+      if (remains || (view !== "inbox" && view !== "done" && view !== "snoozed")) {
+        flash(ok, { undo: true });
+        call().catch((e: Error) => flash(e.message));
+        return;
+      }
       setCursor(neighbour(live, t.id));
       setLeaving((l) => new Set(l).add(t.id));
       const ms = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 150;
+      let animationDone = false;
+      let requestSucceeded = false;
+      const hideIfStillHere = () => {
+        const current = listStateRef.current;
+        const thread = current.threads.get(t.id);
+        if (!animationDone || !requestSucceeded || current.key !== listKey || !thread) return;
+        setGone((g) => new Map(g).set(t.id, { key: listKey, state: thread.state, snoozeUntil: thread.snoozeUntil ?? null, updatedAt: thread.updatedAt }));
+      };
       window.setTimeout(() => {
-        setGone((g) => new Set(g).add(t.id));
+        animationDone = true;
         setLeaving((l) => {
           const n = new Set(l);
           n.delete(t.id);
           return n;
         });
+        hideIfStillHere();
       }, ms);
       flash(ok, { undo: true });
-      call().catch((e: Error) => {
-        setGone((g) => {
-          const n = new Set(g);
-          n.delete(t.id);
-          return n;
+      call()
+        .then(() => {
+          requestSucceeded = true;
+          hideIfStillHere();
+        })
+        .catch((e: Error) => {
+          setGone((g) => {
+            if (g.get(t.id)?.key !== listKey) return g;
+            const n = new Map(g);
+            n.delete(t.id);
+            return n;
+          });
+          flash(e.message);
         });
-        flash(e.message);
-      });
     },
-    [live, flash],
+    [live, flash, view, now, src, listKey],
   );
   /** The agent icon (and A): opens the conversation with the cursor in its own agent's reply box. */
   const askRow = useCallback(
