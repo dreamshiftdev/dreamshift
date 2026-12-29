@@ -132,6 +132,7 @@ export const AGENTS: AcpAgentSpec[] = [
     label: 'OpenCode',
     vendor: 'open',
     bin: 'opencode',
+    homeBins: ['.opencode/bin'],
     system: sys('opencode', 'opencode'),
     args: ['acp'],
     // Its update check (and upgrade) at the start of its own terminal app. No telemetry of its own; its free Zen models

@@ -428,6 +428,34 @@ test('Grok Build: xAI\'s agent, full access only in turns (one-shots stay read o
   }
 });
 
+test('OpenCode is found in its own installer\'s ~/.opencode/bin on a single-user computer', async () => {
+  const spec = agentSpec('opencode')!;
+  assert.equal(spec.bin, 'opencode');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-opencode-'));
+  const fixture = path.join(home, '.opencode/bin/opencode');
+  const emptyPath = path.join(home, 'empty-path');
+  const was = { HOME: process.env.HOME, PATH: process.env.PATH, BIN: process.env.TASKDESK_ACP_OPENCODE_BIN };
+  try {
+    fs.mkdirSync(path.join(home, '.local/bin'), { recursive: true });
+    fs.mkdirSync(path.dirname(fixture), { recursive: true });
+    fs.mkdirSync(emptyPath);
+    fs.writeFileSync(fixture, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    process.env.HOME = home;
+    process.env.PATH = emptyPath;
+    delete process.env.TASKDESK_ACP_OPENCODE_BIN;
+    const { acpBin } = await import('./acpprobe.ts');
+    assert.equal(acpBin(spec), fixture);
+  } finally {
+    if (was.HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = was.HOME;
+    if (was.PATH === undefined) delete process.env.PATH;
+    else process.env.PATH = was.PATH;
+    if (was.BIN === undefined) delete process.env.TASKDESK_ACP_OPENCODE_BIN;
+    else process.env.TASKDESK_ACP_OPENCODE_BIN = was.BIN;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('readPlan: Grok Build\'s _x.ai/billing gives the plan and its weekly usage', () => {
   const raw = { config: { creditUsagePercent: 37, currentPeriod: { type: 'USAGE_PERIOD_TYPE_WEEKLY', start: '2026-12-12T14:33:16.225+00:00', end: '2026-12-19T14:33:16.225+00:00' }, prepaidBalance: { val: 0 } }, subscription_tier: 'SuperGrok' };
   assert.deepEqual(readPlan('xai-billing', raw), { tier: 'SuperGrok', usage: [{ group: 'SuperGrok', window: 'week', pct: 37, resetsAt: Date.parse('2026-12-19T14:33:16.225Z') }] });
