@@ -37,7 +37,7 @@ const MAX_TEXT = 6000
 const OWN_PREFIX = /^\s*(You are the (?:Dreamshift|Taskdesk)|\[(?:Dreamshift|Taskdesk)|You name and summari[sz]e|You summari[sz]e task requests|You pick the working folder for a new (?:task|chat)|\{"action"|Reply with exactly: Signed in to Antigravity)/
 
 /** A Codex user message that is context the CLI adds, not what the person typed. */
-const CODEX_CONTEXT = /^\s*(<environment_context>|<user_instructions>|<permissions|<user_shell_command>|<turn_aborted>|# AGENTS\.md|<INSTRUCTIONS>)/
+const CODEX_CONTEXT = /^\s*(<environment_context>|<recommended_plugins>|<user_instructions>|<permissions|<user_shell_command>|<turn_aborted>|# AGENTS\.md|<INSTRUCTIONS>)/
 
 // Codex Apps can send a page event with no page selected. Keep the whole message
 // if it contains a request, a populated field or an unrecognised payload.
