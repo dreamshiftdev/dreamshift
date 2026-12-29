@@ -1,10 +1,10 @@
-// A message's Markdown ends a bare address as every link finder does (markedLinkEnd in web/urlfind.ts). The phones run
+// A message's Markdown ends a bare address as every link finder does (markedLinkEnd in web/urlfind-marked.ts). The phones run
 // the same "markdown" list of web/urlfind.cases.json (AttachmentsTests, MarkdownTest).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Marked } from 'marked';
-import { markedLinkEnd } from './urlfind.ts';
+import { markedLinkEnd } from './urlfind-marked.ts';
 
 const text = (h: string) => h.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const html = (s: string) => new Marked({ gfm: true, breaks: true }, markedLinkEnd).parseInline(s, { async: false });

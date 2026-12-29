@@ -97,3 +97,8 @@ test('the ASCII signs after an address are one rule in every finder (urlEnd)', (
   assert.equal(urlEnd('https://example.com/?state=ab_'), 'https://example.com/?state=ab_');
   assert.equal(urlEnd('https://example.com/a_~', true), 'https://example.com/a');
 });
+
+test('urlfind.ts imports nothing: server code loads it where no packages are installed (the Windows import test)', () => {
+  const src = readFileSync(new URL('./urlfind.ts', import.meta.url), 'utf8');
+  assert.deepEqual(src.match(/^\s*import\s.*$/gm) ?? [], []);
+});

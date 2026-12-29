@@ -13,7 +13,7 @@ import { OPEN_FILE_EVENT, type OpenFileDetail } from './filetree.ts';
 import { chatPathOf } from './chatpath.ts';
 import { splitStreamed } from './streamsplit.ts';
 import { twoTildes } from './strike.ts';
-import { markedLinkEnd } from './urlfind.ts';
+import { markedLinkEnd } from './urlfind-marked.ts';
 
 marked.setOptions({ gfm: true, breaks: true });
 marked.use(twoTildes, markedLinkEnd, textTags);

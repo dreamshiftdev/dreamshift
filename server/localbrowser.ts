@@ -26,7 +26,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { Marked, type Tokens } from 'marked';
-import { markedLinkEnd } from '../web/urlfind.ts';
+import { markedLinkEnd } from '../web/urlfind-marked.ts';
 import { headingCss } from '../shared/contracts/headings.gen.ts';
 import { pickInPage } from '../web/picker.ts';
 import { quietInPage } from '../web/quiet.ts';
