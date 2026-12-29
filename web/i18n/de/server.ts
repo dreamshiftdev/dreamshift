@@ -634,6 +634,7 @@ export const DE_SERVER: Record<string, string> = {
   'Commands run from the Dreamshift app.': 'Befehle laufen aus der Dreamshift-App.',
   'A passkey approval waits in the Dreamshift app.': 'Eine Passkey-Freigabe wartet in der Dreamshift-App.',
   '{label} waits in the Dreamshift app.': '{label} wartet in der Dreamshift-App.',
+  'Answer in the Dreamshift app.': 'Antworte in der Dreamshift-App.',
   'A sign-in waits in the Dreamshift live view:': 'Eine Anmeldung wartet in der Live-Ansicht von Dreamshift:',
   'Next:': 'Weiter:',
   'Tap a step to go on.': 'Tippe auf einen Schritt, um weiterzumachen.',

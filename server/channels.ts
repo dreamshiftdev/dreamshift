@@ -28,6 +28,7 @@ import { publicHosts } from './mode.ts';
 import { meshName } from './routes/router.ts';
 import { isMultiplayer, getPerson } from './people.ts';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type ChatEvent, type Task } from './store.ts';
+import { openCards } from './stack.ts';
 import { joinVoice, saveVoice, voiceResult } from './voice.ts';
 import { agentEntry, appendChat } from './chatlog.ts';
 import { MEDIA_MAX, MEDIA_TYPES, mediaProblem, mediaReadableFor, uploadsDir, writeUnique } from './routes/media.ts';
@@ -552,13 +553,19 @@ export function cardDone(ev: DoneEv, buttons = false, lang: Language = 'en'): st
   return lines.join('\n');
 }
 
+/** The line under a card that only the app answers. */
+const inApp = (lang: Language) => `_${serverTextIn(lang, 'Answer in the Dreamshift app.')}_`;
+
 /** What an event of the chat task sends (markdown, media, a card's choices), or null. */
 /** `before`: the agent's text right before the event (`textBefore`); a card that only repeats it leaves its question out. */
 export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en', before: string | null = null): { text: string; media: string[]; choices?: { label: string }[]; card?: string } | null {
   if (ev.hidden) return null;
   if (ev.kind === 'assistant') return ev.text.trim() ? { text: ev.text, media: [] } : null;
   if (ev.kind === 'ask') {
-    if (ev.deciding || ev.proposal) return null;
+    // Of Dreamshift's own cards only a command on the computer goes out: the agent waits for it. The others (a split, a merge, …) stay in the app.
+    if (ev.deciding || (ev.proposal && ev.proposal.kind !== 'mac')) return null;
+    // No choices: no reply here answers it (`openAsk`).
+    if (ev.proposal) return { text: `❓ ${serverTextIn(lang, ev.question)}\n\n${inApp(lang)}`, media: [] };
     // Several questions: no buttons, since one tap would close the card, and never shortened, since only its text shows the choices.
     const several = !!ev.more?.length;
     const opts = several ? [] : ev.options.filter((o) => o.kind !== 'remind');
@@ -568,6 +575,10 @@ export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en'
     if (ev.deciding) return null;
     const steps = (ev.nextSteps ?? []).filter((s) => s.kind !== 'remind');
     return { text: cardDone(ev, buttons, lang), media: ev.media ?? [], ...(steps.length ? { choices: steps.map((s) => ({ label: s.label })), card: ev.id } : {}) };
+  }
+  if (ev.kind === 'stack') {
+    const n = openCards(ev).length;
+    return n ? { text: `🗂 ${serverTextIn(lang, `${n === 1 ? '1 decision waits' : `${n} decisions wait`}: ${ev.title}`)}\n\n${inApp(lang)}`, media: [] } : null;
   }
   if (ev.kind === 'error') return { text: `⚠️ ${ev.text}`, media: [] };
   return null;

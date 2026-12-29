@@ -65,6 +65,23 @@ test('a question card goes out when it opens (ask_user opens it with an update),
   assert.equal(sent.length, 1, 'neither again nor once answered');
 });
 
+test('a card only the app answers (a command on the computer, a decision stack) says so once, without buttons', async () => {
+  sent.length = 0;
+  const mac = addAsk({ question: 'Run this on your computer? List your downloads.', options: [{ label: 'Run on my computer' }], proposal: { kind: 'mac' } });
+  const card = (id: string) => ({ id, question: 'Answer the landlord?', options: [{ label: 'Draft' }, { label: 'Later' }], links: [], state: 'open' as const, rev: 1 });
+  const stack = store.addEvent(task.id, { kind: 'stack', title: 'Mails to sort', cards: [card('m1'), card('m2')] });
+  store.patchEvent(task.id, stack.id, { cards: [card('m1')] });
+  store.patchEvent(task.id, mac.id, { answered: true });
+  await until('both lines go out', () => sent.length >= 2);
+  await settle();
+  assert.deepEqual(sent.map((m) => [m.parts.join('\n'), m.choices]), [
+    ['❓ Run this on your computer? List your downloads.\n\n_Answer in the Dreamshift app._', undefined],
+    ['🗂 2 decisions wait: Mails to sort\n\n_Answer in the Dreamshift app._', undefined],
+  ]);
+  const split = askEv({ question: 'Split this chat?', options: [], proposal: { kind: 'split', title: 'Other', brief: 'b' } });
+  assert.equal(ch.outgoingMd(split), null, 'a suggestion stays in the app');
+});
+
 test('a card answered or replaced takes no pick from its old button', async () => {
   const open = addAsk({ question: 'Now?', options: [{ label: 'Yes' }] });
   assert.equal(ch.cardOpen(null, open.id), true);
