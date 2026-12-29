@@ -12,6 +12,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { browserTabsReady, tabForUrl } from './tabpick.ts';
 import { altGrText } from './keys.ts';
 import { isTyping, escUsed } from './typing.ts';
+import { videoRetry, videoStep } from './videoretry.ts';
 import { recordCant } from './undo.ts';
 import { Count, Button, CloseX, Dot, IconButton, Notice, Skeleton } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -142,6 +143,8 @@ export function ServerBrowser({
   const pc = useRef<RTCPeerConnection | null>(null);
   /** The tab whose video the server ended (rtc-end: it cannot be captured); another tab starts the video again. */
   const videoEndedOn = useRef<string | null>(null);
+  /** The video's retry rule (web/videoretry.ts): its one timer, and the starts since it last showed. */
+  const [liveRetry] = useState(() => videoRetry());
   // The live view as video (WebRTC, server/livevideo.ts); the JPEG pictures stay as the fallback until it plays.
   const [videoOn, setVideoOn] = useState(false);
   // The server's Chrome has a real window (videoFit): its video follows Fit's size, so the video stays on with Fit.
@@ -289,18 +292,33 @@ export function ServerBrowser({
   );
 
   const stopVideo = useCallback(() => {
+    liveRetry.stop();
     pc.current?.close();
     pc.current = null;
     setVideoOn(false);
-  }, []);
+  }, [liveRetry]);
+
+  /** A picture of the video is there: the video replaces the JPEG pictures, here and on the server. */
+  const showVideo = useCallback(() => {
+    // Closing a connection that never had a picture also fires onPlaying, with nothing to show.
+    if (pc.current?.connectionState !== 'connected') return;
+    liveRetry.shown();
+    setVideoOn(true);
+    framedRef.current = true;
+    setFramed(true);
+    send({ t: 'rtc-playing', on: true });
+  }, [send, liveRetry]);
 
   /** Asks the server for video; it sends an offer (and ICE candidates) back as {t:'rtc'}. */
   const startVideo = useCallback(
     (s: WebSocket) => {
       if (typeof RTCPeerConnection === 'undefined') return;
-      pc.current?.close();
+      stopVideo();
       const p = new RTCPeerConnection();
       pc.current = p;
+      // A new connection after a growing wait. The old one stays in pc until then: it may heal, and stopVideo (hidden,
+      // Fit, rtc-end, socket closed) also ends the wait.
+      const restart = () => startVideo(s);
       p.onicecandidate = (e) => {
         if (e.candidate && s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ t: 'rtc', candidate: e.candidate.toJSON() }));
       };
@@ -312,14 +330,22 @@ export function ServerBrowser({
       };
       p.onconnectionstatechange = () => {
         if (p !== pc.current) return;
-        if (p.connectionState === 'failed' || p.connectionState === 'closed' || p.connectionState === 'disconnected') {
+        const step = videoStep(p.connectionState);
+        if (step === 'show') {
+          liveRetry.started(restart);
+          // Back after a short drop: the element never stopped playing, so its onPlaying does not come again. Its next
+          // picture shows it: until then it still has the one from before the drop.
+          video.current?.requestVideoFrameCallback?.(showVideo);
+        } else if (step === 'restart') {
           setVideoOn(false);
           if (s.readyState === WebSocket.OPEN) s.send(JSON.stringify({ t: 'rtc-playing', on: false }));
+          liveRetry.dropped(restart);
         }
       };
       s.send(JSON.stringify({ t: 'rtc-start' }));
+      liveRetry.started(restart);
     },
-    [],
+    [showVideo, stopVideo, liveRetry],
   );
 
   const onRtc = useCallback(async (s: WebSocket, m: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit | null }) => {
@@ -453,6 +479,7 @@ export function ServerBrowser({
     return () => {
       closed = true;
       if (retry) clearTimeout(retry);
+      stopVideo();
       ws.current?.close();
     };
     // startUrl only matters for the first connection
@@ -1120,13 +1147,7 @@ export function ServerBrowser({
             playsInline
             autoPlay
             style={videoOn ? undefined : { opacity: 0, pointerEvents: 'none' }}
-            onPlaying={() => {
-              if (videoOnRef.current) return;
-              setVideoOn(true);
-              framedRef.current = true;
-              setFramed(true);
-              send({ t: 'rtc-playing', on: true });
-            }}
+            onPlaying={showVideo}
             onPointerDown={onDown}
             onPointerMove={onMove}
             onPointerUp={onUp}

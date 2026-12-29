@@ -30,7 +30,8 @@ final class LiveVideoPeer: NSObject, WKScriptMessageHandler {
         webView.isUserInteractionEnabled = false
     }
 
-    /// A fresh peer connection (a new socket); `ready` runs once the page can take the server's offer.
+    /// A fresh peer connection (a new socket); `ready` runs once the page can take the server's offer, and again when the
+    /// page starts over after a drop.
     func restart(ready: @escaping () -> Void) {
         self.ready = false
         pending = []
@@ -63,9 +64,11 @@ final class LiveVideoPeer: NSObject, WKScriptMessageHandler {
         if m["ready"] as? Bool == true {
             ready = true
             onReady?()
-            onReady = nil
             for p in pending { signal(p) }
             pending = []
+        } else if m["restart"] as? Bool == true, ready {
+            // The connection dropped and the page made a new one: ask the server for its offer again.
+            onReady?()
         } else if let playing = m["playing"] as? Bool {
             onPlaying?(playing)
         } else if m["sdp"] != nil || m["candidate"] != nil {
@@ -73,29 +76,9 @@ final class LiveVideoPeer: NSObject, WKScriptMessageHandler {
         }
     }
 
-    private static let page = """
-    <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-    <style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}video{width:100%;height:100%;object-fit:fill;display:block}</style>
-    <video id="v" autoplay playsinline muted></video>
-    <script>
-    const post = (m) => window.webkit.messageHandlers.rtc.postMessage(JSON.stringify(m));
-    const pc = new RTCPeerConnection();
-    pc.onicecandidate = (e) => { if (e.candidate) post({ candidate: e.candidate.toJSON() }); };
-    pc.ontrack = (e) => { v.srcObject = e.streams[0] || new MediaStream([e.track]); v.play().catch(() => {}); };
-    pc.onconnectionstatechange = () => { if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) post({ playing: false }); };
-    v.onplaying = () => post({ playing: true });
-    window.onSignal = async (m) => {
-      try {
-        if (m.sdp) {
-          await pc.setRemoteDescription(m.sdp);
-          await pc.setLocalDescription(await pc.createAnswer());
-          post({ sdp: pc.localDescription.toJSON() });
-        } else if (m.candidate) await pc.addIceCandidate(m.candidate);
-      } catch (e) {}
-    };
-    post({ ready: true });
-    </script>
-    """
+    /// web/livevideo.html, the same page Android loads; it holds the reconnect rule of the web (web/videoretry.ts).
+    private static let page = Bundle.main.url(forResource: "livevideo", withExtension: "html")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
 }
 
 /// WKUserContentController keeps its handler strongly; this breaks the cycle.

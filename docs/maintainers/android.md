@@ -236,10 +236,10 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
   server is shared), the globe in a task's top bar, and a card's `browser` link ("Open server browser · host"), which
   shows the task's tab on that address.
 - The picture: JPEG frames, each one acked (no backlog on a slow link); video (WebRTC) once it plays, received by a
-  small WebView (`LiveVideo.kt`) whose page is served from a made-up https origin by the app itself (WebRTC needs a
-  secure origin) and which may load nothing else. Before the frames stop, the app checks with `PixelCopy` that the
-  screen really shows the video; a WebView that cannot draw it (seen on emulators without a GPU) leaves the stage
-  bare, and the app goes back to frames for that view (`videoFailed`, `Live.allBare`).
+  small WebView (`LiveVideo.kt`) whose page (`web/livevideo.html`, the iPhone's too) is served from a made-up https
+  origin by the app itself (WebRTC needs a secure origin) and which may load nothing else. Before the frames stop, the
+  app checks with `PixelCopy` that the screen really shows the video; a WebView that cannot draw it (seen on emulators
+  without a GPU) leaves the stage bare, and the app goes back to frames for that view (`videoFailed`, `Live.allBare`).
 - Touch is native: a tap or a drag goes to the page as touch events in CSS pixels (`Live.toPage`), a long press opens
   the phone's own menu with what the page found (link, image, text), two fingers zoom up to 5× without a gap at the
   edges (`Live.zoomAround`, `Live.pan`), and a pan that hits the edge scrolls the page.

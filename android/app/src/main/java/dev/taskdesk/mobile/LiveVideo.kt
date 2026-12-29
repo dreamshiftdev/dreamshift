@@ -18,7 +18,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * The live view as video (WebRTC), like ios/Dreamshift/LiveVideo.swift: the server browser's Chrome captures the viewed
  * tab and sends it (server/livevideo.ts); a small WebView is the receiving end (it has WebRTC built in, decoded in
  * hardware). Offer, answer and ICE candidates go over the live view's WebSocket ({t:"rtc"}). Touches never reach this
- * view (the stage's gestures stay native); it loads nothing from the network: its page is a string, every request refused.
+ * view (the stage's gestures stay native); it loads nothing from the network: its page is web/livevideo.html from the
+ * app's assets (the iPhone's too, with the web's reconnect rule), every other request refused.
  */
 @SuppressLint("SetJavaScriptEnabled")
 class LiveVideo(context: Context) {
@@ -51,7 +52,7 @@ class LiveVideo(context: Context) {
         view.webViewClient = object : WebViewClient() {
             // Only our own page (a made-up https origin: WebRTC needs a secure one); every other request is refused.
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse =
-                if (r.isForMainFrame && r.url.host == HOST) WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), PAGE.byteInputStream()) // i18n-ignore
+                if (r.isForMainFrame && r.url.host == HOST) WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), context.assets.open("livevideo.html")) // i18n-ignore
                 else WebResourceResponse("text/plain", "utf-8", 404, "Not here", emptyMap(), "".byteInputStream()) // i18n-ignore
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = true
         }
@@ -68,17 +69,20 @@ class LiveVideo(context: Context) {
     private fun handle(m: JsonObject) {
         when {
             m["ready"]?.jsonPrimitive?.booleanOrNull == true -> {
-                if (onReady == null && ready) return
+                if (ready) return
                 ready = true
-                onReady?.invoke(); onReady = null
+                onReady?.invoke()
                 pending.forEach(::signal); pending.clear()
             }
+            // The connection dropped and the page made a new one: ask the server for its offer again.
+            m["restart"] != null -> if (ready) onReady?.invoke()
             m["playing"] != null -> onPlaying?.invoke(m["playing"]?.jsonPrimitive?.booleanOrNull == true)
             m["sdp"] != null || m["candidate"] != null -> toServer?.invoke(m)
         }
     }
 
-    /** A fresh peer connection (a new socket); `ready` runs once the page can take the server's offer. */
+    /** A fresh peer connection (a new socket); `ready` runs once the page can take the server's offer, and again when the
+     *  page starts over after a drop. */
     fun restart(ready: () -> Unit) {
         this.ready = false
         pending.clear()
@@ -105,26 +109,5 @@ class LiveVideo(context: Context) {
 
     private companion object {
         const val HOST = "taskdesk.invalid"
-        const val PAGE = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}video{width:100%;height:100%;object-fit:fill;display:block}</style>
-<video id="v" autoplay playsinline muted></video>
-<script>
-const post = (m) => tdrtc.post(JSON.stringify(m));
-const pc = new RTCPeerConnection();
-pc.onicecandidate = (e) => { if (e.candidate) post({ candidate: e.candidate.toJSON() }); };
-pc.ontrack = (e) => { v.srcObject = e.streams[0] || new MediaStream([e.track]); v.play().catch(() => {}); };
-pc.onconnectionstatechange = () => { if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) post({ playing: false }); };
-v.onplaying = () => post({ playing: true });
-window.onSignal = async (m) => {
-  try {
-    if (m.sdp) {
-      await pc.setRemoteDescription(m.sdp);
-      await pc.setLocalDescription(await pc.createAnswer());
-      post({ sdp: pc.localDescription.toJSON() });
-    } else if (m.candidate) await pc.addIceCandidate(m.candidate);
-  } catch (e) {}
-};
-post({ ready: true });
-</script>"""
     }
 }

@@ -1,0 +1,96 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- The phone apps' live view video: LiveVideo.swift and LiveVideo.kt load this file from the app itself (like
+     web/demo.json); the server never serves it. The app sends the server's offer and ICE candidates in through onSignal
+     and gets {ready}, {restart}, {playing}, {sdp} and {candidate} back. -->
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}video{width:100%;height:100%;object-fit:fill;display:block}</style>
+<video id="v" autoplay playsinline muted></video>
+<script>
+// Made by scripts/livevideo-page.mjs --write from web/videoretry.ts (do not edit here).
+const RETRY_DELAYS = [1000,2000,4000,8000,15000,30000,60000];
+function retryDelay(n ) {
+  return n >= 0 && n < RETRY_DELAYS.length ? RETRY_DELAYS[n] : null;
+}
+const VIDEO_START_MS = 30000;
+function videoRetry() {
+  let timer ;
+  let tries = Infinity;
+  const stop = () => clearTimeout(timer);
+  const dropped = (restart ) => {
+    stop();
+    const wait = retryDelay(tries);
+    if (wait === null) return;
+    timer = setTimeout(() => {
+      tries++;
+      restart();
+    }, wait);
+  };
+  return {
+    /** The connection dropped: a new start after the next wait. */
+    dropped,
+    /** A start was sent, or its connection is there (again: a short drop often heals by itself, which ends the wait
+     * for a new start). Nothing shows within VIDEO_START_MS: it counts as dropped. */
+    started(restart ) {
+      stop();
+      timer = setTimeout(() => dropped(restart), VIDEO_START_MS);
+    },
+    /** A picture of the video is there: the waits begin again. */
+    shown() {
+      stop();
+      tries = 0;
+    },
+    /** Parked, Fit, rtc-end or socket closed: no start under way and none to come. */
+    stop,
+  };
+}
+function videoStep(state ) {
+  if (state === 'connected') return 'show';
+  return ['failed', 'closed', 'disconnected'].includes(state) ? 'restart' : 'none';
+}
+// End of web/videoretry.ts.
+const post = (m) => {
+  const text = JSON.stringify(m);
+  if (window.tdrtc) tdrtc.post(text); // Android
+  else window.webkit.messageHandlers.rtc.postMessage(text);
+};
+const retry = videoRetry();
+let pc;
+/** A fresh peer connection; the app then asks the server for its offer (rtc-start). */
+const start = (why) => {
+  const p = pc = new RTCPeerConnection();
+  p.onicecandidate = (e) => { if (e.candidate) post({ candidate: e.candidate.toJSON() }); };
+  p.ontrack = (e) => { v.srcObject = e.streams[0] || new MediaStream([e.track]); v.play().catch(() => {}); };
+  p.onconnectionstatechange = () => {
+    if (p !== pc) return;
+    const step = videoStep(p.connectionState);
+    if (step === 'show') {
+      retry.started(restart);
+      // Back after a short drop: the element never stopped playing, so onplaying does not come again.
+      v.requestVideoFrameCallback?.(show);
+    } else if (step === 'restart') {
+      post({ playing: false });
+      retry.dropped(restart);
+    }
+  };
+  retry.started(restart);
+  post(why);
+};
+const restart = () => { pc.close(); start({ restart: true }); };
+const show = () => {
+  // Closing a connection that never had a picture also fires onplaying, with nothing to show.
+  if (pc.connectionState !== 'connected') return;
+  retry.shown();
+  post({ playing: true });
+};
+v.onplaying = show;
+window.onSignal = async (m) => {
+  const p = pc;
+  try {
+    if (m.sdp) {
+      await p.setRemoteDescription(m.sdp);
+      await p.setLocalDescription(await p.createAnswer());
+      post({ sdp: p.localDescription.toJSON() });
+    } else if (m.candidate) await p.addIceCandidate(m.candidate);
+  } catch (e) {}
+};
+start({ ready: true });
+</script>

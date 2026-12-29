@@ -95,14 +95,15 @@ android {
 }
 
 /**
- * The demo tasks, the preview's element picker (web/phone-pick.js, pickInPage of web/picker.ts) and the UI language list (shared/i18n/languages.json, I18n.kt), copied
- * into generated assets (the rest of web/ and shared/ stays out of the APK). Unit tests read them from the test
- * resources (web/ and shared/i18n above).
+ * The demo tasks, the preview's element picker (web/phone-pick.js, pickInPage of web/picker.ts), the UI language list (shared/i18n/languages.json, I18n.kt) and the
+ * live view's video page (web/livevideo.html, LiveVideo.kt), copied into generated assets (the rest of web/ and shared/ stays out of the APK). Unit tests read them
+ * from the test resources (web/ and shared/i18n above).
  */
 abstract class DemoAssets : DefaultTask() {
     @get:InputFile abstract val picker: RegularFileProperty
     @get:InputFile abstract val source: RegularFileProperty
     @get:InputFile abstract val languages: RegularFileProperty
+    @get:InputFile abstract val video: RegularFileProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
     @TaskAction fun copy() {
         val out = outputDir.get().asFile
@@ -111,12 +112,14 @@ abstract class DemoAssets : DefaultTask() {
         source.get().asFile.copyTo(out.resolve("demo.json"), overwrite = true)
         picker.get().asFile.copyTo(out.resolve("phone-pick.js"), overwrite = true)
         languages.get().asFile.copyTo(out.resolve("languages.json"), overwrite = true)
+        video.get().asFile.copyTo(out.resolve("livevideo.html"), overwrite = true)
     }
 }
 val demoAssets = tasks.register<DemoAssets>("demoAssets") {
     source.set(layout.projectDirectory.file("../../web/demo.json"))
     picker.set(layout.projectDirectory.file("../../web/phone-pick.js"))
     languages.set(layout.projectDirectory.file("../../shared/i18n/languages.json"))
+    video.set(layout.projectDirectory.file("../../web/livevideo.html"))
 }
 androidComponents {
     onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(demoAssets, DemoAssets::outputDir) }

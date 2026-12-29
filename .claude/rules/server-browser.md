@@ -27,6 +27,10 @@ paths:
   - "server/macchannel.ts"
   - "server/passkey.test.ts"
   - "web/Browser.tsx"
+  - "web/videoretry.ts"
+  - "web/videoretry.test.ts"
+  - "web/livevideo.html"
+  - "scripts/livevideo-page.mjs"
   - "server/phonelogin.test.ts"
 ---
 
@@ -41,6 +45,8 @@ A page's question that holds it (Chrome's "Leave site?" on unsaved changes, `ale
 See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `browser-host`, `computer-channel`, `website-logins`.
 
 CDP frames are NUL-delimited UTF-8. Decode per stream on both sides of the host connection, including bytes left after the handshake. Tests in `server/cdpmux.test.ts` use in-memory streams.
+
+Live video after a network drop, the same on the web, the iPhone and Android: while the connection is `failed`, `closed` or `disconnected` the pictures show, and after the next wait of `web/mediaretry.ts` a new `rtc-start` goes out, only if the video showed before. A connection that is `connected` again within the wait ends it, and the video's next picture brings the video back (the element's `onPlaying` does not come a second time). A start that shows nothing within 30 s counts as dropped. The one rule is `web/videoretry.ts` (test `web/videoretry.test.ts`). The web calls it in `startVideo` (`web/Browser.tsx`), never after `stopVideo` (parked, Fit, `rtc-end`, socket closed). The phones run it inside their video page, `web/livevideo.html`, which both app bundles carry (`ios/project.yml`, `android/app/build.gradle.kts`) and the server never serves: the page makes the new peer connection and reports `restart`, then `LiveVideo.swift`/`LiveVideo.kt` send `rtc-start`. After a change to the rule: `node scripts/livevideo-page.mjs --write` (`scripts/livevideo-page.test.mjs` fails when the page has another one).
 
 WebGL without a GPU: on a Linux host with no render node (`/dev/dri/renderD*`, Xvfb or headless) `ServerBrowser.args()` adds `--use-angle=swiftshader --enable-unsafe-swiftshader` (`webglArgs`, `hasGpu` in `browser.ts`, the same flags as `cfsolve.ts`), else `getContext('webgl')` is null and maps never render; a Mac or a Linux host with a GPU keeps hardware WebGL. Test in `server/browser.test.ts` (the flags only where there is no render node).
 

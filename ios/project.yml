@@ -48,6 +48,9 @@ targets:
       # The UI languages (I18n.swift), the one list the web, the desktop app and Android read.
       - path: ../shared/i18n/languages.json
         buildPhase: resources
+      # The live view's video page (LiveVideo.swift), the same file Android reads.
+      - path: ../web/livevideo.html
+        buildPhase: resources
       # The official 1Password SDK + server/vaultops.cjs (OnePassword.swift), fetched by scripts/onepassword-sdk-ios.sh.
       - path: OnePasswordSDK
         type: folder
