@@ -587,7 +587,7 @@ const seenFile = (dir: string) => path.join(dir, 'bot-seen.json');
 
 /**
  * One check (every few minutes, index.ts): with the bot on and not paused, wake it when the scan has news. While its
- * turn runs nothing is marked seen, so the news waits for the next check.
+ * turn runs, or while it is at its AI usage limit, nothing is marked seen, so the news waits for the next check.
  */
 export async function guardTick(wake: (taskId: string, text: string) => Promise<unknown>, dir = SECURITY_DIR, state = STATE_DIR, now = Date.now()): Promise<boolean> {
   const s = readGuardSettings(dir, now);
@@ -596,7 +596,11 @@ export async function guardTick(wake: (taskId: string, text: string) => Promise<
   const task = id ? getTask(id) : undefined;
   if (!task || task.status === 'archived' || task.busy || task.status === 'working') return false;
   const { news, seen } = newsOf(readScan(state), readJson(seenFile(dir)) as Seen | null, now, s.chosenAt ?? task.bot?.since);
-  if (news) await wake(task.id, wakeText(news));
+  if (news) {
+    // At the Bot's own AI usage limit the news waits too, as scheduled runs do (runner.ts tick).
+    if (task.bot?.aiLimit && (await import('./runner.ts')).botAiLimitReached(task, now)) return false;
+    await wake(task.id, wakeText(news));
+  }
   writeGuardFile(seenFile(dir), `${JSON.stringify(seen)}\n`);
   return !!news;
 }
