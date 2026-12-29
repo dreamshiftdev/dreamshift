@@ -254,6 +254,18 @@ describe('a message after Stop', { concurrency: true }, () => {
       await finish(engine, id, unit);
     });
 
+    test(`${engine}: what the agent was still writing stays in the chat after Stop`, async () => {
+      // Given: the person reads the first words of an answer that is not finished.
+      const { id } = await working(engine);
+      store.broadcast({ type: 'delta', taskId: id, text: 'The first half of ' });
+      store.broadcast({ type: 'delta', taskId: id, text: 'an answer' });
+      // When: Stop.
+      stop(id);
+      await until('the stopped turn ended', () => !isRunning(id));
+      // Then: these words are the agent's last message, right before the Stopped row.
+      assert.deepEqual(store.getEvents(id).slice(-2).map((e) => [e.kind, 'text' in e && e.text]), [['assistant', 'The first half of an answer'], ['activity', 'Stopped']]);
+    });
+
     test(`${engine}: Resume after Stop goes on with the stopped request; a Stop after it ends that request again`, async () => {
       const { id, unit } = await working(engine);
       stop(id);

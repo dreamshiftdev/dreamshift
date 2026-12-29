@@ -124,6 +124,7 @@ import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { SessionState, canSteer, claudeSessionEvents, steerDecision } from './sessionstate.ts';
 import { stopNote } from './stopnote.ts';
+import { streamTexts } from './streamtext.ts';
 import { Acp, Updates, acpExited, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentAuthEnv, agentSpec, askingCalls, pinnedFileEnv, keyAuth, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
@@ -4745,9 +4746,19 @@ function codexLive(taskId: string): CodexLive {
   return { taskId, streamed: { events: 0, pieces: 0, chars: 0 }, thoughts: new Map() };
 }
 
+/** The turn ended: the text its agent was still writing (`delta`) leaves the apps' live bubble. When the person ended it
+ *  (Stop, Archive, Send now) it stays in the chat as the agent's message, since they read it there; an engine that hands
+ *  over the cut text itself (Claude Code on Send now, the ACP agents) has emptied the bubble before. After an error or
+ *  the watchdog it goes: the next try writes it again. */
+function endLiveText(taskId: string, run?: Pick<Run, 'abort' | 'stalled' | 'outcome'>) {
+  const text = run?.abort.signal.aborted && run.stalled === undefined ? (streamTexts().get(taskId) ?? '') : '';
+  broadcast({ type: 'delta-clear', taskId });
+  if (run && text.trim() && !repeatsAfterCard(text, { ...run.outcome, earlier: run.outcome.texts })) addEvent(taskId, { kind: 'assistant', text });
+}
+
 /** The turn ended (or stopped, or let go): no thought runs any more. One that never completed goes without a trace, as a
  *  thought without text does; the text the apps were sent goes too, and the turn logs what it streamed. */
-function endCodexLive(live: CodexLive, run?: Pick<Run, 'detaching' | 'parked' | 'reattached'>) {
+function endCodexLive(live: CodexLive, run?: Pick<Run, 'detaching' | 'parked' | 'reattached' | 'abort' | 'stalled' | 'outcome'>) {
   for (const [id, t] of live.thoughts) {
     clearTimeout(t.timer);
     // Also when the service lets go of the turn: the next one does not know this step, and adds the thought anew.
@@ -4755,7 +4766,7 @@ function endCodexLive(live: CodexLive, run?: Pick<Run, 'detaching' | 'parked' | 
     live.thoughts.delete(id);
   }
   if (run?.detaching || run?.parked) return;
-  broadcast({ type: 'delta-clear', taskId: live.taskId });
+  endLiveText(live.taskId, run);
   console.log(streamedLine(live.taskId, { streamed: live.streamed, reattached: run?.reattached }));
 }
 
@@ -6315,7 +6326,7 @@ async function settleTurn(taskId: string, run: Run) {
     if (scheduled && jobId && !run.fresh) updateTask(taskId, { runOn: runOnOf(jobId, run.prior) });
   };
   updateTask(taskId, { busy: false, queue: [], liveMessages: can(engineOf(getProvider(task.provider)), 'liveMessages'), ...(task.questionTurn ? { questionTurn: null } : {}) });
-  broadcast({ type: 'delta-clear', taskId });
+  endLiveText(taskId, run);
   // A turn on the account worked: a problem noted on it before is over (multiplayer).
   if (!outcome.error && !outcome.limit && !outcome.aborted && isServer() && getProvider(task.provider).kind === 'claude') accountWorked(run.account ?? null);
   if (task.status === 'archived' || turnSuperseded(taskId, run)) return;
@@ -8259,6 +8270,7 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
   updateTask(taskId, { busy: false, relay: null, queue: [], judgingStop: null });
   keepUnread(taskId, unread);
   endSubagents(taskId);
+  if (run) endLiveText(taskId, run);
   if (t.status === 'archived') return;
   stoppedRow(taskId, ended);
   updateTask(taskId, { status: 'input', pending: 'stopped', macWait: null });
