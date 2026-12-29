@@ -103,6 +103,13 @@ export function questionPlace(taskId: string, id: string): { stackCard?: string 
   return f ? (f.stackCard ? { stackCard: f.stackCard } : {}) : null;
 }
 
+/** The person took their question back before the agent read it: it leaves the card, so the card does not wait for an
+ *  answer and the same question can be asked again. */
+export function dropQuestion(taskId: string, id: string) {
+  const f = findQuestion(taskId, id);
+  if (f?.list.some((q) => q.id === id && openQuestion(q))) store(taskId, f, f.list.filter((q) => q.id !== id));
+}
+
 /** The agent's card_answer. */
 export function answerOnCard(taskId: string, id: string, text: string, media?: string[]): { ok: true; question: CardQuestion } | { ok: false; error: string } {
   if (!text.trim()) return { ok: false, error: 'The answer is empty.' };

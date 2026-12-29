@@ -80,7 +80,7 @@ import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { changeStatsScript, parseRestore, parseSnapshot, restoreScript, snapshotScript } from './gitsnap.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import type { CardQRef } from './store.ts';
-import { fillFromChat } from './cardqaflow.ts';
+import { dropQuestion, fillFromChat } from './cardqaflow.ts';
 import { browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
 import { checkWatches, COMMAND_TIMEOUT_MS, seenConnectors, WATCH_POLL_MS, type ConnectorSeen, type WatchDeps } from './cardwatch.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, openTurnMcpToken, personHome, restoreMcpToken } from './authz.ts';
@@ -2154,6 +2154,7 @@ function markAnswered(taskId: string, askId: string | undefined, who: string, te
     return '';
   }
   patchEvent(taskId, ev.id, { answered: true });
+  if (text !== null && msgId) patchEvent(taskId, msgId, { closesCard: ev.id });
   // The message answered a card: it is never stamped `asks` at the turn's end (that stamp marks a question the card
   // stayed open for in older chats, web/dock.ts cardAnswers).
   const run = running.get(taskId);
@@ -2165,6 +2166,31 @@ function markAnswered(taskId: string, askId: string | undefined, who: string, te
   }
   // The agent learns that the card is gone (else it keeps pointing to it): what ran of its commands, and that it is closed.
   return answerNote(getEvents(taskId), ev, who) + (text === null ? '' : closedNote(ev, text, who));
+}
+
+/**
+ * The person took back a message the agent never read (`cancelQueued`): what it did to a card goes back too. A question
+ * on a card leaves the card, and the question card it closed waits again. That card stays closed when the agent has put
+ * up a newer card or a done report since, and when another message of the person came after it: every message closes the
+ * card, so that one stands as the answer now (and opens the card when it is taken back as well).
+ */
+function undoOnCard(taskId: string, msg: Extract<ChatEvent, { kind: 'user' }>) {
+  if (msg.cardQ) dropQuestion(taskId, msg.cardQ.q);
+  if (!msg.closesCard) return;
+  const events = getEvents(taskId);
+  const at = events.findIndex((e) => e.id === msg.closesCard);
+  const card = events[at];
+  if (card?.kind !== 'ask' || !card.answered || card.closed) return;
+  const later = events.slice(at + 1);
+  if (later.some((e) => (e.kind === 'ask' && !e.proposal) || (e.kind === 'done' && !e.turnedBack))) return;
+  const next = later.find((e) => isPersonMessage(e) && e.id !== msg.id && !(e.kind === 'user' && e.explain));
+  if (next) return void patchEvent(taskId, next.id, { closesCard: card.id });
+  patchEvent(taskId, card.id, { answered: false });
+  const task = getTask(taskId);
+  const run = running.get(taskId);
+  // The turn that put the card up ends on it again, as before the answer.
+  if (run && card.at >= (task?.turnStartedAt ?? 0)) run.outcome.ask = card;
+  if (task && task.status !== 'archived' && task.pending !== 'limit') updateTask(taskId, { status: 'input', pending: 'ask' });
 }
 
 /** The person's own words of a message (without what Dreamshift added for the agent), for `closedNote`. */
@@ -7868,6 +7894,7 @@ export async function cancelQueued(taskId: string, eventId: string) {
   if (unread.some((p) => p.evIds.includes(eventId))) {
     updateTask(taskId, { unread: unread.filter((p) => !p.evIds.includes(eventId)) });
     unqueue(taskId, [eventId], { hidden: 'cancelled' });
+    undoOnCard(taskId, ev);
     return;
   }
   const run = running.get(taskId);
@@ -7896,6 +7923,7 @@ export async function cancelQueued(taskId: string, eventId: string) {
     else throw new Error('The agent already read this message.');
   }
   unqueue(taskId, [eventId], { hidden: 'cancelled' });
+  undoOnCard(taskId, ev);
 }
 
 /** "Send now" for a queued message: the agent stops its current step (a long command, a wait) and reads that message

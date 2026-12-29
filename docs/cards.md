@@ -157,7 +157,8 @@ the rules, `server/cardqaflow.ts` the effects; tests `server/cardqa.test.ts`).
   `stack-ask {stack, card, text, index?}`; both are person-only, also on the phone listener.
 - **To the agent:** the person's text as a message with `explain` (it answers no card, the chat stays where it is, a
   running turn gets it live) and `cardQ {card, stackCard?, q}` on the chat event, plus a note only the agent reads with
-  the question id. The chat leaves these messages out (the card shows them).
+  the question id. The chat leaves these messages out (the card shows them). Taken back from the queue before the agent
+  read it, the question leaves the card too.
 - **The answer:** the agent calls `card_answer {question, text, media?}`; the answer shows under the option. On a stack
   card the same call also says whether the card still fits: `still_fits: true`, or `update` (context, options, question,
   links, with `why`) or `withdraw` (why) when the agent did or changed something for it; without one of them the call
