@@ -95,6 +95,8 @@
 .rim { pointer-events: all; overflow: visible; }
 .rim-gaze, .rim[data-looking] .rim-eyes { display:none; }
 .rim[data-looking] .rim-gaze { display:block; transform:translate(var(--look-x),var(--look-y)); }
+/* Safari repaints too small an area behind the moving eyes and leaves thin marks; the clear stroke widens it. */
+.rim-gaze rect { stroke:transparent; stroke-width:4; }
 .rim[data-looking] .rim-mouth { transform:translate(var(--mouth-x),var(--mouth-y)); }
 .rim-head, .rim-eyes, .rim-detail { transform-box:fill-box; transform-origin:center; }
 @media (prefers-reduced-motion:no-preference) {

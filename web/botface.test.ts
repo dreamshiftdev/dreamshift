@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { botTitleText, expression } from './botface.ts';
 
 test('Bot titles leave the avatar to the face renderer', () => {
@@ -16,4 +17,9 @@ test('Rim reflects real activity and gives attention priority over sleep', () =>
   assert.equal(expression({...t, needsYou:true}), 'Idle');
   assert.equal(expression({...t, pending:'done'}), 'Happy');
   assert.equal(expression({...t, busy:true, pending:'done'}), 'Working');
+});
+
+test('The moving eyes carry a clear stroke, so Safari leaves no marks behind them', () => {
+  const css = readFileSync(new URL('./css/bots-parts.css', import.meta.url), 'utf8');
+  assert.match(css, /\.rim-gaze rect \{ stroke:transparent; stroke-width:4; \}/);
 });
