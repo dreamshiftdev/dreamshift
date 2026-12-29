@@ -71,4 +71,6 @@ test('GET /api/me/needs-you: the person’s own chats that need them, with what 
   assert.equal(ann.find((t) => t.id === question)?.asking, true);
   const agent = await callApi({ person: 'ann', actor: { kind: 'agent', taskId: question, person: 'ann' } }, 'GET', '/api/me/needs-you');
   assert.equal(agent.status, 403);
+  // A local agent comes as the person with `via` (identity.ts): an agent all the same.
+  assert.equal((await callApi({ ...as('ann'), via: question }, 'GET', '/api/me/needs-you')).status, 403);
 });

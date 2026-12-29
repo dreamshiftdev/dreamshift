@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { test } from 'node:test';
-import { autoNumber, colIndex, colName, cropCss, delimitedPage, docxPage, documentPage, fontStack, formatNumber, guessSep, hex6, libFile, metaLine, parseDelimited, pdfPage, pptxPage, safeLinks, withMods, xlsxPage } from './docview.ts';
+import { autoNumber, colIndex, colName, cropCss, delimitedPage, docxPage, documentPage, fontStack, formatNumber, hex6, libFile, metaLine, parseDelimited, pdfPage, pptxPage, safeLinks, withMods, xlsxPage } from './docview.ts';
 import { parseXml, resolvePart, Zip } from './officezip.ts';
 
 /** A zip of these parts (deflated), enough for the readers. */
@@ -268,8 +268,6 @@ test('columns, CSV and links', () => {
   assert.equal(colName(27), 'AB');
   assert.equal(colIndex('AB'), 27);
   assert.deepEqual(parseDelimited('a,"b,c"\n"x ""y""",z\r\n', ','), { rows: [['a', 'b,c'], ['x "y"', 'z']], total: 2 });
-  assert.equal(guessSep('name;city;amount\nA;B;1,5'), ';');
-  assert.equal(guessSep('a\tb\tc'), '\t');
   assert.equal(safeLinks('<a href="javascript:alert(1)">x</a><a href="https://example.com">y</a>'), '<a>x</a><a href="https://example.com">y</a>');
   const page = delimitedPage('l.csv', 'n,v\n<b>,2\n', ',', '');
   assert.ok(page.includes('&lt;b&gt;'));
@@ -284,7 +282,6 @@ function populatedPreviewRows(page: string): string[][] {
 
 test('CSV preview uses consistent columns when field text contains more commas than separators', async () => {
   const csv = 'Name;Address, city\nAda;Main St, Unit 2, Paris\nBob;Broadway, New York';
-  assert.equal(guessSep(csv), ';');
   const page = await documentPage('csv', 'addresses.csv', Buffer.from(csv), '');
   assert.deepEqual(populatedPreviewRows(page), [
     ['Name', 'Address, city'],
@@ -329,7 +326,6 @@ test('a Shift_JIS CSV reads as Japanese for a viewer whose language is Japanese,
 
 test('CSV preview keeps decimal commas in semicolon-separated amounts', async () => {
   const csv = 'Price;Tax;Total\n10,00;1,10;11,10\n20,00;2,20;22,20\n30,00;3,30;33,30\n40,00;4,40;44,40\n';
-  assert.equal(guessSep(csv), ';');
   const rows = populatedPreviewRows(await documentPage('csv', 'prices.csv', Buffer.from(csv), ''));
   assert.deepEqual(rows[0], ['Price', 'Tax', 'Total']);
   assert.deepEqual(rows[1], ['10,00', '1,10', '11,10']);
@@ -337,8 +333,6 @@ test('CSV preview keeps decimal commas in semicolon-separated amounts', async ()
 
 test('CSV preview keeps decimal commas in a headerless semicolon file', async () => {
   const csv = '01.02.2026;1,50;2,30;4,10\n02.02.2026;1,60;2,40;4,20\n';
-  assert.equal(guessSep(csv), ';');
-  assert.equal(guessSep('1,5;2,5;3,5\n1,6;2,6;3,6\n'), ';');
   const rows = populatedPreviewRows(await documentPage('csv', 'amounts.csv', Buffer.from(csv), ''));
   assert.deepEqual(rows[0], ['01.02.2026', '1,50', '2,30', '4,10']);
 });
@@ -366,10 +360,16 @@ test('CSV preview ignores quoted separators when the sample ends inside a cell',
 
 test('CSV preview keeps a semicolon file when a space sits before a quoted comma', async () => {
   const csv = 'Name; "a, b, c, d"; "e, f"\nx;y;z\n';
-  assert.equal(guessSep(csv), ';');
   const rows = populatedPreviewRows(await documentPage('csv', 'notes.csv', Buffer.from(csv), ''));
   assert.deepEqual(rows[0], ['Name', 'a, b, c, d', 'e, f']);
   assert.deepEqual(rows[1], ['x', 'y', 'z']);
+});
+
+test("CSV preview reads the imports' separator rule: Excel's sep= line; a title line above the header", async () => {
+  const excel = populatedPreviewRows(await documentPage('csv', 'excel.csv', Buffer.from('sep=;\r\nName;Amount\r\nAda;1,50\r\n'), ''));
+  assert.deepEqual(excel, [['Name', 'Amount'], ['Ada', '1,50']]);
+  const titled = populatedPreviewRows(await documentPage('csv', 'report.csv', Buffer.from('Sales report December\nName;City;Amount\nAda;Paris;1,50\nBob;Rome;2,00\n'), ''));
+  assert.deepEqual(titled, [['Sales report December'], ['Name', 'City', 'Amount'], ['Ada', 'Paris', '1,50'], ['Bob', 'Rome', '2,00']]);
 });
 
 test('viewer libraries: only the files the viewer pages load', () => {
@@ -782,6 +782,19 @@ test('pptx: crossed-out text shows crossed out', () => {
   assert.ok(html.includes('<span style="text-decoration:line-through">$100</span>$80<span style="text-decoration:underline line-through">both</span><span style="text-decoration:underline">under</span>'));
 });
 
+test('pptx: a web, mail or phone link in a text opens in a new tab, any other address stays text', () => {
+  const links = ['https://example.com/jobs?a=1&amp;b=2', 'mailto:jobs@example.com', 'tel:+15550100', 'javascript:alert(1)'];
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="${R}"><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody><a:p>${links.map((_, i) => `<a:r><a:rPr><a:hlinkClick r:id="rId${i + 1}"/></a:rPr><a:t>Link ${i + 1}</a:t></a:r>`).join('')}</a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+    'ppt/slides/_rels/slide1.xml.rels': `<Relationships>${links.map((l, i) => `<Relationship Id="rId${i + 1}" Type="${R}/hyperlink" Target="${l}" TargetMode="External"/>`).join('')}</Relationships>`,
+  }), '');
+  const found = [...html.matchAll(/<a href="([^"]*)" target="_blank" rel="noopener noreferrer"[^>]*>(Link \d)<\/a>/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(found, links.slice(0, 3).map((l, i) => [l, `Link ${i + 1}`]));
+  assert.ok(html.includes('</a>Link 4</p>'));
+});
+
 test('pptx: the slide number, date and footer have no bullet', () => {
   const box = (type: string, text: string) => `<p:sp><p:nvSpPr><p:nvPr><p:ph type="${type}" idx="4"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody><a:p><a:fld type="slidenum"><a:t>${text}</a:t></a:fld></a:p></p:txBody></p:sp>`;
   const html = pptxPage('d.pptx', zip({
@@ -982,6 +995,91 @@ test('pptx: a layout can hide the shapes of its master, a slide those of both', 
   assert.deepEqual(shown(' showMasterSp="0"', ''), ['Own']);
 });
 
+test('pptx: text under a subtitle takes what its layout leaves open from the master, not from the subtitle', () => {
+  const sp = (ph: string, place: string, body = '') => `<p:sp><p:nvSpPr><p:nvPr><p:ph ${ph}/></p:nvPr></p:nvSpPr><p:spPr>${place}</p:spPr><p:txBody>${body}</p:txBody></p:sp>`;
+  const at = (y: number) => `<a:xfrm><a:off x="0" y="${y}"/><a:ext cx="100" cy="10"/></a:xfrm>`;
+  const p = (text: string) => `<a:p><a:r><a:t>${text}</a:t></a:r></a:p>`;
+  const part = (name: string, shapes: string) => `<p:${name} xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${shapes}</p:spTree></p:cSld></p:${name}>`;
+  const rel = (type: string, target: string) => `<Relationships><Relationship Id="rId1" Type="${R}/${type}" Target="${target}"/></Relationships>`;
+  const purple = '<a:lstStyle><a:lvl1pPr><a:defRPr><a:solidFill><a:srgbClr val="7030A0"/></a:solidFill></a:defRPr></a:lvl1pPr></a:lstStyle>';
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="100" cy="100"/></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': rel('slide', 'slides/slide1.xml'),
+    'ppt/slides/slide1.xml': part('sld', sp('idx="1"', '', p('Revenue grew')) + sp('type="body" idx="13"', '', p('By region'))),
+    'ppt/slides/_rels/slide1.xml.rels': rel('slideLayout', '../slideLayouts/slideLayout1.xml'),
+    'ppt/slideLayouts/slideLayout1.xml': part('sldLayout', sp('idx="1"', '') + sp('type="body" idx="13"', at(10), purple)),
+    'ppt/slideLayouts/_rels/slideLayout1.xml.rels': rel('slideMaster', '../slideMasters/slideMaster1.xml'),
+    'ppt/slideMasters/slideMaster1.xml': part('sldMaster', sp('type="body" idx="1"', at(20))),
+  }), '');
+  const look = (text: string) => html.split('<div class="sh').find((x) => x.includes(text))?.match(/top:\d+%|#7030A0/g);
+  assert.deepEqual([look('By region'), look('Revenue grew')], [['top:10%', '#7030A0'], ['top:20%']]);
+});
+
+test('pptx: each bullet level takes its own size, alignment and colour: shape, layout, master placeholder, master text styles (#8403)', () => {
+  const sp = (ph: string, body: string, style = '') => `<p:sp><p:nvSpPr><p:nvPr><p:ph ${ph}/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="50"/></a:xfrm></p:spPr>${style}<p:txBody>${body}</p:txBody></p:sp>`;
+  const p = (text: string, lvl = 0) => `<a:p>${lvl ? `<a:pPr lvl="${lvl}"/>` : ''}<a:r><a:t>${text}</a:t></a:r></a:p>`;
+  const fill = (hex: string) => `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill>`;
+  const lvl = (n: number, attrs: string, run: string) => `<a:lvl${n}pPr${attrs}><a:defRPr${run}</a:defRPr></a:lvl${n}pPr>`;
+  const part = (name: string, shapes: string, extra = '') => `<p:${name} xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${shapes}</p:spTree></p:cSld>${extra}</p:${name}>`;
+  const rel = (type: string, target: string) => `<Relationships><Relationship Id="rId1" Type="${R}/${type}" Target="${target}"/></Relationships>`;
+  // Level 1: 36 from the slide's own list beats the layout's 32; centred and purple from the layout.
+  // Level 2: green from the layout; 26 from the master's placeholder beats the text styles' 24; right from the text styles.
+  // Level 3: 20 from the layout beats the master placeholder's 10; blue from the master's text styles.
+  const own = `<a:lstStyle>${lvl(1, '', ' sz="3600">')}</a:lstStyle>`;
+  const layoutList = `<a:lstStyle>${lvl(1, ' algn="ctr"', ` sz="3200">${fill('7030A0')}`)}${lvl(2, '', `>${fill('00B050')}`)}${lvl(3, '', ' sz="2000">')}</a:lstStyle>`;
+  const masterList = `<a:lstStyle>${lvl(2, '', ' sz="2600">')}${lvl(3, '', ' sz="1000">')}</a:lstStyle>`;
+  const txStyles = `<p:txStyles><p:bodyStyle>${lvl(1, '', ' sz="2800">')}${lvl(2, ' algn="r"', ' sz="2400">')}${lvl(3, '', `>${fill('0000FF')}`)}</p:bodyStyle></p:txStyles>`;
+  // A shape whose style fixes the text colour (fontRef) keeps it on every level.
+  const fixed = `<p:style><a:fontRef idx="minor">${'<a:srgbClr val="FF0000"/>'}</a:fontRef></p:style>`;
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="100" cy="100"/></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': rel('slide', 'slides/slide1.xml'),
+    'ppt/slides/slide1.xml': part('sld', sp('idx="1"', own + p('Top') + p('Sub', 1) + p('Third', 2)) + sp('type="body" idx="2"', p('Red top') + p('Red sub', 1), fixed)),
+    'ppt/slides/_rels/slide1.xml.rels': rel('slideLayout', '../slideLayouts/slideLayout1.xml'),
+    'ppt/slideLayouts/slideLayout1.xml': part('sldLayout', sp('idx="1"', layoutList) + sp('type="body" idx="2"', layoutList)),
+    'ppt/slideLayouts/_rels/slideLayout1.xml.rels': rel('slideMaster', '../slideMasters/slideMaster1.xml'),
+    'ppt/slideMasters/slideMaster1.xml': part('sldMaster', sp('type="body" idx="1"', masterList), txStyles),
+  }), '');
+  const style = (text: string) => html.match(new RegExp(`<p style="([^"]*)">[^<]*${text}</p>`))?.[1] ?? '';
+  const size = (text: string) => Number(style(text).match(/font-size:([\d.]+)cqw/)?.[1]);
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  assert.ok(near(size('Top') / size('Sub'), 36 / 26), `${size('Top')} / ${size('Sub')}`);
+  assert.ok(near(size('Sub') / size('Third'), 26 / 20), `${size('Sub')} / ${size('Third')}`);
+  assert.match(style('Top'), /text-align:center/);
+  assert.match(style('Sub'), /text-align:right/, "level 2's own alignment, not level 1's");
+  assert.doesNotMatch(style('Third'), /text-align/);
+  assert.match(html, /class="sh[^"]*" style="[^"]*color:#7030A0/, "the box has level 1's colour");
+  assert.doesNotMatch(style('Top'), /color:/);
+  assert.match(style('Sub'), /color:#00B050/, "level 2's own colour");
+  assert.match(style('Third'), /color:#0000FF/, "level 3's colour from the master's text styles");
+  assert.match(html, /class="sh[^"]*" style="[^"]*color:#FF0000/, "the style's colour on the box");
+  assert.doesNotMatch(style('Red sub'), /color:/, 'and no level colour over it');
+});
+
+test("pptx: a list's defPPr counts only after the master's text styles, and a table cell keeps 14 pt over otherStyle", () => {
+  const rel = (type: string, target: string) => `<Relationships><Relationship Id="rId1" Type="${R}/${type}" Target="${target}"/></Relationships>`;
+  const part = (name: string, shapes: string, extra = '') => `<p:${name} xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${shapes}</p:spTree></p:cSld>${extra}</p:${name}>`;
+  const place = '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="30"/></a:xfrm></p:spPr>';
+  const ph = (idx: string, body: string) => `<p:sp><p:nvSpPr><p:nvPr><p:ph idx="${idx}"/></p:nvPr></p:nvSpPr>${place}<p:txBody>${body}</p:txBody></p:sp>`;
+  // The reference: a run that names its own size, 14 pt.
+  const ref = '<p:sp><p:nvSpPr><p:nvPr/></p:nvSpPr>' + place + '<p:txBody><a:p><a:r><a:rPr sz="1400"/><a:t>Ref</a:t></a:r></a:p></p:txBody></p:sp>';
+  const table = '<p:graphicFrame><p:xfrm><a:off x="0" y="40"/><a:ext cx="100" cy="20"/></p:xfrm><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody><a:p><a:r><a:t>Cell</a:t></a:r></a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>';
+  const txStyles = '<p:txStyles><p:bodyStyle><a:lvl1pPr><a:defRPr sz="2800"/></a:lvl1pPr></p:bodyStyle><p:otherStyle><a:lvl1pPr><a:defRPr sz="3000"/></a:lvl1pPr></p:otherStyle></p:txStyles>';
+  const html = pptxPage('d.pptx', zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="100" cy="100"/></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': rel('slide', 'slides/slide1.xml'),
+    'ppt/slides/slide1.xml': part('sld', ph('1', '<a:lstStyle><a:defPPr><a:defRPr sz="4000"/></a:defPPr></a:lstStyle><a:p><a:r><a:t>Def</a:t></a:r></a:p>') + ref + table),
+    'ppt/slides/_rels/slide1.xml.rels': rel('slideLayout', '../slideLayouts/slideLayout1.xml'),
+    'ppt/slideLayouts/slideLayout1.xml': part('sldLayout', ph('1', '')),
+    'ppt/slideLayouts/_rels/slideLayout1.xml.rels': rel('slideMaster', '../slideMasters/slideMaster1.xml'),
+    'ppt/slideMasters/slideMaster1.xml': part('sldMaster', ph('1', ''), txStyles),
+  }), '');
+  const size = (text: string) => Number(html.match(new RegExp(`<p style="font-size:([\\d.]+)cqw[^"]*">[^<]*${text}</p>`))?.[1]);
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  assert.ok(near(size('Def') / size('Ref'), 28 / 14), `the master's level 1 (28) over the shape's defPPr (40): ${size('Def')} / ${size('Ref')}`);
+  assert.ok(near(size('Cell') / size('Ref'), 1), `a table cell 14 pt, not otherStyle's 30: ${size('Cell')} / ${size('Ref')}`);
+});
+
 test('docx: embedded HTML (altChunk) is not rendered', () => {
   assert.ok(docxPage('a.docx', '/L/', '').includes('renderAltChunks:false'));
 });
@@ -1114,15 +1212,4 @@ test('pptx: bold and italic read b="true" and i="true" like b="1", and "0" or "f
   assert.match(html, /<span style="font-weight:700;font-style:italic">both<\/span>/);
   assert.match(html, /<span style="font-weight:700">one<\/span>/);
   assert.doesNotMatch(html, /<span[^>]*>off<\/span>/);
-});
-
-test('document previews use safe center so zoomed pages do not clip off the left edge', () => {
-  assert.match(pdfPage('a.pdf', '/lib/', ''), /\.pages\{[^}]*align-items:center;align-items:safe center/);
-  assert.match(docxPage('a.docx', '/lib/', ''), /#doc \.docx-wrapper\{[^}]*align-items:center;align-items:safe center/);
-  const pptx = pptxPage('a.pptx', zip({
-    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldSz cx="1000" cy="1000"/><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>`,
-    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
-    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree/></p:cSld></p:sld>`,
-  }), '');
-  assert.match(pptx, /\.slides\{[^}]*align-items:center;align-items:safe center/);
 });

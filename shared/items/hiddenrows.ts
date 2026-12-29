@@ -11,9 +11,11 @@
 // 3. Redundant login-expired rows when the chat's login-expired banner already shows (`limitLogin`), and raw
 //    "Failed to authenticate…" assistant error echoes right before a login-expired notice or banner.
 // 4. Consecutive duplicate Dreamshift system/status notices (e.g. an automation or status row recorded twice in a row).
-// Dreamshift's own lines are recognised by their line in noteitem.ts (`noteLine`), which already takes the wordings of
-// older chats ("task", "Taskdesk"), not by a second copy of the sentence here.
-import { noteLine } from './noteitem.ts';
+// 5. "Dreamshift is choosing the folder…" / "Dreamshift is choosing where this chat runs…" once a later status row
+//    reports the outcome.
+// Dreamshift's own lines are recognised by their line in noteitem.ts (`noteLine`, the names in `NOTE_LINES`), which
+// already takes the wordings of older chats ("task", "Taskdesk"), not by a second copy of the sentence here.
+import { NOTE_LINES, noteLine } from './noteitem.ts';
 
 type Ev = { kind?: unknown; text?: unknown; by?: unknown; act?: unknown; at?: unknown; labelKey?: unknown; labelVars?: unknown } & Record<string, unknown>;
 export type HiddenRowOpts = {
@@ -32,13 +34,7 @@ export const isOwnFlagNotice = (text: unknown): boolean => typeof text === 'stri
 /** A login-expired status row (already shown by the login-expired limit banner when `limitLogin` is active). */
 const LOGIN_EXPIRED_STATUS = /\blogin expired\b|rejected the token of this Claude account/i;
 /** Dreamshift's status lines the active limit banner already covers (`limitNoModel`, `limitSignedOut`, `limitFailed`, usage limit). */
-const LIMIT_BANNER_STATUS = new Set([
-  '{text} Switch the account or provider (⇧A) to go on.',
-  'No AI model is connected yet. Connect one in Settings › AI providers (⇧A), then reply to go on.',
-  '{provider} could not finish the turn: {reason} Dreamshift goes on when another subscription has room.',
-]);
-/** The error the `limitRemoved` banner covers (runner.ts providerOf). */
-const LIMIT_BANNER_ERROR = 'The provider "{provider}" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).';
+const LIMIT_BANNER_STATUS = new Set<string>([NOTE_LINES.limitSwitch, NOTE_LINES.noModel, NOTE_LINES.noRoom]);
 /** A raw authentication error echoed by the engine as an assistant row. */
 const AUTH_ERROR_ECHO = /^Failed to authenticate\b/i;
 
@@ -46,15 +42,11 @@ export const isLoginExpiredStatus = (ev: Ev): boolean => ev.kind === 'status' &&
 const lineOf = (ev: Ev) => (typeof ev.text === 'string' && typeof ev.kind === 'string' ? noteLine({ kind: ev.kind, text: ev.text }) : null);
 export const isLimitBannerNotice = (ev: Ev): boolean =>
   (ev.kind === 'status' && (isLoginExpiredStatus(ev) || LIMIT_BANNER_STATUS.has(lineOf(ev)?.key ?? ''))) ||
-  (ev.kind === 'error' && lineOf(ev)?.key === LIMIT_BANNER_ERROR);
+  (ev.kind === 'error' && lineOf(ev)?.key === NOTE_LINES.providerRemoved);
 export const isAuthErrorEcho = (ev: Ev): boolean => ev.kind === 'assistant' && typeof ev.text === 'string' && AUTH_ERROR_ECHO.test(ev.text.trim());
 
-/** Dreamshift's message to the agent after a move at a usage limit (shared/items/noteitem.ts SYSTEM). */
-const MOVE_KEYS = new Set([
-  '{from} ran out of quota ({why}). Dreamshift moved this task to {to}. Continue where you stopped.',
-  '{from} is signed out ({why}). Dreamshift moved this task to {to}. Continue where you stopped.',
-  '{to} has room while {from} is at its usage limit. Dreamshift moved this task to {to}. Continue where you stopped.',
-]);
+/** Dreamshift's message to the agent after a move at a usage limit. */
+const MOVE_KEYS = new Set<string>([NOTE_LINES.movedQuota, NOTE_LINES.movedSignedOut, NOTE_LINES.movedRoom]);
 /** How far apart the activity row and the message may be (runner.ts writes them one after the other). */
 const ECHO_MS = 60_000;
 
@@ -101,16 +93,48 @@ export function hiddenRow(ev: Ev, prev?: Ev | null, opts: HiddenRowOpts = {}, ne
   return near && movedFrom(prev) === from;
 }
 
+/** "Is choosing…" status lines written before the folder or place is picked (routes/tasks.ts), and the note-table lines that end them. */
+const FOLDER_CHOICE_DONE = new Set<string>([
+  NOTE_LINES.choseFolder,
+  NOTE_LINES.madeFolder,
+  NOTE_LINES.restartedBeforeStart,
+]);
+const PLACE_CHOICE_DONE = new Set<string>([
+  NOTE_LINES.chosePlace,
+  NOTE_LINES.restartedBeforeStart,
+]);
+
+function choosingDoneKeys(ev: Ev): Set<string> | null {
+  if (ev.kind !== 'status') return null;
+  const key = lineOf(ev)?.key;
+  if (key === NOTE_LINES.choosingFolder) return FOLDER_CHOICE_DONE;
+  if (key === NOTE_LINES.choosingPlace) return PLACE_CHOICE_DONE;
+  return null;
+}
+
+function choiceEnded(doneKeys: Set<string>, list: readonly Ev[], after: number): boolean {
+  for (let j = after + 1; j < list.length; j++) {
+    const row = list[j];
+    if (row.kind === 'status' && doneKeys.has(lineOf(row)?.key ?? '')) return true;
+  }
+  return false;
+}
+
 /** The list without the rows the chat leaves out (the same list when it has none). */
 export function shownRows<E extends object>(list: E[], opts: HiddenRowOpts = {}): E[] {
   let out: E[] | null = null;
   let lastShown: Ev | null = null;
+  const rows = list as readonly Ev[];
   for (let i = 0; i < list.length; i++) {
-    const ev = list[i] as Ev;
-    const prev = i > 0 ? (list[i - 1] as Ev) : null;
-    const next = i + 1 < list.length ? (list[i + 1] as Ev) : null;
+    const ev = rows[i];
+    const prev = i > 0 ? rows[i - 1] : null;
+    const next = i + 1 < list.length ? rows[i + 1] : null;
+    const doneKeys = choosingDoneKeys(ev);
     // Compare against both immediate stored prev (for activity+move pairs) and lastShown (for chains of duplicate notes).
-    const hide = hiddenRow(ev, prev, opts, next) || (lastShown !== prev && hiddenRow(ev, lastShown, opts, next));
+    const hide =
+      hiddenRow(ev, prev, opts, next) ||
+      (lastShown !== prev && hiddenRow(ev, lastShown, opts, next)) ||
+      (doneKeys !== null && choiceEnded(doneKeys, rows, i));
     if (hide) {
       out ??= list.slice(0, i);
     } else {

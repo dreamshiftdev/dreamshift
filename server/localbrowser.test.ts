@@ -49,7 +49,7 @@ test('a file gets an address under its folder; the same folder keeps its token',
   const b = pv.localBrowserUrlFor(task, path.join(work, 'site/notes.md'));
   assert.match(a, /^\/local-browser\/[\w-]{22}\/index\.html$/);
   assert.equal(a.split('/')[2], b.split('/')[2]);
-  assert.match(pv.localBrowserUrlFor(task, `file://${work}/site`), /^\/local-browser\/[\w-]{22}\/$/);
+  assert.match(pv.localBrowserUrlFor(task, path.join(work, 'site')), /^\/local-browser\/[\w-]{22}\/$/);
   // Another task: a token of its own.
   assert.notEqual(pv.localBrowserUrlFor({ id: 't2', cwd: work }, 'site/index.html').split('/')[2], a.split('/')[2]);
   assert.ok(JSON.parse(fs.readFileSync(path.join(data, 'local-browser.json'), 'utf8')).length >= 2);
@@ -284,6 +284,8 @@ test('a Markdown page is titled by its first heading, never by a # comment in a 
   assert.equal(title('Intro.\n\n```python\n# load the data\nimport csv\n```\n\n# Sales report\n'), 'Sales report');
   assert.equal(title('Sales report\n============\n'), 'Sales report');
   assert.equal(title('## Steps\n\n```bash\n# install the tools\npnpm install\n```\n'), 'notes.md');
+  const withHeader = pv.markdownPage('SKILL.md', '---\nname: release-notes\n---\n\n# Release notes\n', '');
+  assert.deepEqual([/<title>([^<]*)<\/title>/.exec(withHeader)?.[1], /<h2\b/.test(withHeader)], ['Release notes', false]);
 });
 
 test('a UTF-16 text file reads as text, as a UTF-16 CSV does (what Windows PowerShell writes for >) (#4715)', async () => {

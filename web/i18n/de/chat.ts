@@ -290,7 +290,6 @@ export const DE_CHAT: Record<string, string> = {
   '{provider} could not finish the turn. Dreamshift goes on when another subscription has room.':
     '{provider} konnte den Durchgang nicht beenden. Dreamshift macht weiter, sobald ein anderes Abo Luft hat.',
   '{provider} was removed. Pick another model to go on.': '{provider} wurde entfernt. Wähle ein anderes Modell, um weiterzumachen.',
-  'Switched to {name}': 'Gewechselt zu {name}',
   'Switching to {name}…': 'Wechsle zu {name}…',
   'Continue on {name}': 'Mit {name} weitermachen',
   'Sign in again': 'Erneut anmelden',

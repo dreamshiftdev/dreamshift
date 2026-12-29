@@ -30,9 +30,9 @@ export function altGrText(e: { key: string; metaKey: boolean; ctrlKey: boolean; 
 export const isPanelKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac = IS_MAC) => modKey(e, mac) && !e.altKey && e.key === '\\';
 
 /** 1–9 for a number key, else null: the digit it types, or its position (`e.code`) where the number row types other
- *  characters without Shift (AZERTY: & é "). */
-export function numberKey(e: { key: string; code: string }): number | null {
-  const digit = /^[1-9]$/.exec(e.key)?.[0] ?? /^Digit([1-9])$/.exec(e.code)?.[1];
+ *  characters without Shift (AZERTY: & é "). With Shift only the digit counts: ⇧1 on a US keyboard is "!". */
+export function numberKey(e: { key: string; code?: string; shiftKey?: boolean }): number | null {
+  const digit = /^[1-9]$/.exec(e.key)?.[0] ?? (e.shiftKey ? null : /^Digit([1-9])$/.exec(e.code ?? '')?.[1]);
   return digit ? Number(digit) : null;
 }
 

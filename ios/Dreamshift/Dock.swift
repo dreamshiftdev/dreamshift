@@ -168,6 +168,9 @@ struct DockAskCard: View {
     var draft: () -> String = { "" }
     /// The form field the reply box writes now (CardTarget.field), nil without one.
     var targetField: Int? = nil
+    /// The reply box's text as that field's value (CardTarget.fieldText): nil for the person's own message that waited
+    /// there before the form came in.
+    var fieldText: () -> String? = { nil }
     /// Points the reply box at this card without giving it the keyboard (a form's first field when the card comes in).
     var pointTarget: (CardTarget) -> Void = { _ in }
     /// Puts a text into the reply box in place of what it holds (a field's value to edit).
@@ -214,7 +217,7 @@ struct DockAskCard: View {
             tag
             if !paged {
                 Text(Markdown.inline(event.question ?? "")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
-                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             }
             if let c = event.context, !c.isEmpty {
                 Markdown(text: c, card: true).font(.subheadline).foregroundStyle(Palette.inkMuted)
@@ -308,7 +311,14 @@ struct DockAskCard: View {
     }
 
     /// Sends the form: one "label: value" line per field (CardParts.fieldsReply).
-    private func sendFields(_ values: [String]) {
+    private func sendFields(_ given: [String]) {
+        // A value still in the reply box for the field it points at goes along (never the message from before the form).
+        var values = given
+        if target == key, let f = targetField, values.indices.contains(f), let v = fieldText() {
+            values[f] = v
+            fieldValues = values
+            setDraft("")
+        }
         guard let answer, values.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return }
         clearTarget(key)
         answer(CardParts.fieldsReply(fields.map(\.label), values))
@@ -321,9 +331,8 @@ struct DockAskCard: View {
         var all = fieldValues.count == fields.count ? fieldValues : fields.map { $0.value ?? "" }
         var note: String? = nil
         if target == key, let f = targetField, all.indices.contains(f) {
-            let v = draft().trimmingCharacters(in: .whitespacesAndNewlines)
-            if !v.isEmpty { all[f] = v; fieldValues = all }
-            setDraft("")
+            // The person's own message that waited in the box before the form came in stays there.
+            if let v = fieldText() { all[f] = v; fieldValues = all; setDraft("") }
             clearTarget(key)
         } else {
             note = takeNote()
@@ -861,7 +870,7 @@ struct SuggestBar: View {
     @ViewBuilder private var proposalBody: some View {
         CardTag(icon: icon, text: tagText, tone: warns ? .warn : .info)
         Text(Markdown.inline(event.question ?? "")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
-            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         // Server Security's three choices (server/securityguard.ts proposeGuardMode) say what each one does, in full; a
         // bug offer, a handover and a warning say what it means in their first paragraph.
         // A teammate's held message: all of what they sent.
@@ -904,7 +913,7 @@ struct SuggestBar: View {
         let here = opts.firstIndex(where: { $0.reply == "together" }) ?? 1
         CardTag(icon: icon, text: tr("Suggested chat"), tone: .info)
         Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
-            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         if whole {
             Markdown(text: brief).font(.subheadline).foregroundStyle(Palette.ink)
             if let context = event.context {
@@ -977,6 +986,7 @@ enum ArchiveWord {
         switch label {
         case "Archive": return tr("Archive##verb")
         case "Back to Bots": return tr("Back to Bots")
+        // COMPAT-UNTIL 2027-07-12: older servers' cards with Back to Workflows
         // "Back to Workflows": the label before the page was named Scheduled (older servers' cards).
         case "Back to Scheduled", "Back to Workflows": return tr("Back to Scheduled")
         default: return label
@@ -1172,7 +1182,8 @@ struct PastAnswer: Hashable {
 
     /// A question mark outside code and links: the text asks something (web/dock.ts `asksSomething`).
     static func asksSomething(_ text: String) -> Bool {
-        text.replacingOccurrences(of: "```[\\s\\S]*?```|`[^`]*`|https?://\\S+", with: "", options: .regularExpression).contains("?")
+        TextIn.plain(text.replacingOccurrences(of: "```[\\s\\S]*?```|`[^`]*`|https?://\\S+", with: "", options: .regularExpression))
+            .contains { $0 == "?" || $0 == "\u{061F}" }
     }
 
     /// A side question while a choice card is open (web/dock.ts `sideQuestion`): the message asks something (a "?"
@@ -1466,7 +1477,18 @@ struct FoldedOpenCard: View {
 /// gives it to nobody). The phone's events leave out rewound ones.
 enum DockRules {
     static func movesOn(_ e: ChatEvent) -> Bool {
-        e.kind == "user" && (e.handover == true || (e.by != "system" && e.by != "orchestrator")) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
+        e.kind == "user" && (e.by == "person" || e.by == "coordinator" || e.handover == true) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
+    }
+
+    /// The open done card: the newest done card that no person message moved on after (`movesOn`), with no next step
+    /// chosen, not closed and not still deciding. The rule of `openDoneAt` in shared/items/chatitem.ts; all three apps run
+    /// web/dock.cases.json "open". The events come without hidden ones (server/mobile.ts drops them).
+    static func openDone(_ events: [ChatEvent]) -> ChatEvent? {
+        for e in events.reversed() {
+            if movesOn(e) { return nil }
+            if e.kind == "done" { return e.chosen == nil && (e.chosenMany ?? []).isEmpty && e.closed == nil && e.deciding != true ? e : nil }
+        }
+        return nil
     }
 
     /// A person's message below an open card closes it (web/dock.ts `closesCard`): any message, also a question the
@@ -1486,8 +1508,26 @@ enum DockRules {
         return [card.id]
     }
 
-    /// Open bug-report offer cards (`proposal.kind == "bug"`) superseded by a later `done` card or by a person's direct
-    /// message while no plain question card consumed that message (web/dock.ts `supersededBugOffers`).
+    /// A done card that stands: not one the orchestrator still decides on (`deciding`) nor one it turned back
+    /// (`turnedBack`, "Not done yet"). Only such a card is the done report: it closes a bug-report offer before it and
+    /// ends a decision stack's watch. `doneStands` in shared/items/chatitem.ts. The events come without hidden ones.
+    static func doneStands(_ e: ChatEvent) -> Bool {
+        e.kind == "done" && e.deciding != true && e.turnedBack != true
+    }
+
+    /// The question card the priority banner's quick answer takes: the newest open one, unless the done report or an
+    /// error came after it (a question still deciding and a done card that does not stand are passed over; the events
+    /// come without rewound ones; web/dock.ts `peekEventOf`, the "peek" cases of web/dock.cases.json).
+    static func peekAsk(_ events: [ChatEvent]) -> ChatEvent? {
+        for e in events.reversed() {
+            if e.kind == "ask", e.answered != true, e.closed == nil, e.deciding != true { return e }
+            if doneStands(e) || e.kind == "error" { return nil }
+        }
+        return nil
+    }
+
+    /// Open bug-report offer cards (`proposal.kind == "bug"`) superseded by a later done report (`doneStands`) or by a
+    /// person's direct message while no plain question card consumed that message (web/dock.ts `supersededBugOffers`).
     static func supersededBugOffers(_ events: [ChatEvent]) -> Set<String> {
         var out: Set<String> = []
         var waitingPlain: [ChatEvent] = []
@@ -1509,7 +1549,7 @@ enum DockRules {
                 }
             } else if e.kind == "activity", e.act == "remind" {
                 waitingPlain.removeAll { $0.answered == true }
-            } else if e.kind == "done" {
+            } else if doneStands(e) {
                 out.formUnion(openBugs)
                 openBugs.removeAll()
                 waitingPlain.removeAll()

@@ -8,14 +8,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dreamshiftPaths from '../lib/dreamshift-paths.cjs';
+import { clip, clipDots, clipEnd } from '../lib/clip.mjs';
 
 const MAX = 600;
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
-// A forward cut never ends on the first half of an emoji (shortReply keeps both ends of a reply).
-const short = (s, n = MAX) => {
-  s = oneLine(s);
-  return s.length > n ? s.slice(0, n).replace(/[\uD800-\uDBFF]$/, '') + '…' : s;
-};
+const short = (s, n = MAX) => clipDots(oneLine(s), n + 1);
 
 // A request can come before or after a long paste. Keep the opening and give most of the space to the end.
 function shortReply(text) {
@@ -23,9 +20,8 @@ function shortReply(text) {
   if (s.length <= MAX) return s;
   const head = 100;
   const gap = ' … ';
-  // Drop a split surrogate pair at either cut.
-  const start = s.slice(0, head).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
-  const end = s.slice(-(MAX - head - gap.length)).replace(/^[\uDC00-\uDFFF]/, '').trimStart();
+  const start = clip(s, head).trimEnd();
+  const end = clipEnd(s, MAX - head - gap.length).trimStart();
   return start + gap + end;
 }
 
@@ -35,6 +31,10 @@ function shortReply(text) {
 // typed, so the retro must not count it as an interruption.
 const isPerson = (e) => e.kind === 'user' && (e.by === 'person' || e.by === 'tim' || e.by === undefined)
   && !/^\[A note from the agent of the (?:task|chat) /.test(e.text ?? '') && !/^<task-notification>/.test(e.text ?? '');
+
+// A card that did not stop at the person: the orchestrator answered the question, turned the done report back, or
+// still decides on it (server/tools.ts decideOn; for done cards the same rule as doneStands in shared/items/chatitem.ts).
+const notForPerson = (e) => e.byOrchestrator === true || e.turnedBack === true || e.deciding === true;
 
 /** tasks: [{id, title, cwd, owner}]; eventsOf(id) → the task's visible events, oldest first. */
 export function extract({ tasks, eventsOf, person = null, since, until = Date.now() }) {
@@ -55,6 +55,7 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
       const win = e.at >= since && e.at <= until;
       if (e.kind === 'ask' || e.kind === 'done') {
         if (e.proposal) continue; // Dreamshift's own merge/split cards
+        if (notForPerson(e)) continue;
         last = e;
         if (win) {
           if (e.kind === 'ask') { m.asks++; if (/^Waits for your Mac|^Run on your Mac/.test(e.question ?? '')) m.macWaits++; }
@@ -90,7 +91,7 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
       last = null;
     }
     // A card still open at the end is a blocker too.
-    const lastStop = [...evs].reverse().find((e) => (e.kind === 'ask' && !e.proposal) || isPerson(e));
+    const lastStop = [...evs].reverse().find((e) => (e.kind === 'ask' && !e.proposal && !notForPerson(e)) || isPerson(e));
     if (lastStop?.kind === 'ask' && lastStop.at >= since && lastStop.at <= until) {
       episodes.push({ ...base, type: 'ask-open', at: lastStop.at, question: short(lastStop.question), options: (lastStop.options ?? []).map((o) => o.label) });
     }

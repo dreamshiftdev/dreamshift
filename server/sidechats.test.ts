@@ -52,6 +52,23 @@ test("a side chat's agent gets the main chat's conversation as context; the side
   assert.equal(store.getEvents(id).filter((e) => e.kind === 'user' || e.kind === 'assistant').length, 0);
 });
 
+test('a side chat of a chat on Automatic is on Automatic too, in the same mode', async () => {
+  const main = newTask();
+  store.updateTask(main.id, { route: { pick: 'sonnet', mode: 'quality' } });
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, {});
+  // The mode, and a pick of its own.
+  assert.deepEqual(store.getTask((r.body as { newTaskId: string }).newTaskId)!.route, { pick: 'pending', mode: 'quality' });
+});
+
+test('a side chat keeps the reasoning and the context window picked for its chat', async () => {
+  const main = newTask();
+  const picked = { traits: { effort: 'max' }, contextWindow: 1_000_000 };
+  store.updateTask(main.id, picked);
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, {});
+  const { traits, contextWindow } = store.getTask((r.body as { newTaskId: string }).newTaskId)!;
+  assert.deepEqual({ traits, contextWindow }, picked);
+});
+
 test('a side chat of a side chat belongs to the main task', async () => {
   const main = newTask();
   const a = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'A' });
@@ -90,6 +107,15 @@ test('undo of an archive (restore) brings the side chats back too', async () => 
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input', pending: 'done' });
   assert.equal(sides(main.id)[0].status, 'input');
+});
+
+test('a side chat at work when its main chat was archived comes back Stopped, with Resume', async () => {
+  const main = newTask();
+  const side = store.createTask({ prompt: 's', cwd: dir, model: 'opus', sideOf: main.id });
+  assert.equal(side.status, 'working');
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input', pending: 'done' });
+  assert.deepEqual([store.getTask(side.id)!.status, store.getTask(side.id)!.pending], ['input', 'stopped']);
 });
 
 test('undo restores a side chat reminder and delivers its follow-up once', async (t) => {

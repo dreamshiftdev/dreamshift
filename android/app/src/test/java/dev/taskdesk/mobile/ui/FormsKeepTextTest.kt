@@ -57,7 +57,7 @@ class FormsKeepTextTest {
         val turn = StateRestorationTester(compose)
         turn.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
-                NewTaskScreen(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), {}, false, null, false, false, null, onBack = { _, _ -> }, onDictate = { _, _ -> }, onStart = {})
+                NewTaskScreen(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), {}, false, null, false, false, null, onBack = {}, onDictate = { _, _ -> }, onStart = {})
             }
         }
         compose.onNodeWithContentDescription("Attach").performClick()
@@ -72,7 +72,7 @@ class FormsKeepTextTest {
     fun aNewScheduledChatKeepsItsRepeatWhenThePhoneTurns() {
         val turn = StateRestorationTester(compose)
         turn.setContent {
-            NewTaskScreen(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), {}, false, null, false, false, null, onBack = { _, _ -> }, onDictate = { _, _ -> }, onStart = {}, startRepeat = true)
+            NewTaskScreen(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), {}, false, null, false, false, null, onBack = {}, onDictate = { _, _ -> }, onStart = {}, startRepeat = true)
         }
         compose.onNodeWithText("Every weekday 9:00").performClick()
         compose.onNodeWithText("Every day").performSemanticsAction(SemanticsActions.OnClick)
@@ -102,5 +102,20 @@ class FormsKeepTextTest {
         compose.onNode(hasSetTextAction() and hasText("Text")).performScrollTo().performTextInput("Reports go out on Fridays")
         turn.emulateSavedInstanceStateRestore()
         compose.onNode(hasSetTextAction() and hasText("Reports go out on Fridays")).assertExists()
+    }
+
+    /** A new project's form stays open with its name when the activity is made again (saved state). */
+    @Test
+    fun aNewProjectKeepsItsNameOverARecreation() {
+        val turn = StateRestorationTester(compose)
+        turn.setContent {
+            NewTaskScreen(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), {}, false, null, false, false, null, onBack = {}, onDictate = { _, _ -> }, onStart = {},
+                onCreateProject = { _, _, _, _, _ -> null })
+        }
+        compose.onNodeWithText("No project").performClick()
+        compose.onNodeWithText("New project…").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Project name")).performTextInput("Taxes 2026")
+        turn.emulateSavedInstanceStateRestore()
+        compose.onNode(hasSetTextAction() and hasText("Taxes 2026")).assertExists()
     }
 }

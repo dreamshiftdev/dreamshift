@@ -78,6 +78,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -292,8 +293,10 @@ fun TaskListScreen(
     var renameText by remember { mutableStateOf("") }
     var movingTask by remember { mutableStateOf<TaskItem?>(null) }
     var remindingTask by remember { mutableStateOf<TaskItem?>(null) }
-    var creatingProject by remember { mutableStateOf(false) }
-    var editingProject by remember { mutableStateOf<dev.taskdesk.mobile.Project?>(null) }
+    var creatingProject by rememberSaveable { mutableStateOf(false) }
+    // The project being edited, by id: an id survives a recreation, the project itself comes from the list again.
+    var editingProjectId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingProject = editingProjectId?.let { id -> projects?.projects?.firstOrNull { it.id == id } }
     var removingProject by remember { mutableStateOf<dev.taskdesk.mobile.Project?>(null) }
 
     val closeSearch = { searching = false; query = "" }
@@ -617,7 +620,7 @@ fun TaskListScreen(
                                 onFold = { onFoldProject(pid) },
                                 onOpen = onOpenProject?.let { { it(pid) } },
                                 onNew = onNewInProject?.takeIf { !offline }?.let { { it(pid) } },
-                                onEdit = if (!offline && onEditProject != null && proj != null) ({ editingProject = proj }) else null,
+                                onEdit = if (!offline && onEditProject != null && proj != null) ({ editingProjectId = proj.id }) else null,
                                 onRemove = if (!offline && onRemoveProject != null && proj != null) ({ removingProject = proj }) else null,
                             )
                         }
@@ -769,12 +772,12 @@ fun TaskListScreen(
             ProjectEditDialog(
                 project = proj,
                 folders = folders,
-                onDismiss = { editingProject = null },
+                onDismiss = { editingProjectId = null },
                 onSave = { _, cwd, instructions, icon, color ->
                     onEditProject(proj.id, cwd, instructions, icon, color)
-                    editingProject = null
+                    editingProjectId = null
                 },
-                onRemove = if (onRemoveProject != null) ({ editingProject = null; removingProject = proj }) else null,
+                onRemove = if (onRemoveProject != null) ({ editingProjectId = null; removingProject = proj }) else null,
             )
         }
     }
@@ -1132,7 +1135,7 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) tr("Actions") else null)
             .padding(horizontal = 16.dp, vertical = 14.dp)
             // i18n-ignore: the title and status are translated already, "Bot" is the same word
-            .semantics(mergeDescendants = true) { contentDescription = "${RowStatus.title(t)}, $text${if (t.bot != null) ", Bot" else ""}" },
+            .semantics(mergeDescendants = true) { contentDescription = "${RowStatus.title(t)}, $text${if (unread) ", " + tr("Unread") else ""}${if (t.bot != null) ", Bot" else ""}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // A handover offered to me: the handover mark instead of the status mark (web/takeover.ts offeredToMe).
@@ -1157,9 +1160,11 @@ internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.t
             Spacer(Modifier.width(4.dp))
         }
         if (offerFrom != null) Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(tr("From {name} · take it over?", "name" to offerFrom), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.info, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        } else Text(title, fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        } else Text(title, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        // Unread (web/unread.ts): a dot at the row's end like the web's; the title keeps its weight.
+        if (unread) Dot(DotTone.info, PartSize.sm, modifier = Modifier.padding(start = 8.dp))
         if (priority) Priority.left(t)?.let { left ->
             Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
         }

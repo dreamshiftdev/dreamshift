@@ -5,8 +5,9 @@ import type { ChatEvent, Option, Task } from './store.ts';
 import type { StackCard } from './stack.ts';
 import type { ToolCall } from './toolcalls.ts';
 import { EDIT_TOOLS } from './gitplace.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { scrubSecrets } from './secretmask.ts';
+import { botOf } from './bots.ts';
 
 type UserEv = Extract<ChatEvent, { kind: 'user' }>;
 type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
@@ -252,8 +253,9 @@ export function handoverSummary(opts: HandoverSummaryOpts): string {
   const headerLines = [`Title: ${task.title}`];
   if (firstGoal) headerLines.push(`Goal: ${firstGoal}`);
   if (task.brief?.trim()) headerLines.push(`Brief: ${task.brief.trim()}`);
-  if (task.bot) {
-    headerLines.push(`Bot: ${task.bot.name} | Folder: ${task.bot.dir} (bot.md, memory.md, threads.md, journal.md)`);
+  const bot = botOf(task);
+  if (bot) {
+    headerLines.push(`Bot: ${bot.name} | Folder: ${bot.dir} (bot.md, memory.md, threads.md, journal.md)`);
   }
   sections.push(headerLines.join('\n'));
 

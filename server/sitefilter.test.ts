@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockedSite, cookiesForSite, normSite, onSite, siteOf, sitesOf, storageForSite, type Cookie } from './sitefilter.ts';
+import { blockedSite, cookiesForSite, normSite, onSite, registrable, siteOf, sitesOf, storageForSite, type Cookie } from './sitefilter.ts';
 
 test('siteOf: an IPv6 address stays whole, a port goes', () => {
   assert.equal(siteOf('fe80::1'), 'fe80::1');
@@ -20,6 +20,15 @@ test('siteOf: the registrable site of a host', () => {
   assert.equal(siteOf('preview-123.myapp.vercel.app'), 'myapp.vercel.app');
   assert.equal(siteOf('localhost'), 'localhost');
   assert.equal(siteOf('127.0.0.1'), '127.0.0.1');
+});
+
+test('registrable: null where siteOf gives the host back', () => {
+  assert.equal(registrable('Dashboard.Stripe.com.'), 'stripe.com');
+  assert.equal(registrable('alice.github.io'), 'alice.github.io');
+  for (const h of ['localhost', '127.0.0.1', 'github.io', 'co.uk']) {
+    assert.equal(registrable(h), null, h);
+    assert.equal(siteOf(h), h, h);
+  }
 });
 
 test('siteOf: two apps on a shared host are two sites', () => {
@@ -87,9 +96,9 @@ test('blockedSite: Google, Gmail and YouTube are blocked under any country suffi
   for (const site of ['notgoogle.com', 'google-analytics.com', 'googleapis.com', 'google.github.io', 'google.evil.example', 'stripe.de']) assert.equal(blockedSite(site), null, site);
 });
 
-test('blockedSite: other mail providers are blocked, look-alikes are not', () => {
-  for (const site of ['aol.com', 'login.aol.com', 'yahoo.co.jp', 'gmx.com', 'gmx.at', 'accounts.zoho.eu', 'passport.yandex.ru', 'mail.ru', 'tuta.com', 'naver.com', 'qq.com', '163.com']) assert.ok(blockedSite(site), site);
-  for (const site of ['notaol.com', 'aol.com.evil.example', 'stripe.com']) assert.equal(blockedSite(site), null, site);
+test('blockedSite: other mail providers are blocked, under any country suffix too; look-alikes are not', () => {
+  for (const site of ['aol.com', 'login.aol.com', 'yahoo.co.jp', 'login.yahoo.de', 'gmx.com', 'gmx.ch', 'accounts.zoho.eu', 'zoho.in', 'passport.yandex.ru', 'yandex.com.tr', 'tutanota.de', 'mail.ru', 'tuta.com', 'naver.com', 'qq.com', '163.com']) assert.ok(blockedSite(site), site);
+  for (const site of ['notaol.com', 'aol.com.evil.example', 'yahoo.evil.example', 'mygmx.de', 'stripe.com']) assert.equal(blockedSite(site), null, site);
 });
 
 test('storageForSite: https origins of the site only', () => {

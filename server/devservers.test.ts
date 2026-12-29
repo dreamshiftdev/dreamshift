@@ -8,6 +8,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { removeServiceDirs, req, startService } from './testservice.ts';
 import { devScript, devUnit, devUrl, listDevServers, parseLaunch, portAnswers, readLaunch, safeRel, shq, startDevServer, stopDevServer } from './devservers.ts';
+import { until } from './testuntil.ts';
 
 test('parseLaunch reads the configurations', () => {
   const r = parseLaunch(JSON.stringify({
@@ -209,6 +210,31 @@ test('autoPort: chats that start a server while another still boots each get the
     assert.equal(new Set(ports).size, 3, ports.join(', '));
   } finally {
     for (const t of tasks) await stopDevServer(t, 'web');
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a fixed port another chat’s server still boots on is not given to a second chat', { skip: process.platform === 'win32' }, async () => {
+  const probe = net.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address() as net.AddressInfo;
+  probe.close();
+  await once(probe, 'close');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devfixed-'));
+  fs.mkdirSync(path.join(root, '.taskdesk'));
+  // Listens only after a while, like a server that still compiles.
+  fs.writeFileSync(path.join(root, 'srv.mjs'), `import http from 'node:http'; setTimeout(() => http.createServer().listen(${port}, '127.0.0.1'), 2000);`);
+  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: process.execPath, runtimeArgs: ['srv.mjs'], port }] }));
+  const [a, b] = ['a', 'b'].map((x) => ({ id: `fixed-port-${x}`, cwd: root }) as Parameters<typeof readLaunch>[0]);
+  try {
+    const first = startDevServer(a, 'web');
+    await until('chat A’s server boots', async () => (await listDevServers(a)).servers[0]?.running);
+    const second = await startDevServer(b, 'web');
+    assert.equal(second.ok, false, 'chat B was told chat A’s server is its own');
+    assert.equal((await first).ok, true);
+  } finally {
+    await stopDevServer(a, 'web');
+    await stopDevServer(b, 'web');
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

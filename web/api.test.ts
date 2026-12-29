@@ -348,3 +348,23 @@ test('api.connectPrompt keeps emojis whole at the 500-character limit instead of
     globalThis.fetch = realFetch;
   }
 });
+
+test('typed search text with half an emoji is sent as the replacement character, never thrown on', async () => {
+  const realFetch = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    urls.push(String(input));
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  try {
+    const half = 'ab\ud83d';
+    await api.inboxSearch(half);
+    await api.memorySearch(half);
+    await api.kitSearch(half);
+    await api.grepFiles('t1', half);
+    assert.equal(urls.length, 4);
+    for (const u of urls) assert.ok(u.endsWith('ab%EF%BF%BD'), u);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

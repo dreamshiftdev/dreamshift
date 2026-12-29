@@ -1723,7 +1723,7 @@ struct TaskChat: View {
         if let a = focusedAsk { return a.question ?? tr("Needs you") }
         if let st = d.dockStack { return tr("Decisions") + " · " + (st.title ?? "") + " · " + tr("{n} wait", ["n": Stacks.counts(st.cards ?? []).waiting]) }
         if let p = dockProposal { return tr("Dreamshift suggests") + " · " + (p.question ?? "") }
-        if let d = dockDone { return tr("Done") + " · " + (d.summary ?? "").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "") }
+        if let d = dockDone { return tr("Done") + " · " + CardFold.firstLine(d.summary ?? "") }
         return tr("Needs you")
     }
 
@@ -1759,14 +1759,15 @@ struct TaskChat: View {
                         answer: { text in if send(text, askId: a.id, note: nil) { decided(tr("Sent")) } },
                         skip: { note in if send("(skipped)", askId: a.id, note: note) { decided(tr("Sent")) } },
                         target: model.cardTarget?.card,
-                        setTarget: { t in withAnimation(.snappy) { model.cardTarget = t }; focused = true },
+                        setTarget: { t in withAnimation(.snappy) { model.cardTarget = t.carried(from: model.cardTarget, box: draft) }; focused = true },
                         clearTarget: { card in
                             guard card == nil || model.cardTarget?.card == card else { return }
                             withAnimation(.snappy) { model.cardTarget = nil }
                         },
                         draft: { draft },
                         targetField: model.cardTarget?.field,
-                        pointTarget: { t in withAnimation(.snappy) { model.cardTarget = t } },
+                        fieldText: { model.cardTarget?.fieldText(draft) },
+                        pointTarget: { t in withAnimation(.snappy) { model.cardTarget = t.carried(from: model.cardTarget, box: draft) } },
                         setDraft: { text in draft = text },
                         pickText: { text, note in HardwareKeyboard.shared.tapped("option"); if send(text, askId: a.id, note: note) { decided(tr("Sent")) } },
                         typing: focused, api: store.api, micShown: store.me?.micShown != false)
@@ -1875,8 +1876,8 @@ struct TaskChat: View {
         if let t = model.cardTarget, t.card == card {
             let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             if let f = t.field, all.indices.contains(f) {
-                if !text.isEmpty { all[f] = text; CardDrafts.save(a.id, "fields", all) }
-                draft = ""
+                // The person's own message that waited in the box before the form came in stays there.
+                if let v = t.fieldText(draft) { all[f] = v; CardDrafts.save(a.id, "fields", all); draft = "" }
             } else if !text.isEmpty {
                 note = text
             }
@@ -2010,6 +2011,8 @@ struct TaskChat: View {
                     model.closedStacks.removeValue(forKey: st.id)
                 }
                 store.show(tr("Closed {title}", ["title": title]), undo: { Task { await stackReopen(st) } }, reopen: nil, icon: "checkmark")
+            } catch is Held.Waits {
+                model.closedStacks.removeValue(forKey: st.id)
             } catch {
                 model.closedStacks.removeValue(forKey: st.id)
                 Haptics.error()
@@ -2457,7 +2460,7 @@ struct TaskChat: View {
             Section {
                 if let who = teammate { Text(tr("{name}'s chat", ["name": who.name])) }
                 // The folder is Developer detail (the web's Environment section is `dev-only`).
-                if store.developer { Text(t.cwd) }
+                if store.developer { Text(FolderRefRules.homePath(t.cwd)) }
             }
         }
     }
@@ -2598,14 +2601,8 @@ struct TaskChat: View {
     private func setPriority(_ minutes: Int?) {
         let id = taskId
         let st = store
-        var body: [String: Any] = ["on": minutes != nil]
-        if let minutes, minutes > 0 { body["minutes"] = minutes }
         Haptics.selection()
-        Task {
-            if await st.run(id, "priority", body: body) {
-                st.show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: nil, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
-            }
-        }
+        Task { await st.setPriority(id, minutes) }
     }
 
     /// Moves the task to another place; picking the current one does nothing.
@@ -2680,13 +2677,17 @@ struct TaskChat: View {
         if let n = noteText { body["note"] = n; draft = "" }
         repliedCards.insert(done.id)
         Haptics.decide()
+        let sid = st.pairing?.id
         Task {
             if await st.run(id, "next", body: body, patch: s.kind == "new" ? TaskPatch() : .reply("continue")) {
                 if body["note"] != nil { files.clear() }
             } else {
                 Haptics.error()
                 repliedCards.remove(done.id)
-                if body["note"] != nil { Drafts.restore(id, box); draft = draft.isEmpty ? box : draft.contains(box) ? draft : box + "\n\n" + draft }
+                if body["note"] != nil {
+                    Drafts.restore(id, box, sid: sid)
+                    if sid == ServerFiles.live { draft = Drafts.merge(box, draft) }
+                }
             }
             await load()
         }
@@ -2709,13 +2710,17 @@ struct TaskChat: View {
         if let n = given { body["note"] = n } else if let n = noteText { body["note"] = n; draft = "" }
         repliedCards.insert(done.id)
         Haptics.decide()
+        let sid = st.pairing?.id
         Task {
             if await st.run(id, "next", body: body, patch: allNew ? TaskPatch() : .reply("continue")) {
                 if body["note"] != nil, given == nil { files.clear() }
             } else {
                 Haptics.error()
                 repliedCards.remove(done.id)
-                if body["note"] != nil { Drafts.restore(id, box); draft = draft.isEmpty ? box : draft.contains(box) ? draft : box + "\n\n" + draft }
+                if body["note"] != nil {
+                    Drafts.restore(id, box, sid: sid)
+                    if sid == ServerFiles.live { draft = Drafts.merge(box, draft) }
+                }
             }
             await load()
         }
@@ -2775,13 +2780,15 @@ struct TaskChat: View {
         let s = store
         if let side = task, side.sideOf != nil { archiveSide(side); return }
         let note = task?.isStandingBot == true ? tr("Back in Bots") : task?.isWorkflow == true ? tr("Back in Scheduled") : tr("Archived")
+        // Undo needs the chat's state from before; without it (not loaded yet) the archive goes out without an Undo.
+        let undo: (() -> Void)? = task.map { t in { Task { await s.undoArchive(t) } } }
         Haptics.decide()
         Task { await s.run(id, "archive") }
         if next != nil {
-            decided(note) { Task { await s.run(id, "unarchive") } }
+            decided(note, undo: undo)
             return
         }
-        s.show(note, undo: { Task { await s.run(id, "unarchive") } }, reopen: id, icon: "archivebox")
+        s.show(note, undo: undo, reopen: id, icon: "archivebox")
         close()
     }
 
@@ -2893,7 +2900,8 @@ struct TaskChat: View {
         }
         // A card's target (CardTarget): the text goes to the card, not as a message. A refusal puts it back in the box;
         // `.message` (a done card with no step ticked) sends it below as a plain message (web Chat.tsx send()).
-        if let target = model.cardTarget {
+        // The person's own message that waited in the box before a form came in is no field's value: it goes as a message.
+        if let target = model.cardTarget, !target.holdsMessage(draft) {
             let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty {
                 let box = draft
@@ -3003,9 +3011,11 @@ struct TaskChat: View {
                 repliedCards.subtract(answers)
                 // Not sent: the text goes back into the box, in front of what was typed since (also when this
                 // screen is gone: the saved draft gets it).
-                if fromBox { Drafts.restore(id, boxText); draft = draft.isEmpty ? boxText : draft.contains(boxText) ? draft : boxText + "\n\n" + draft }
+                // Sent on a server that no longer shows: only its kept drafts get the text (Drafts.restore).
+                let here = kept.sid == ServerFiles.live
+                if fromBox { Drafts.restore(id, boxText, sid: kept.sid); if here { draft = Drafts.merge(boxText, draft) } }
                 // Its quote comes back above the box too, unless another one is there by now.
-                if let sentQuote, quote == nil { quote = sentQuote; QuoteDrafts.set(id, sentQuote) }
+                if let sentQuote { if !here { QuoteDrafts.keep(id, sentQuote, sid: kept.sid) } else if quote == nil { quote = sentQuote; QuoteDrafts.set(id, sentQuote) } }
                 files.putBack(takenFiles)
                 Haptics.error()
                 self.error = error.localizedDescription
@@ -3061,12 +3071,13 @@ struct CompactRow: View {
 
     private func size(_ n: Int?) -> String {
         guard let n else { return "?" }
-        return n >= 1_000_000 ? String(format: "%.1fM", Double(n) / 1_000_000) : "\(Int((Double(n) / 1000).rounded()))k"
+        return ShortCount.text(Double(n), sep: ".")
     }
 
     private var line: some View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.down.right.and.arrow.up.left").font(.caption2.weight(.medium))
+            // COMPAT-UNTIL 2027-07-12: older servers without labelKey/sizeKey on compact events
             // The server's item (web/stepnote.ts); an older server's event by its fields.
             Text(event.labelKey.map { tr($0, event.labelVars ?? [:]) } ?? (event.trigger == "manual" ? tr("Compacted") : tr("Auto-compacted"))).font(.body)
             Text(event.sizeKey.map { tr($0, event.sizeVars ?? [:]) } ?? (event.after == nil ? tr("{n} tokens", ["n": size(event.before)]) : tr("{before} → {after} tokens", ["before": size(event.before), "after": size(event.after)]))).font(.caption).foregroundStyle(Palette.inkFaint)
@@ -3943,7 +3954,7 @@ extension View {
         init(_ t: String = "", rev: Int = 0) {
             empty = t.isEmpty
             blank = t.allSatisfy(\.isWhitespace)
-            command = t.hasPrefix("/") ? (t.contains(where: \.isWhitespace) ? "" : t) : nil
+            command = TextIn.slashDraft(t) != nil ? (t.contains(where: \.isWhitespace) ? "" : t) : nil
             self.rev = rev
         }
     }
@@ -4057,10 +4068,29 @@ enum Drafts {
     private static func key(_ taskId: String) -> String { "draft.\(taskId)" }
     static func get(_ taskId: String) -> String { UserDefaults.standard.string(forKey: key(taskId)) ?? "" }
     /// Text that was not sent goes back into the saved draft, in front of what is there (the task's screen may be closed).
-    static func restore(_ taskId: String, _ text: String) {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines), now = get(taskId)
-        guard !t.isEmpty, !now.contains(t) else { return }
-        set(taskId, now.isEmpty ? text : text + "\n\n" + now)
+    /// `sid`: the server it was sent on. Another server shows now (a switch meanwhile): it goes into that server's kept
+    /// drafts (ServerFiles), never this one's, and nowhere once that server was removed (as Android's restoreReply).
+    static func restore(_ taskId: String, _ text: String, sid: String? = nil) {
+        let elsewhere = sid.flatMap { $0 == ServerFiles.live ? nil : $0 }
+        let now = elsewhere.map { ServerFiles.kept($0, key(taskId)) as? String ?? "" } ?? get(taskId)
+        let merged = merge(text, now)
+        guard merged != now else { return }
+        if let elsewhere { ServerFiles.keep(elsewhere, key(taskId), merged) } else { set(taskId, merged) }
+    }
+    /// `back` in front of `now`, once: nothing changes when it is blank or already in the box as a paragraph of its own
+    /// (`holds`). Pure, tested.
+    static func merge(_ back: String, _ now: String) -> String {
+        if holds(now, back) { return now }
+        return now.isEmpty ? back : back + "\n\n" + now
+    }
+    /// Whether the box already holds `text` as a paragraph of its own: how a message comes back into it (`text`, a blank
+    /// line, what was typed since). Never a match inside other text: "ok" is not in "look at the logs", so a message
+    /// taken back or not sent is never dropped. The same rule as web/draftmerge.ts `holdsParagraph`, with the same cases
+    /// (web/draftmerge.cases.json).
+    static func holds(_ box: String, _ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines), b = box.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return true }
+        return b == t || b.hasPrefix(t + "\n\n") || b.hasSuffix("\n\n" + t) || b.contains("\n\n" + t + "\n\n")
     }
     static func set(_ taskId: String, _ text: String) {
         if text.isEmpty { UserDefaults.standard.removeObject(forKey: key(taskId)) } else { UserDefaults.standard.set(text, forKey: key(taskId)) }
@@ -4329,8 +4359,7 @@ private extension TaskChat {
         if let message {
             let text = takeBack(message, eventId: "")
             Drafts.restore(taskId, text)
-            if draft.isEmpty { draft = text }
-            else if !draft.contains(text) { draft = text + "\n\n" + draft }
+            draft = Drafts.merge(text, draft)
             focused = true
         }
         Task { await load(); await store.refresh(full: false) }
@@ -4341,7 +4370,7 @@ private extension TaskChat {
         Task {
             guard await store.run(side.id, "archive"), current == store.pairing else { return }
             if visible, taskId == side.id, let parent = side.sideOf { openTask(parent) }
-            store.show(tr("Archived"), undo: { Task { await store.run(side.id, "unarchive") } }, reopen: side.id, icon: "archivebox")
+            store.show(tr("Archived"), undo: { Task { await store.undoArchive(side) } }, reopen: side.id, icon: "archivebox")
         }
     }
 
@@ -4366,11 +4395,23 @@ private extension TaskChat {
                 guard current == store.pairing else { return }
                 store.add(try JSONDecoder().decode(TaskItem.self, from: data))
                 if visible { openTask(result.newTaskId) }
+                // Undo of a fork or a side chat (the web's Z): the fork goes, the side chat is archived; the chat they
+                // came from opens again only while the new one is still on screen (the person may be in another by now).
+                let from = taskId, open = openTask, made = result.newTaskId, st = store
+                if eventId != nil {
+                    store.newChatMade(tr("Forked {title}", ["title": UndoText.quote(store.task(from)?.title)]), made) { if st.shownChat == made { open(from) } }
+                } else {
+                    store.undoable(tr("Opened a side chat"), gone: tr("The chat is gone already.")) {
+                        try await st.perform(made, "archive")
+                        if current == st.pairing, st.shownChat == made { open(from) }
+                    }
+                }
+            } catch is Held.Waits {
             } catch { self.error = error.localizedDescription }
         }
     }
 
-    var slash: Bool { editable && quote == nil && files.isEmpty && draft.hasPrefix("/") }
+    var slash: Bool { editable && quote == nil && files.isEmpty && TextIn.slashDraft(draft) != nil }
 
     func loadCommands() async -> [ChatHistory.Command]? {
         if let commands { return commands }
@@ -4385,7 +4426,7 @@ private extension TaskChat {
     func runCommandAction(_ name: String, _ body: [String: Any] = [:]) async {
         let previous = draft
         if await store.run(taskId, name, body: body) {
-            if previous.hasPrefix("/"), draft == previous { draft = "" }
+            if TextIn.slashDraft(previous) != nil, draft == previous { draft = "" }
             await load()
         }
     }
@@ -4510,6 +4551,7 @@ private struct LinearIssuesSheet: View {
 
 extension String {
     private static let codeSpanRe = try! NSRegularExpression(pattern: #"`[^`\n]*`"#)
+    private static let heldRe = try! NSRegularExpression(pattern: #"\x{0}(\d+)\x{0}"#)
 
     /// One line without its heading or quote marks at the start and without Markdown marks (`noMarks`), trimmed: what a
     /// folded card's title (`CardFold.firstLine`) and its one-line question (`FoldedCard.plainLine`) are made of.
@@ -4517,26 +4559,43 @@ extension String {
         replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression).noMarks.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Without `*`, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`, the cases of
-    /// web/headline.cases.json): an underscore inside a name (`parse_date`) stays, and inline code keeps every sign it
-    /// holds, only its backticks go (`__init__.py`, `**kwargs`).
+    /// Without `*`/`_` emphasis, a list's mark (`*`, `-`, `+`), lone backticks, and a link as its text (web/headline.ts `noMarks`, the
+    /// cases of web/headline.cases.json): an underscore inside a name (`parse_date`) and a `*` without its pair
+    /// (`*.tmp`) stay, and inline code keeps every sign it holds, only its backticks go (`__init__.py`, `**kwargs`).
     var noMarks: String {
-        func strip(_ s: String) -> String {
-            s.replacingOccurrences(of: #"(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])"#, with: "$1$3", options: .regularExpression)
-                .replacingOccurrences(of: #"[*`]"#, with: "", options: .regularExpression)
+        func unpair(_ s: String, _ re: String) -> String {
+            let t = s.replacingOccurrences(of: re, with: "$1$3", options: .regularExpression)
+            return t == s ? s : unpair(t, re)
         }
         // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
-        let text = replacingOccurrences(of: #"(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)"#, with: "$1$2", options: .regularExpression)
+        let text = replacingOccurrences(of: #"(?m)^[ \t]*[*+-][ \t]+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)"#, with: "$1$2", options: .regularExpression)
+        // Code spans stand in as \0<n>\0 while the pairs go, so a pair around code ("**`npm test`**") goes too.
         let ns = text as NSString
-        var out = ""
+        var code: [String] = []
+        var held = ""
         var at = 0
         for m in Self.codeSpanRe.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-            out += strip(ns.substring(with: NSRange(location: at, length: m.range.location - at)))
-            out += ns.substring(with: NSRange(location: m.range.location + 1, length: m.range.length - 2))
+            held += ns.substring(with: NSRange(location: at, length: m.range.location - at))
+            held += "\u{0}\(code.count)\u{0}"
+            code.append(ns.substring(with: NSRange(location: m.range.location + 1, length: m.range.length - 2)))
             at = m.range.location + m.range.length
         }
-        out += strip(ns.substring(from: at))
-        return out
+        held += ns.substring(from: at)
+        var plain = unpair(held, #"(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])"#)
+        // `*`/`**`/`***` pairs, inside a word too, longest first (web/headline.ts STARS).
+        for n in [3, 2, 1] { plain = unpair(plain, #"(^|[^*])(\*{"# + "\(n)" + #"})(?=[^\s*])(.+?)(?<=[^\s*])\*{"# + "\(n)" + "}") }
+        plain = plain.replacingOccurrences(of: "`", with: "")
+        let p = plain as NSString
+        var out = ""
+        at = 0
+        for m in Self.heldRe.matches(in: plain, range: NSRange(location: 0, length: p.length)) {
+            out += p.substring(with: NSRange(location: at, length: m.range.location - at))
+            let i = Int(p.substring(with: m.range(at: 1))) ?? -1
+            out += code.indices.contains(i) ? code[i] : p.substring(with: m.range)
+            at = m.range.location + m.range.length
+        }
+        return out + p.substring(from: at)
     }
 }
 

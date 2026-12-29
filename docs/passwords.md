@@ -123,9 +123,13 @@ A login Google Password Manager saved in an Android app (the Chrome, Edge and Br
 `android://<certificate hash>@<package>/`) comes in as `androidapp://<package>`, as Bitwarden reads it, so the Android
 app fills it in that app; the hash is not kept.
 
-A field the export marks as hidden that has no place of its own, such as a bank's telephone PIN, a security answer or
-a card PIN, goes into the item's notes as a `name: value` line after the item's own notes. This holds for Bitwarden
-(JSON), KeePass (XML), Proton Pass (JSON, zip), NordPass and Enpass. Plain text fields stay out.
+Every other field of an item that has no place of its own, hidden or plain, such as a bank's telephone PIN, a security
+answer, a card PIN or a custom text field, goes into the item's notes as a `name: value` line after the item's own
+notes (once, never a copy of the username or password). This holds for every format that has such fields: Bitwarden,
+KeePass (XML), Proton Pass (JSON, zip), NordPass, Enpass, 1Password (1PUX), Keeper and a CSV of another app. A website
+Dreamshift does not open (`ftp://`, `cmd://`) goes there too. What an import cannot bring along (a passkey, attached
+files, 1Password documents, the other files of a Dashlane zip, notes over 10,000 characters, a row with nothing to
+keep) is a warning in the preview.
 
 The additional websites of a KeePass (XML) entry (`KP2A_URL`, `KP2A_URL_1`, …) become websites of the item, after its URL.
 
@@ -137,10 +141,12 @@ at most 30 MB, Mac guard rules apply; a Mac, Windows or Linux computer: on Windo
 the server; its content never passes through the agent's chat. An agent may do it only where the person lets the
 computer run commands without asking (as `run_on_mac` without a card). An export file holds the passwords in plain
 text, so it should not stay on that disk: with `deleteAfter: true` the import moves the file to the computer's Trash
-once it is complete (nothing failed, something added or updated; macOS `~/.Trash`, Linux `gio trash`, Windows the
+once it is complete (nothing failed, something added or updated, nothing left out: no warning, so also not a
+passkey, an identity or the items over the limit; macOS `~/.Trash`, Linux `gio trash`, Windows the
 Recycle Bin) and answers
-`trashed` and `trashNote`; the setup agent always sets it and says so in one line, and asks the person to delete the
-file when it stayed. The setup agent also asks for an export of only the logins agents need, not the whole manager.
+`trashed`, `trashNote` and `warnings`; the setup agent always sets it and says so in one line, and asks the person to
+delete the file when it stayed only because something failed; when something was left out, it passes on the warnings
+and the file stays until the person has those items elsewhere. The setup agent also asks for an export of only the logins agents need, not the whole manager.
 
 ## Copying in a connected vault
 
@@ -169,7 +175,10 @@ A vault's page on the phone (iPhone and Android alike) has what the web's has: R
 `POST /api/passwords/rename|delete-vault`, which the phone listener allows for the person's own vaults), and the
 vault's Archive (n): archived items with Restore (`/api/vault/passwords/restore`) and Delete for good
 (`/api/vault/passwords/delete` with `archive: false`). Delete vault and Delete for good cannot be undone: each asks
-once more, then for Face ID (Android: fingerprint, face or the screen lock) before it goes.
+once more, then for Face ID (Android: fingerprint, face or the screen lock) before it goes. A vault that holds
+keys or connector sign-ins (docs/secrets.md) shows how many on the phone, and has no Delete vault until they are gone:
+`delete-vault` refuses it too, since no vault page lists them. The web leaves a vault with only keys out of its list; the
+phones keep it, because its page is where a phone lowers the level of keys that ask you.
 
 Items on the phone are the web's too: Add item makes a Login, a Card or a Note; a card's number, name, expiry, security
 code and billing ZIP are one sealed `card` field (the JSON of `cleanCard`, sealed on the phone; `last4` and `exp` go
@@ -194,7 +203,8 @@ which gets the passwords), verification codes (iOS 18+, below) and long-press a 
 sheet is on screen (`viewDidAppear`), and a failure never closes the sheet: the list stays with the reason on top, so
 a cancelled Face ID can be tried again. The sheet's view is pinned with constraints (a frame copied before iOS sized
 the sheet left it blank). Passkeys are not in the vaults yet. The crypto is tested on both
-ends with `server/pwfield.cases.json` (`server/pwstore.test.ts`, `ios/DreamshiftTests/PasswordVaultTests.swift`).
+ends with one file, `server/pwstore.cases.json` (made by `scripts/pwstore-cases.ts`; `server/pwstore.test.ts`,
+`ios/DreamshiftTests/PasswordVaultTests.swift` and Android's `PasswordsTest` all open it).
 
 Android (`android/app/src/main/java/dev/taskdesk/mobile/vault/Passwords.kt`, `ui/Passwords.kt`, `autofill/`) reads the
 same `GET /api/vault/passwords` and changes the level with the same `POST /api/vault/passwords/level`:
