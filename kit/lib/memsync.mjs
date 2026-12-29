@@ -3,7 +3,8 @@
 //   - Per file, the newer one wins (mtime; a tie goes to the server). The one it replaces is copied to
 //     ~/.claude/backups/memory-sync/<time>/ on that side first.
 //   - MEMORY.md (the index) is merged instead: the server's lines in the server's order, a line for the same file
-//     from the newer side, then the lines only the Mac has, appended; no line for a forgotten note (forgottenNames).
+//     from the side with the newer note (or from the newer index when the notes are the same), then the lines only the
+//     Mac has, appended; no line for a forgotten note (forgottenNames).
 //   - A deletion is never copied: a file that was on both sides at the last sync and is now gone on one side is
 //     logged once and left alone on the other (delete it there by hand, or copy it back). A file changed on the other
 //     side after the last sync is copied back, so no edit is lost.
@@ -55,10 +56,10 @@ const lines = t => {
 export const forgottenNames = (tombstones, files) => new Set(tombstones.flatMap(t => Object.keys(t ?? {})).filter(n => !files.has(n)))
 
 /**
- * MEMORY.md of both sides → one: server order; per file the newer side's line; Mac-only lines appended; no line for a
- * forgotten name (forgottenNames).
+ * MEMORY.md of both sides → one: server order; per file the line from the side with the newer note (or newer index
+ * when the notes are the same); Mac-only lines appended; no line for a forgotten name (forgottenNames).
  */
-export function mergeIndex(serverText, macText, macNewer = false, forgotten = new Set()) {
+export function mergeIndex(serverText, macText, macNewer = false, forgotten = new Set(), { push = [], pull = [] } = {}) {
   const mac = lines(macText)
   const macBy = new Map()
   for (const l of mac) if (indexKey(l) && !macBy.has(indexKey(l))) macBy.set(indexKey(l), l)
@@ -70,7 +71,7 @@ export function mergeIndex(serverText, macText, macNewer = false, forgotten = ne
     if (k) {
       if (keys.has(k) || forgotten.has(k)) continue
       keys.add(k)
-      if (macNewer && macBy.has(k)) l = macBy.get(k)
+      if (macBy.has(k) && (push.includes(k) || (macNewer && !pull.includes(k)))) l = macBy.get(k)
     }
     out.push(l)
     seen.add(l)
@@ -243,7 +244,7 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
   if (plan.index) {
     const s = server.read([INDEX])[INDEX]
     const m = mac.read([INDEX])[INDEX]
-    const merged = mergeIndex(Buffer.from(s?.content ?? '', 'base64').toString('utf8'), Buffer.from(m?.content ?? '', 'base64').toString('utf8'), !!m && !!s && m.mtimeMs > s.mtimeMs + TOLERANCE_MS, forgottenNames([L.tombstones, R.tombstones], after))
+    const merged = mergeIndex(Buffer.from(s?.content ?? '', 'base64').toString('utf8'), Buffer.from(m?.content ?? '', 'base64').toString('utf8'), !!m && !!s && m.mtimeMs > s.mtimeMs + TOLERANCE_MS, forgottenNames([L.tombstones, R.tombstones], after), plan)
     const file = expect => [{ name: INDEX, content: Buffer.from(merged).toString('base64'), mtimeMs: started.getTime(), expect }]
     const rs = server.write(file(s?.sha ?? null), stamp)[INDEX]
     const rm = mac.write(file(m?.sha ?? null), stamp)[INDEX]
