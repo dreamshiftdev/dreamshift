@@ -20,6 +20,7 @@ import { Worker } from 'node:worker_threads';
 import { clip, clipDots, clipEnd } from '../shared/text/clip.ts';
 import { endProcess } from './capout.ts';
 import { openNoWait, readUpTo } from './safefile.ts';
+import { toolResultText } from './toolresult.ts';
 import { retryAfterMs } from './turnfailure.ts';
 import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
@@ -27,9 +28,12 @@ import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
 
 export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
+/** A picture for the model: its bytes as base64 and its type (`image/png`). */
+export type LoopImage = { data: string; mimeType: string };
 export type Msg =
   | { role: 'system'; content: string }
-  | { role: 'user'; content: string }
+  /** `images` only in a request (withImages), never in the saved session. */
+  | { role: 'user'; content: string; images?: LoopImage[] }
   | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[]; reasoning_details?: unknown[] }
   | { role: 'tool'; tool_call_id: string; content: string };
 
@@ -43,7 +47,7 @@ export type Session = {
 
 /** A tool the runner hands in (taskdesk tools, connectors). `name` is the function name the model sees. */
 export type ExternalTool = { name: string; description: string; parameters: Record<string, unknown>; call: (args: Record<string, unknown>) => Promise<ToolResult> };
-export type ToolResult = { text: string; isError?: boolean; exitCode?: number };
+export type ToolResult = { text: string; isError?: boolean; exitCode?: number; /** what Read shows of an image file; `text` has its path and `[image]` */ image?: LoopImage };
 
 /** One model call's usage (OpenAI fields, normalized). */
 export type LoopUsage = { id: string; model: string; prompt: number; completion: number; cached: number; cost?: number };
@@ -76,6 +80,8 @@ export type LoopOptions = LoopHooks & {
   tools?: ExternalTool[];
   /** Built-in tools on (default) or off (a one-shot question). */
   builtins?: boolean;
+  /** The model takes images (loopModel in loopturn.ts): Read shows it image files. */
+  images?: boolean;
   env?: Record<string, string>;
   signal?: AbortSignal;
   /** The model's context window in tokens; compaction starts at `compactAt` of it (default 0.75). */
@@ -118,6 +124,12 @@ const DEFAULT_WINDOW = 128_000;
 const OUT_MAX = 30_000;
 /** The lines of one Read: OUT_MAX with room for the note on the rest. */
 const READ_MAX = OUT_MAX - 100;
+/** The largest image file Read shows: 5 MiB as base64, a limit common among the APIs. */
+const IMAGE_MAX = 3.75 * 1024 * 1024;
+/** The newest images of a turn that go along with each call; an older one is only its `[image]` text again. */
+const IMAGES_KEPT = 3;
+/** Rough tokens of one image until the API counts it. */
+const IMAGE_TOKENS = 1600;
 
 /** The chat completions URL of a base address: `https://openrouter.ai/api` → `…/api/v1/chat/completions`. */
 export function chatUrl(base: string): string {
@@ -185,13 +197,32 @@ type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null;
  *  The half becomes U+FFFD (as toWire does for the apps). */
 const wellFormed = (_key: string, v: unknown) => (typeof v === 'string' ? v.toWellFormed() : v);
 
+/** The session's messages with the images of `images` (by their tool message) as a user message right after the tool
+ *  results: chat completions take images only from the user. Pure. */
+export function withImages(messages: Msg[], images: ReadonlyMap<Msg, LoopImage>): Msg[] {
+  const out: Msg[] = [];
+  let shown: Msg[] = [];
+  messages.forEach((m, i) => {
+    out.push(m);
+    if (images.has(m)) shown.push(m);
+    if (!shown.length || messages[i + 1]?.role === 'tool') return;
+    out.push({ role: 'user', content: `[Dreamshift: what Read shows, in this order]\n${shown.map((x) => x.content).join('\n')}`, images: shown.map((x) => images.get(x)!) });
+    shown = [];
+  });
+  return out;
+}
+
+/** Messages as chat completions take them: a user message's images as image parts after its text. */
+const chatMessages = (messages: Msg[]) =>
+  messages.map((m) => (m.role === 'user' && m.images ? { role: m.role, content: [{ type: 'text', text: m.content }, ...m.images.map((x) => ({ type: 'image_url', image_url: { url: `data:${x.mimeType};base64,${x.data}` } }))] } : m));
+
 /** One streamed chat completion. Network errors (also a stream that drops mid-answer) and 5xx are tried again (3 times); in-stream API errors, invalid JSON and aborts throw at once. */
 export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'headers' | 'model' | 'signal' | 'maxTokens' | 'fetch' | 'extraBody' | 'ollamaContext'>, messages: Msg[], tools: { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }[]): Promise<Answer> {
   const ollama = !!o.ollamaContext && o.ollamaContext > 0;
   const f = o.fetch ?? (ollama ? patientFetch : fetch);
   const body = JSON.stringify(ollama ? ollamaBody(o, messages, tools) : {
     model: o.model,
-    messages,
+    messages: chatMessages(messages),
     ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
     stream: true,
     stream_options: { include_usage: true },
@@ -312,7 +343,7 @@ export function ollamaMessages(messages: Msg[]): Record<string, unknown>[] {
       return { role: 'assistant', content: m.content ?? '', ...(calls.length ? { tool_calls: calls } : {}) };
     }
     if (m.role === 'tool') return { role: 'tool', content: m.content, tool_call_id: m.tool_call_id, ...(names.has(m.tool_call_id) ? { tool_name: names.get(m.tool_call_id) } : {}) };
-    return { role: m.role, content: m.content };
+    return { role: m.role, content: m.content, ...(m.role === 'user' && m.images ? { images: m.images.map((x) => x.data) } : {}) };
   });
 }
 
@@ -512,6 +543,9 @@ async function readStream(res: Response, model: string): Promise<Answer> {
 
 // ---- built-in tools ----
 
+/** Added to Read's description for a model that takes images. */
+const READ_IMAGES = 'Also shows an image file (PNG, JPEG, GIF, WebP). Images stay visible only for a while: where an older result says [image], read the file again to see it.';
+
 const BUILTINS: { name: string; description: string; parameters: Record<string, unknown> }[] = [
   {
     name: 'Bash',
@@ -641,16 +675,17 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
   });
 }
 
-/** What a binary file is, from its first bytes, for Read's answer: `, a PNG image` or nothing. */
-function binaryKind(b: Buffer): string {
+/** What a binary file is, from its first bytes, for Read's answer: `, a PNG image` or nothing; with its type when it is an
+ *  image models take. */
+function binaryKind(b: Buffer): { name: string; mimeType?: string } {
   const starts = (sig: number[], at = 0) => sig.every((x, i) => b[at + i] === x);
-  if (starts([0x89, 0x50, 0x4e, 0x47])) return ', a PNG image';
-  if (starts([0xff, 0xd8, 0xff])) return ', a JPEG image';
-  if (starts([0x47, 0x49, 0x46, 0x38])) return ', a GIF image';
-  if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return ', a WebP image';
-  if (starts([0x25, 0x50, 0x44, 0x46])) return ', a PDF';
-  if (starts([0x50, 0x4b, 0x03, 0x04])) return ', a zip archive (also docx, xlsx, jar)';
-  return '';
+  if (starts([0x89, 0x50, 0x4e, 0x47])) return { name: ', a PNG image', mimeType: 'image/png' };
+  if (starts([0xff, 0xd8, 0xff])) return { name: ', a JPEG image', mimeType: 'image/jpeg' };
+  if (starts([0x47, 0x49, 0x46, 0x38])) return { name: ', a GIF image', mimeType: 'image/gif' };
+  if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return { name: ', a WebP image', mimeType: 'image/webp' };
+  if (starts([0x25, 0x50, 0x44, 0x46])) return { name: ', a PDF' };
+  if (starts([0x50, 0x4b, 0x03, 0x04])) return { name: ', a zip archive (also docx, xlsx, jar)' };
+  return { name: '' };
 }
 
 let hasRg: boolean | null = null;
@@ -717,7 +752,7 @@ function globInWorker(pattern: string, cwd: string, signal?: AbortSignal): Promi
   });
 }
 
-export async function runBuiltin(name: string, a: Record<string, unknown>, o: { cwd: string; env?: Record<string, string>; signal?: AbortSignal }): Promise<ToolResult> {
+export async function runBuiltin(name: string, a: Record<string, unknown>, o: { cwd: string; env?: Record<string, string>; signal?: AbortSignal; images?: boolean }): Promise<ToolResult> {
   const abs = (p: unknown) => {
     const s = str(p);
     if (!s) throw new Error('file_path is missing.');
@@ -741,7 +776,12 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       const bytes = readToolFile(file, 'Read');
       // A binary file (a NUL byte near the start, git's test) would reach the model as thousands of characters of
       // mojibake: say what it is instead, as Claude Code's Read does for files it cannot show.
-      if (bytes.subarray(0, 8000).includes(0)) return { text: `${file} is a binary file (${bytes.length} bytes${binaryKind(bytes)}): Read shows only text. Look at it with Bash (file, xxd, a converter) if you need to.`, isError: true };
+      if (bytes.subarray(0, 8000).includes(0)) {
+        const { name: kind, mimeType } = binaryKind(bytes);
+        if (!o.images || !mimeType) return { text: `${file} is a binary file (${bytes.length} bytes${kind}): Read shows only text. Look at it with Bash (file, xxd, a converter) if you need to.`, isError: true };
+        if (bytes.length > IMAGE_MAX) return { text: `${file} is too big to show (${bytes.length} bytes${kind}): Read shows images up to ${IMAGE_MAX} bytes. Make a smaller copy with Bash and read that.`, isError: true };
+        return { text: toolResultText([{ type: 'text', text: file }, { type: 'image' }]), image: { data: bytes.toString('base64'), mimeType } };
+      }
       const text = bytes.toString('utf8');
       if (!text) return { text: '(empty file)' };
       // The newline that ends the last line starts no line of its own (cat -n, Claude Code's Read). A CRLF line end
@@ -947,7 +987,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
   s.messages.push({ role: 'user', content: message });
   save();
   const ext = new Map((o.tools ?? []).map((t) => [t.name, t]));
-  const builtins = o.builtins === false ? [] : BUILTINS;
+  const builtins = o.builtins === false ? [] : BUILTINS.map((t) => (o.images && t.name === 'Read' ? { ...t, description: `${t.description} ${READ_IMAGES}` } : t));
   const tools = [...builtins, ...(o.tools ?? [])].map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description.slice(0, 1024), parameters: t.parameters } }));
   const builtinNames = new Set(builtins.map((t) => t.name));
   // The part of every call compaction cannot shrink: the system prompt and the tools.
@@ -955,6 +995,8 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
   let used = startSize(s, fixed);
   // The messages' size right after the last compaction: the next one only when they grew a tenth of the window since.
   let compactedAt = -Infinity;
+  // The images Read showed in this turn, by their tool message. Not in the session: the next turn has only `[image]`.
+  const images = new Map<Msg, LoopImage>();
   let lastText = '';
   const max = o.maxSteps ?? 150;
   const turn = Date.now().toString(36);
@@ -974,7 +1016,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
         save();
       }
     }
-    const ans = await complete(o, [{ role: 'system', content: o.system }, ...s.messages], tools);
+    const ans = await complete(o, [{ role: 'system', content: o.system }, ...withImages(s.messages, images)], tools);
     // An answer that came in just as the person stopped is dropped like one still on its way: the Stop may have taken
     // the turn's message out of the session already (takeLeft in runner.ts), and saving would put it back.
     if (o.signal?.aborted) return { lastText, steps: step, stopped: 'aborted', sessionId: s.id };
@@ -1039,7 +1081,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
         if (g?.input) args = g.input;
         if (o.signal?.aborted) result = stopped;
         else if (g?.block) result = { text: g.block, isError: true };
-        else if (builtinNames.has(name)) result = await runBuiltin(name, args, { cwd: o.cwd, env: o.env, signal: o.signal });
+        else if (builtinNames.has(name)) result = await runBuiltin(name, args, { cwd: o.cwd, env: o.env, signal: o.signal, images: o.images });
         else if (ext.has(name)) result = await orAbort(ext.get(name)!.call(args), o.signal, stopped);
         else result = { text: `There is no tool "${name}". Use one of: ${[...builtinNames, ...ext.keys()].join(', ')}.`, isError: true };
       } catch (e) {
@@ -1051,8 +1093,14 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
         result = { text: e instanceof SyntaxError ? `The arguments are not valid JSON (${e.message}). Call the tool again with a JSON object.` : `Error: ${(e as Error).message}`, isError: true };
       }
       o.onTool?.(c.id, display, args, result);
-      s.messages.push({ role: 'tool', tool_call_id: c.id, content: cut(result.isError ? `Error: ${result.text}` : result.text) });
+      const answer: Msg = { role: 'tool', tool_call_id: c.id, content: cut(result.isError ? `Error: ${result.text}` : result.text) };
+      s.messages.push(answer);
       used += Math.ceil(Math.min(result.text.length, OUT_MAX) / 4);
+      if (result.image) {
+        images.set(answer, result.image);
+        used += IMAGE_TOKENS;
+        if (images.size > IMAGES_KEPT) images.delete(images.keys().next().value!);
+      }
       save();
     }
     appendIncoming();

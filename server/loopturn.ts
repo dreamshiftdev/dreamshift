@@ -48,6 +48,17 @@ export function loopHttpText(provider: Pick<Provider, 'name'>, status: number, w
   return local ? `${said} Check that ${provider.name} runs and has the memory for the model, press Resume to try again, or pick another model: ⌘⇧M (⌘K → Model…).` : said;
 }
 
+/** What a provider says about a model: its context window in tokens and whether it takes images. */
+export type LoopModel = { window: number; images: boolean };
+
+/** Whether LM Studio says `model` takes images (`capabilities.vision` in its `/api/v1/models`). */
+function lmStudioImages(list: unknown, model: string): boolean {
+  const models = (list as { models?: { key?: string; loaded_instances?: { id?: string }[]; capabilities?: { vision?: boolean } }[] } | null)?.models;
+  if (!Array.isArray(models)) return false;
+  const hit = models.find((m) => m.loaded_instances?.some((i) => i.id === model)) ?? models.find((m) => m.key === model);
+  return hit?.capabilities?.vision === true;
+}
+
 /** The context LM Studio runs `model` with, from its `/api/v1/models` (`loaded_instances`), or null while it is not
  *  loaded. The person picks it when they load the model; `max_context_length` is only the most it could have. */
 export function lmStudioWindow(list: unknown, model: string): number | null {
@@ -62,12 +73,12 @@ const WINDOW_TTL = 12 * 3_600_000;
 /** Short cooldown after a failed lookup so a hanging endpoint does not add a 5-15 s timeout to every turn start,
  *  while an overestimated fallback (e.g. Ollama's 32k guess vs an 8k num_ctx) recovers quickly. */
 const WINDOW_FAIL_TTL = 60_000;
-const windows = new Map<string, { until: number; value: number }>();
-/** Context windows of OpenRouter's models (its public list), kept for 12 h. */
-let routerList: { at: number; list: Map<string, number> } | null = null;
-/** A model's window in that list. A routing variant (`:nitro`, `:floor`, `:exacto`) is not in it and has its plain id's
- *  window; `:free` has an entry of its own. */
-const routerWindow = (model: string) => routerList?.list.get(model) ?? routerList?.list.get(model.replace(/:[\w-]+$/, ''));
+const windows = new Map<string, { until: number; value: LoopModel }>();
+/** OpenRouter's models (its public list), kept for 12 h. */
+let routerList: { at: number; list: Map<string, LoopModel> } | null = null;
+/** A model in that list. A routing variant (`:nitro`, `:floor`, `:exacto`) is not in it and has its plain id's
+ *  entry; `:free` has an entry of its own. */
+const routerModel = (model: string) => routerList?.list.get(model) ?? routerList?.list.get(model.replace(/:[\w-]+$/, ''));
 
 /** Clear the in-memory window caches (for tests). */
 export function _resetLoopWindowCache(): void {
@@ -75,45 +86,55 @@ export function _resetLoopWindowCache(): void {
   routerList = null;
 }
 
+/** The model's context window in tokens (loopModel). */
+export const loopWindow = async (p: Provider, model: string, key: string | null, f: typeof fetch = fetch): Promise<number> => (await loopModel(p, model, key, f)).window;
+
 /**
- * The model's context window in tokens: TASKDESK_LOOP_CONTEXT, else OpenRouter's model list, else the context
- * Dreamshift asks Ollama for (ollamaWindow), else the one LM Studio loaded the model with (lmStudioWindow, asked every
- * time: the person can load it again with another one; 32k while it is not loaded), else 128k for other endpoints.
+ * What the provider reports for the model. Images: OpenRouter's `input_modalities`, Ollama's and LM Studio's
+ * capabilities; no for other endpoints and while nothing answers. The context window in tokens:
+ * TASKDESK_LOOP_CONTEXT, else OpenRouter's model list, else the context Dreamshift asks Ollama for (ollamaWindow),
+ * else the one LM Studio loaded the model with (lmStudioWindow, asked every time: the person can load it again with
+ * another one; 32k while it is not loaded), else 128k for other endpoints.
  */
-export async function loopWindow(p: Provider, model: string, key: string | null, f: typeof fetch = fetch): Promise<number> {
+export async function loopModel(p: Provider, model: string, key: string | null, f: typeof fetch = fetch): Promise<LoopModel> {
   const env = Number(process.env.TASKDESK_LOOP_CONTEXT);
-  if (env > 0) return env;
+  const told = await reportedModel(p, model, key, f);
+  return env > 0 ? { ...told, window: env } : told;
+}
+
+async function reportedModel(p: Provider, model: string, key: string | null, f: typeof fetch): Promise<LoopModel> {
   const id = `${p.id}\0${model}`;
   const now = Date.now();
   const hit = windows.get(id);
   if (hit && now < hit.until) return hit.value;
-  let value = p.kind === 'ollama' || p.kind === 'lmstudio' ? 32_768 : 128_000;
+  let value: LoopModel = { window: p.kind === 'ollama' || p.kind === 'lmstudio' ? 32_768 : 128_000, images: false };
   let ok = true;
   try {
     if (p.kind === 'openrouter') {
       if (!routerList || now - routerList.at >= WINDOW_TTL) {
         const r = await f('https://openrouter.ai/api/v1/models', { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(15_000) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const j = (await r.json()) as { data?: { id: string; context_length?: number }[] };
+        const j = (await r.json()) as { data?: { id: string; context_length?: number; architecture?: { input_modalities?: string[] } }[] };
         if (!Array.isArray(j.data)) throw new Error('missing model list');
-        const list = new Map(j.data.filter((m) => (m.context_length ?? 0) > 0).map((m) => [m.id, m.context_length!]));
+        const list = new Map(j.data.filter((m) => (m.context_length ?? 0) > 0).map((m) => [m.id, { window: m.context_length!, images: !!m.architecture?.input_modalities?.includes('image') }]));
         if (!list.size) throw new Error('empty model list');
         routerList = { at: Date.now(), list };
       }
-      value = routerWindow(model) ?? value;
+      value = routerModel(model) ?? value;
     } else if (p.kind === 'ollama') {
       const r = await f(`${(p.baseUrl ?? KINDS.ollama.baseUrl)!.replace(/\/+$/, '')}/api/show`, { method: 'POST', body: JSON.stringify({ model }), signal: AbortSignal.timeout(5000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const j = (await r.json()) as { model_info?: Record<string, unknown>; parameters?: string };
-      value = ollamaWindow(j);
+      const j = (await r.json()) as { model_info?: Record<string, unknown>; parameters?: string; capabilities?: string[] };
+      value = { window: ollamaWindow(j), images: !!j.capabilities?.includes('vision') };
     } else if (p.kind === 'lmstudio') {
       const r = await f(`${(p.baseUrl ?? KINDS.lmstudio.baseUrl)!.replace(/\/+$/, '')}/api/v1/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(5000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return lmStudioWindow(await r.json(), model) ?? value;
+      const j = (await r.json()) as unknown;
+      return { window: lmStudioWindow(j, model) ?? value.window, images: lmStudioImages(j, model) };
     }
   } catch {
     ok = false;
-    if (p.kind === 'openrouter') value = routerWindow(model) ?? value;
+    if (p.kind === 'openrouter') value = routerModel(model) ?? value;
     /* the default (or a stale OpenRouter entry) */
   }
   windows.set(id, { until: Date.now() + (ok ? WINDOW_TTL : WINDOW_FAIL_TTL), value });

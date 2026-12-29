@@ -8,7 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
-import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_LOOP_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
+import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopModel, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_LOOP_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 import { REPO_FILE_MAX } from './safefile.ts';
 import { until } from './testuntil.ts';
@@ -1000,6 +1000,34 @@ test('Read: an empty file says so, and an offset past the end is an error with t
   assert.equal(past.isError, true);
   assert.match(past.text, /past the end .* it has 3 lines\./);
   assert.equal((await runBuiltin('Read', { file_path: f, offset: 3 }, { cwd: dir })).text, '     3\tc');
+});
+
+test('Read shows an image to a model whose provider says it takes images; older images are only [image] again (#7500)', async (t) => {
+  _resetLoopWindowCache();
+  t.after(_resetLoopWindowCache);
+  const answers = (body: unknown) => (async () => new Response(JSON.stringify(body))) as unknown as typeof fetch;
+  const images = async (kind: string, body: unknown) => (await loopModel({ id: `img-${kind}`, kind, baseUrl: 'http://127.0.0.1:1' } as never, 'm', null, answers(body))).images;
+  assert.equal(await images('openrouter', { data: [{ id: 'm', context_length: 9000, architecture: { input_modalities: ['text', 'image'] } }] }), true);
+  assert.equal(await images('ollama', { capabilities: ['completion', 'vision'] }), true);
+  assert.equal(await images('lmstudio', { models: [{ key: 'm', capabilities: { vision: true } }] }), true);
+  assert.equal(await images('anthropic', {}), false, 'an endpoint that does not say');
+
+  const png = (n: number) => Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d', 'hex'), Buffer.from([n])]);
+  for (const n of [1, 2, 3, 4]) fs.writeFileSync(path.join(dir, `p${n}.png`), png(n));
+  const read = (n: number) => ({ name: 'Read', args: { file_path: `p${n}.png` } });
+  const s = await fakeServer([{ calls: [read(1), read(2)] }, { calls: [read(3), read(4)] }, { text: 'seen' }]);
+  await runLoop({ ...base(s.url, 'images'), images: true }, 'Look', 'loop-images');
+  await s.close();
+  const urls = (i: number) => s.seen[i].req.messages.flatMap((m) => (Array.isArray(m.content) ? (m.content as { image_url?: { url: string } }[]) : [])).flatMap((x) => x.image_url?.url ?? []);
+  const url = (n: number) => `data:image/png;base64,${png(n).toString('base64')}`;
+  assert.deepEqual(urls(1), [url(1), url(2)]);
+  assert.deepEqual(urls(2), [url(2), url(3), url(4)], 'only the newest three');
+  assert.deepEqual(s.seen[1].req.messages.map((m) => m.role), ['system', 'user', 'assistant', 'tool', 'tool', 'user'], 'after the last tool result, not between two');
+  assert.equal(s.seen[2].req.messages.find((m) => m.role === 'tool')!.content, `${path.join(dir, 'p1.png')}\n[image]`);
+  assert.ok(!fs.readFileSync(path.join(dir, 'images.json'), 'utf8').includes(png(4).toString('base64')), 'the session file has no image data');
+
+  fs.writeFileSync(path.join(dir, 'big.png'), Buffer.concat([png(1), Buffer.alloc(4 * 1024 * 1024)]));
+  assert.match((await runBuiltin('Read', { file_path: 'big.png' }, { cwd: dir, images: true })).text, /too big to show/);
 });
 
 test('Read: a binary file is an error that says what it is, not thousands of characters of mojibake', async () => {
