@@ -1,6 +1,6 @@
 // Which Dreamshift service the Mac app opens. The environment wins for development; the saved address survives updates.
 const fs = require('node:fs');
-const path = require('node:path');
+const { writeFileAtomic } = require('./writeatomic.cjs');
 const servers = require('./servers.cjs');
 const { isLoopbackName } = require('./thismachine.cjs');
 
@@ -32,10 +32,7 @@ function readJson(file) {
 }
 
 function writeJson(file, json) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify(json, null, 2)}\n`, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, `${JSON.stringify(json, null, 2)}\n`, { mode: 0o600 });
 }
 
 /** Save a server as the current one; it joins the saved servers (servers.cjs) or updates its entry there. */

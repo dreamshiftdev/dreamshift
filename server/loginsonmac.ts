@@ -59,6 +59,7 @@ function askTargets(g: LoginGrant) {
     // else the phone decides.
     if (keyAfterSwitch(g.person, m)) continue;
     const a = macAskOf(g, m.publicKey);
+    // COMPAT-UNTIL 2027-07-06: desktop apps before logins-mint (they get logins-ask)
     // A sealed connector's sign-in only to a computer that mints (its hello says `logins-mint`): an app from before
     // would show a dialog whose yes the server refuses.
     if (a) out.push({ m, a, cap: g.mint ? MINT_CAP : 'logins-ask' });

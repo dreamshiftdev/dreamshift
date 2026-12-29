@@ -10,6 +10,7 @@ import { dayOf } from '../web/inboxcalendar.ts';
 import { importRefs, importTarget } from '../kit/lib/claudeimports.mjs';
 import { homeData } from './datahome.ts';
 import { modelfileContext } from './ollamacontext.ts';
+import { readTextHead, REPO_FILE_MAX } from './safefile.ts';
 
 /** A function name chat completions accept (^[a-zA-Z0-9_-]{1,64}$) for an MCP tool, unique per server and tool. */
 export function loopFunctionName(server: string, tool: string): string {
@@ -148,12 +149,10 @@ const IMPORT_HOPS = 4;
 function withImports(file: string, home: string, depth = 0, seen = new Set<string>()): string {
   if (seen.has(file)) return '';
   seen.add(file);
-  let text: string;
-  try {
-    text = fs.readFileSync(file, 'utf8');
-  } catch {
-    return '';
-  }
+  // The project's files and their imports are the repository's: a named pipe there would hang the service (readTextHead
+  // never blocks), a link to a device would fill its memory. Links to regular files are followed. Of a huge file only its
+  // start is read: the text is cut with a note (capped) long before that.
+  const text = readTextHead(file, REPO_FILE_MAX) ?? '';
   if (depth >= IMPORT_HOPS) return text;
   const refs = importRefs(text);
   if (!refs.length) return text;

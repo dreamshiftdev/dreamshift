@@ -7,7 +7,7 @@ import { api, wsUrl, type MacBrowserStatus, type SiteInfo } from './api.ts';
 import { attachShot, flashNote, shotFile } from './shot.ts';
 import { AreaSelect, type Rect } from './AreaSelect.tsx';
 import { PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from './Artifact.tsx';
-import type { Picked as PagePick } from './picker.ts';
+import { pagePick, type Picked as PagePick, type PickInfo } from './picker.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { browserTabsReady, tabForUrl } from './tabpick.ts';
 import { altGrText } from './keys.ts';
@@ -17,7 +17,7 @@ import { Count, Button, CloseX, Dot, IconButton, Notice, Skeleton } from "./ui.t
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
-import { t, uiLocale, useT } from './i18n.ts';
+import { t, uiLocale, useT, plural } from './i18n.ts';
 import { Omnibox } from './Omnibox.tsx';
 import { PageDialogBox } from './PageDialog.tsx';
 import type { PageDialog } from './pagedialog.ts';
@@ -1292,7 +1292,7 @@ export function ServerBrowser({
           {pagePins.length > 0 && !picking && !picked && (
             <div className="bp-pinbar">
               <span className="bp-pinbar-head">
-                {tr(pagePins.length === 1 ? '{n} pin on this page' : '{n} pins on this page', { n: pagePins.length })}
+                {plural('{n} pin on this page', '{n} pins on this page', pagePins.length)}
               </span>
               <span className="bp-pinlist">
                 {pagePins.map((p) => (
@@ -1314,7 +1314,7 @@ export function ServerBrowser({
           {notes.length > 0 && !picked && (
             <div className="bp-notes">
               <span>
-                {tr(notes.length === 1 ? '{n} note for the agent' : '{n} notes for the agent', { n: notes.length })}
+                {plural('{n} note for the agent', '{n} notes for the agent', notes.length)}
               </span>
               <Button size="sm" onClick={() => setNotes([])}>
                 {tr('Clear')}
@@ -1359,7 +1359,7 @@ function LockIcon({ open }: { open: boolean }) {
 type Pin = { id: number; task: string; url: string; selector: string; note: string; n: number };
 type Download = { id: string; name: string; url: string; task?: string; at: number; state: 'progress' | 'done' | 'canceled'; received: number; total: number; path?: string };
 /** "1 cookie" or "{n} cookies" (Send login to server: a site, its cookie names, the button). */
-const cookiesText = (n: number) => (n === 1 ? t('1 cookie') : t('{n} cookies', { n }));
+const cookiesText = (n: number) => plural('1 cookie', '{n} cookies', n);
 const pct = (d: Download) => (d.total > 0 ? `${Math.round((d.received / d.total) * 100)} %` : sizeText(d.received));
 /** A file from the server browser, saved on this device. */
 function saveFile(name: string, data: string) {
@@ -1376,30 +1376,8 @@ function saveFile(name: string, data: string) {
 type Step = { id: number; task: string; tool: string; at: number; url: string; target: string; thumb?: string };
 type AgentCursor = { kind: string; x?: number; y?: number; text?: string; task?: string | null };
 
-type PickInfo = { url: string; title: string; name: string; selector: string; text: string; html: string; rect: { x: number; y: number; w: number; h: number }; viewport: { w: number; h: number } };
 type Picked = { info: PickInfo; shot: string | null; at: { x: number; y: number }; sent?: PagePick };
 
-/** A server browser pick as the reply box's element (picker.ts's shape), for its "Elements picked" block. */
-export function pagePick(info: PickInfo): PagePick {
-  const m = /^([a-z0-9-]+)(?:#([^.\s]+))?((?:\.[^.\s]+)*)/i.exec(info.name) ?? [];
-  const rect = { x: info.rect.x, y: info.rect.y, width: info.rect.w, height: info.rect.h };
-  return {
-    url: info.url,
-    title: info.title,
-    tag: (m[1] ?? 'element').toLowerCase(),
-    ...(m[2] ? { id: m[2] } : {}),
-    classes: (m[3] ?? '').split('.').filter(Boolean),
-    selector: info.selector,
-    path: info.selector,
-    text: info.text,
-    html: info.html,
-    rect,
-    visible: null,
-    viewport: { width: info.viewport.w, height: info.viewport.h },
-    dpr: 1,
-    styles: {},
-  };
-}
 type PickNote = Picked & { note: string };
 
 /** The message for the agent: per element where it is, what it shows, and what the person wants changed. */
@@ -1589,9 +1567,9 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
                 onClick={() =>
                   void run(async () => {
                     const r = await api.macBrowserSend(site);
-                    onDone(r.cookies === 1
-                      ? tr(r.check?.signedOut ? 'Sent 1 cookie for {site} to the server, but the site still shows a sign-in page there.' : 'Sent 1 cookie for {site} to the server.', { site: r.site })
-                      : tr(r.check?.signedOut ? 'Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there.' : 'Sent {n} cookies for {site} to the server.', { n: r.cookies, site: r.site }));
+                    onDone(r.check?.signedOut
+                      ? plural('Sent 1 cookie for {site} to the server, but the site still shows a sign-in page there.', 'Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there.', r.cookies, { site: r.site })
+                      : plural('Sent 1 cookie for {site} to the server.', 'Sent {n} cookies for {site} to the server.', r.cookies, { site: r.site }));
                   })
                 }
               >

@@ -122,7 +122,8 @@ internal suspend inline fun <reified T> SettingsCall.send(path: String, body: Ma
 private const val PERSONAL = "/api/settings/personal"
 
 private fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
-private fun failed(e: Throwable) = Note(false, e.message ?: tr("Failed."))
+/** A failed call: the server's error in the app's language (its texts are in the server dictionaries), else a plain "Failed.". */
+private fun failed(e: Throwable) = Note(false, e.message?.let { tr(it) } ?: tr("Failed."))
 
 // ---- Shared bits ----
 
@@ -402,7 +403,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         if (s.trash.isNotEmpty()) {
             LabeledRow(tr(M.TRASH), tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days."))
             s.trash.take(8).forEach { t ->
-                LabeledRow(t.name, dev.taskdesk.mobile.UsageRules.dateText(t.at)) {
+                LabeledRow(t.name, shortDay(t.at)) {
                     if (s.notes.none { it.name == t.name }) TextButton(onClick = {
                         act {
                             call("/api/memory/notes/${enc(t.name)}/restore", "POST", emptyMap()); load(); note = Note(true, tr("\"{name}\" is back.", "name" to t.name))
@@ -503,17 +504,10 @@ private fun waStateText(state: String, linked: Boolean, number: String?): Pair<S
     else -> tr("Not linked") to false
 }
 
-/** A phone number as WhatsApp keys it (web waNumber, the server's normalizeNumber): digits with the country code, else null. */
-internal fun waNumber(raw: String): String? {
-    var d = raw.filter { it in '0'..'9' || it == '+' }
-    d = if (d.startsWith("+")) d.drop(1) else if (d.startsWith("00")) d.drop(2) else d
-    d = d.filter { it in '0'..'9' }
-    return d.takeIf { Regex("^[1-9][0-9]{6,14}$").matches(it) }
-}
-
 /** What Messenger apps shows: whether the personal assistant is on, and the messengers the server offers while it is. */
 internal data class ChatApps(val assistant: Boolean, val apps: List<ChatApp>)
 
+// COMPAT-UNTIL 2027-07-12: older servers without the messenger settings
 /**
  * The messengers Messenger apps lists (the web's `chatApps`): none while the personal assistant is off (its own switch on top
  * of the page, else in use), then WhatsApp where the server runs it and the other messengers the server offers. null
@@ -806,17 +800,10 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
         }
     }
     fun saveAllow(list: List<String>, after: () -> Unit = {}) = run("/api/whatsapp/allow", mapOf("numbers" to list), tr("Saved who may write to the assistant."), after)
-    fun saveMine() {
-        val n = waNumber(mine)
-        if (n == null) { note = Note(false, tr("Write your number with its country code, e.g. +1 555 0100.")); return }
-        saveAllow(listOf(n)) { mine = "" }
-    }
-    // The person's own WhatsApp (the number they write from) can never be the linked one; the server refuses it too.
-    fun link(allow: List<String>) {
-        val n = if (byCode) waNumber(phone) else null
-        if (n != null && n in allow) { note = Note(false, tr("That is your own WhatsApp number. Link the second WhatsApp with its own number instead.")); return }
-        run("/api/whatsapp/link", mapOf("phone" to if (byCode) phone else null))
-    }
+    // Numbers go as typed: the server keeps them in the one form (server/phonenumber.ts), refuses a wrong one or the own
+    // number as the linked one, and the page shows what it answers.
+    fun saveMine() = saveAllow(listOf(mine)) { mine = "" }
+    fun link() = run("/api/whatsapp/link", mapOf("phone" to if (byCode) phone else null))
     ColumnPage(SettingsTree.Chats.WHATSAPP, onBack) {
         val s = st ?: run { NoteRow(note); if (note == null) SkeletonRows(3); return@ColumnPage }
         val linked = s.state == "connected" || s.number != null
@@ -871,7 +858,7 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
                         PickRow(tr("How"), if (byCode) "code" else "qr", listOf("qr" to tr("QR code"), "code" to tr("Code by phone number"))) { byCode = it == "code" }
                         if (byCode) Field(phone, { phone = it }, tr("The second number"), "+1 555 0100", keyboard = KeyboardType.Phone)
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                            Button(onClick = { link(s.allow) }, enabled = !busy && !offline && (!byCode || phone.isNotBlank())) {
+                            Button(onClick = { link() }, enabled = !busy && !offline && (!byCode || phone.isNotBlank())) {
                                 Text(if (busy) tr("Starting…") else if (byCode) tr("Get the code") else tr("Show the QR code"))
                             }
                         }
@@ -943,7 +930,7 @@ private fun ShareLine(call: SettingsCall, number: String?, others: List<PersonRe
     }
     made?.let { (person, inv) ->
         val name = others.firstOrNull { it.id == person }?.name ?: person
-        val until = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withLocale(I18n.locale).format(java.time.Instant.ofEpochMilli(inv.until.toLong()).atZone(java.time.ZoneId.systemDefault()))
+        val until = dev.taskdesk.mobile.DateText.stamp(inv.until.toLong())
         LabeledRow(tr("Code for {name}", "name" to name), sub = tr("Valid until {when}", "when" to until))
         CodeBox(inv.code)
         SetFoot(number?.let { tr("They send it from their WhatsApp to {number}.", "number" to "+$it") } ?: tr("They send it from their WhatsApp to this number."))

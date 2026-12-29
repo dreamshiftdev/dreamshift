@@ -11,7 +11,7 @@ Talk to your Dreamshift agent from WhatsApp, like to an assistant in a chat. You
 ## Link a number
 
 1. Open Dreamshift › Settings › Messenger apps › WhatsApp (key `⇧H`, or ⌘K › "Add WhatsApp").
-2. **Step 1:** type your own WhatsApp number with its country code (e.g. `+1 555 0100`). It goes on **Who may write to the assistant** and is never linked.
+2. **Step 1:** type your own WhatsApp number with its country code (e.g. `+1 555 0100`; a 0 you dial at home after the country code is fine, "+44 07700…" is kept as "+44 7700…"). It goes on **Who may write to the assistant** and is never linked.
 3. **Step 2:** set up the second WhatsApp (WhatsApp Business with a second number) and tick that you did.
 4. **Step 3:** choose **QR code** (or **Code by phone number** when you cannot scan this screen). In the second WhatsApp: Settings › Linked devices › Link a device. Scan the QR code, or tap "Link with phone number instead" and type the 8-character code.
 5. The page turns to **Linked**, and the WhatsApp row in Settings shows the same state.

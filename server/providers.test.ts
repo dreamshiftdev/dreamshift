@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, defaultKeyName, dropModelNotice, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, defaultKeyName, dropModelNotice, firstSignedInModels, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
 import { roomOf } from './fallback.ts';
 import { providerLimit } from '../web/vendors.ts';
 
@@ -452,4 +452,15 @@ test('a provider hint that names the app has its German, Spanish and French text
     if (!info.hint || !/Dreamshift|Taskdesk/.test(info.hint)) continue;
     for (const [lang, table] of [['de', DE_SERVER], ['es', ES_SERVER], ['fr', FR_SERVER]] as const) assert.ok(table[info.hint], `${kind}: no ${lang} text for "${info.hint}"`);
   }
+});
+
+test('firstSignedInModels: a signed-out account\'s built-in list only stands when nobody is signed in', async () => {
+  const lists: Record<string, { signedIn: boolean; models: string[] }> = {
+    out: { signedIn: false, models: ['retired-model', 'new-model'] },
+    in: { signedIn: true, models: ['new-model'] },
+  };
+  const read = async (id: string) => lists[id];
+  assert.deepEqual(await firstSignedInModels(['out', 'in'], read), ['new-model']);
+  assert.deepEqual(await firstSignedInModels(['out'], read), ['retired-model', 'new-model']);
+  assert.deepEqual(await firstSignedInModels(['broken', 'out'], async (id) => (id === 'broken' ? Promise.reject(new Error('no answer')) : lists[id])), ['retired-model', 'new-model']);
 });

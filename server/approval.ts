@@ -45,7 +45,7 @@ const MAX_LIFE_MS = 7 * 86_400_000;
 
 
 /** An https URL that is not this machine; null otherwise. */
-export function httpsUrl(raw: unknown): string | null {
+export function publicHttpsUrl(raw: unknown): string | null {
   if (typeof raw !== 'string' || !/^https:\/\//i.test(raw.trim()) || !URL.canParse(raw.trim())) return null;
   const u = new URL(raw.trim());
   if (!u.hostname || isThisMachine(u.hostname)) return null;
@@ -56,9 +56,9 @@ export function httpsUrl(raw: unknown): string | null {
 export function parseApproval(raw: unknown, now = Date.now()): Approval | string {
   if (!raw || typeof raw !== 'object') return 'approval must be an object with url (https).';
   const r = raw as Record<string, unknown>;
-  const url = httpsUrl(r.url);
+  const url = publicHttpsUrl(r.url);
   if (!url) return 'approval.url must be the https address of the approval page (not localhost).';
-  const check = r.check === undefined || r.check === '' ? undefined : httpsUrl(r.check);
+  const check = r.check === undefined || r.check === '' ? undefined : publicHttpsUrl(r.check);
   if (check === null) return 'approval.check must be an https address (not localhost) that answers 2xx once the approval is given, or left out.';
   const label = typeof r.label === 'string' && r.label.trim() ? clip(r.label.trim(), 120) : undefined;
   const expires = parseExpires(r.expires, r.minutes, now);

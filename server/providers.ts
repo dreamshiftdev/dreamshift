@@ -9,6 +9,7 @@
 // Multiplayer: keys are per person, in the token store (secrets/providers/<person>/<NAME>, tokenstore.ts); the person
 // sets them in the app. A session of that person gets the key as a secret through the run-as wrapper (providerSecrets).
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -104,7 +105,7 @@ export type ProviderStatus = Provider & {
   ready: boolean;
   status: string;
   keyCommand?: string;
-  /** The first sign-in command (older clients); `loginMethods` has every way to sign in. */
+  /** The first sign-in command (older clients); `loginMethods` has every way to sign in. COMPAT-UNTIL 2027-07-05: clients without loginMethods */
   loginCommand?: string;
   /** Every way this provider signs in, best first (loginmethods.ts; the add-provider wizard). */
   loginMethods: LoginMethod[];
@@ -358,10 +359,7 @@ function lastAccountNumber(kind: string, list: Provider[], removing = false): nu
   const file = path.join(DATA_DIR, `last-${kind}-account`);
   const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : 1;
   const last = Math.max(saved, ...accountsOf(kind, list).map((p) => p.id === kind ? 1 : Number(p.id.slice(kind.length + 1))));
-  if (removing && last > saved) {
-    fs.writeFileSync(file + '.tmp', String(last));
-    fs.renameSync(file + '.tmp', file);
-  }
+  if (removing && last > saved) writeFileAtomic(file, String(last));
   return last;
 }
 
@@ -1061,14 +1059,36 @@ export async function renewCodexLogin(person: string | null | undefined, account
 /** One model of Codex's `model/list` (app-server protocol v2 `Model`, Codex 0.174): the fields Dreamshift reads. */
 type CodexListed = TierModel & { supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
 
+/** The first answer from a signed-in account; with none signed in, the first list there is. Pure, tested. */
+export async function firstSignedInModels<S, M>(sources: S[], read: (source: S) => Promise<{ signedIn: boolean; models: M[] }>): Promise<M[]> {
+  let builtIn: M[] = [];
+  for (const source of sources) {
+    const { signedIn, models } = await read(source).catch(() => ({ signedIn: false, models: [] as M[] }));
+    if (signedIn && models.length) return models;
+    if (!builtIn.length) builtIn = models;
+  }
+  return builtIn;
+}
+
+/** The models of Codex provider `p`: its own sign-in first, then the further accounts in the person's order. A
+ *  signed-out Codex still answers `model/list`, with the list built into the CLI (retired models included), so that
+ *  answer only stands when no account is signed in. */
+function codexGroupModels(p: Provider, person: string | null | undefined): Promise<CodexListed[]> {
+  const accounts = [p, ...orderedAccountsOf(p.id, person).filter((a) => a.id !== p.id)];
+  const sources = accounts.flatMap((a) => (person === undefined ? [codexLister()] : credentialSources(a, person)).map((who) => ({ who, account: accountOf(a) })));
+  return firstSignedInModels(sources, async ({ who, account }) => (who === undefined ? { signedIn: false, models: [] } : codexModelList(who, account)));
+}
+
 /** Codex's own model list (`model/list`, as the person): ids with their description, the default, and what each model
- *  lets the person set (reasoning levels, service tiers; codexOptions). Empty when it does not answer. */
-async function codexModelList(person: string | null | undefined, account?: string): Promise<CodexListed[]> {
+ *  lets the person set (reasoning levels, service tiers; codexOptions), and whether that Codex is signed in. No models
+ *  when it does not answer. */
+async function codexModelList(person: string | null | undefined, account?: string): Promise<{ signedIn: boolean; models: CodexListed[] }> {
   const bin = codexCli();
-  if (!bin) return [];
+  if (!bin) return { signedIn: false, models: [] };
   type Raw = { id?: unknown; displayName?: unknown; description?: unknown; isDefault?: unknown; hidden?: unknown; supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
-  const raw = (await codexRpc(bin, person, 'model/list', 8_000, account)) as { data?: Raw[] } | null | undefined;
-  return (raw?.data ?? [])
+  const [identity, listed] = await codexRequests(bin, person, ['account/read', 'model/list'], 8_000, account);
+  const signedIn = !!(identity as { account?: unknown } | null | undefined)?.account;
+  const models = ((listed as { data?: Raw[] } | null | undefined)?.data ?? [])
     .filter((m) => typeof m.id === 'string' && m.hidden !== true)
     .map((m) => ({
       id: m.id as string,
@@ -1080,6 +1100,7 @@ async function codexModelList(person: string | null | undefined, account?: strin
       serviceTiers: m.serviceTiers,
       additionalSpeedTiers: m.additionalSpeedTiers,
     }));
+  return { signedIn, models };
 }
 
 /** Whose Codex lists the models for everyone (`providerModels` has no person; the list is the same for everyone of a
@@ -1104,10 +1125,7 @@ export async function tierModelsFor(p: Provider, person: string | null | undefin
   if (hit && Date.now() - hit.at < 30 * 60_000) return hit.tiers;
   let list: TierModel[] = [];
   if (p.kind === 'codex') {
-    for (const who of credentialSources(p, person)) {
-      list = await codexModelList(who, accountOf(p)).catch(() => []);
-      if (list.length) break;
-    }
+    list = await codexGroupModels(p, person);
   } else if (p.kind === 'antigravity') {
     let cat: AgyCatalog = { models: [], current: null };
     for (const who of credentialSources(p, person)) {
@@ -1698,12 +1716,7 @@ export async function providerModels(p: Provider, person?: string | null): Promi
     ] as CodexListed[];
   if (p.kind === 'codex' && DEMO) ids.push(...codexListed.map((m) => m.id));
   if (p.kind === 'codex' && !DEMO) {
-    const whos = person === undefined ? [codexLister()] : credentialSources(p, person);
-    for (const who of whos) {
-      if (who === undefined) continue;
-      codexListed = await codexModelList(who, accountOf(p)).catch(() => []);
-      if (codexListed.length) break;
-    }
+    codexListed = await codexGroupModels(p, person);
     ids.push(...codexListed.map((m) => m.id));
   }
   if (p.kind === 'antigravity' && ids.length) ids.splice(0, ids.length, ...ids.filter(isGoogleModel));

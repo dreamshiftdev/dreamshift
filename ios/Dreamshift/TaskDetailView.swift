@@ -2011,6 +2011,8 @@ struct TaskChat: View {
                     model.closedStacks.removeValue(forKey: st.id)
                 }
                 store.show(tr("Closed {title}", ["title": title]), undo: { Task { await stackReopen(st) } }, reopen: nil, icon: "checkmark")
+            } catch is Held.Waits {
+                model.closedStacks.removeValue(forKey: st.id)
             } catch {
                 model.closedStacks.removeValue(forKey: st.id)
                 Haptics.error()
@@ -2458,7 +2460,7 @@ struct TaskChat: View {
             Section {
                 if let who = teammate { Text(tr("{name}'s chat", ["name": who.name])) }
                 // The folder is Developer detail (the web's Environment section is `dev-only`).
-                if store.developer { Text(t.cwd) }
+                if store.developer { Text(FolderRefRules.homePath(t.cwd)) }
             }
         }
     }
@@ -3075,6 +3077,7 @@ struct CompactRow: View {
     private var line: some View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.down.right.and.arrow.up.left").font(.caption2.weight(.medium))
+            // COMPAT-UNTIL 2027-07-12: older servers without labelKey/sizeKey on compact events
             // The server's item (web/stepnote.ts); an older server's event by its fields.
             Text(event.labelKey.map { tr($0, event.labelVars ?? [:]) } ?? (event.trigger == "manual" ? tr("Compacted") : tr("Auto-compacted"))).font(.body)
             Text(event.sizeKey.map { tr($0, event.sizeVars ?? [:]) } ?? (event.after == nil ? tr("{n} tokens", ["n": size(event.before)]) : tr("{before} → {after} tokens", ["before": size(event.before), "after": size(event.after)]))).font(.caption).foregroundStyle(Palette.inkFaint)
@@ -4390,6 +4393,7 @@ private extension TaskChat {
                         if current == st.pairing, st.shownChat == made { open(from) }
                     }
                 }
+            } catch is Held.Waits {
             } catch { self.error = error.localizedDescription }
         }
     }

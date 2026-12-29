@@ -471,17 +471,30 @@ test('a send that hangs: unsure after the timeout, never sent again, and the oth
   release?.();
 });
 
+/**
+ * Blocks the outbox's whole-file write without changing permissions (also works when running as root): a folder where
+ * the file is, so the rename over it fails. The outbox is read from the cache meanwhile. Returns the undo.
+ */
+function blockOutbox() {
+  const file = path.join(dir, 'data', 'inbox-out.json');
+  const kept = fs.existsSync(file) ? `${file}.kept` : null;
+  if (kept) fs.renameSync(file, kept);
+  fs.mkdirSync(path.join(file, 'in-the-way'), { recursive: true });
+  return () => {
+    fs.rmSync(file, { recursive: true });
+    if (kept) fs.renameSync(kept, file);
+  };
+}
+
 test('a rejected send cannot go out when the outbox becomes writable again', async () => {
   const key = 'write-failure';
   const input = { key, kind: 'reply', thread: await thread('write-failure'), body: { text: 'Wait for my retry.' }, sendAt: now + 60_000 };
   const before = sent.length;
-  // Block the atomic write without changing permissions (also works when running as root).
-  const tmp = path.join(dir, 'data', `inbox-out.json.${process.pid}.tmp`);
-  fs.mkdirSync(tmp);
+  const unblock = blockOutbox();
   try {
     assert.equal((await api('POST', '/api/inbox/outbox', input)).status, 400);
   } finally {
-    fs.rmdirSync(tmp);
+    unblock();
   }
   // Another successful write must not persist the rejected send either.
   out.setUndoSeconds(null, 10);
@@ -501,12 +514,11 @@ test('a failed restore leaves a cancelled send cancelled', async () => {
   const key = 'restore-failure';
   await out.createSend(null, { key, kind: 'reply', thread: await thread('restore-failure'), body: { text: 'Stay cancelled.' }, sendAt: now + 60_000 });
   await out.cancelSend(null, key);
-  const tmp = path.join(dir, 'data', `inbox-out.json.${process.pid}.tmp`);
-  fs.mkdirSync(tmp);
+  const unblock = blockOutbox();
   try {
     await assert.rejects(out.restoreSend(null, key), { code: 'EISDIR' });
   } finally {
-    fs.rmdirSync(tmp);
+    unblock();
   }
   const before = sent.length;
   now += 60_000;
@@ -519,12 +531,11 @@ test('a failed cancel leaves the send waiting, so the retry saves the cancellati
   const key = 'cancel-retry-failure';
   const id = await thread('cancel-retry');
   await out.createSend(null, { key, kind: 'reply', thread: id, body: { text: 'Cancel me on retry.' }, sendAt: now + 60_000 });
-  const tmp = path.join(dir, 'data', `inbox-out.json.${process.pid}.tmp`);
-  fs.mkdirSync(tmp); // the save cannot write
+  const unblock = blockOutbox(); // the save cannot write
   try {
     assert.equal((await api('POST', `/api/inbox/outbox/${key}/cancel`)).status, 400);
   } finally {
-    fs.rmdirSync(tmp);
+    unblock();
   }
   assert.equal((await api('POST', `/api/inbox/outbox/${key}/cancel`)).status, 200);
   out.resetOutboxCache();
@@ -546,4 +557,18 @@ test('a send later and its reminder keep their conversation when 800 newer archi
   now += 7 * 86_400_000 + 1000;
   await out.tickOut(null, now);
   assert.equal(out.readOut(null).followups.find((f) => f.thread === id)?.state, 'due');
+});
+
+test('a reply\'s typed recipients: one the send would refuse is refused at Send; a Cc of 60 goes out whole', async () => {
+  const id = await thread('t-rcpt');
+  const typo = await api('POST', '/api/inbox/outbox', { key: 'typo-cc-01', kind: 'reply', thread: id, body: { text: 'Numbers attached', mode: 'all', to: 'ann@example.com', cc: 'bob@example.com, carol.example.com' } });
+  assert.deepEqual([typo.status, typo.body.error], [400, 'Not a mail address: carol.example.com']);
+  const cc = Array.from({ length: 60 }, (_, i) => `Person Number ${i} <person.number.${i}@example.org>`).join(', ');
+  assert.ok(cc.length > 2000, 'longer than the old cut');
+  const before = sent.length;
+  await api('POST', '/api/inbox/outbox', { key: 'many-cc-01', kind: 'reply', thread: id, body: { text: 'To all of you', mode: 'all', to: 'ann@example.com', cc } });
+  now += 10_000;
+  await out.tickOut(null, now);
+  assert.equal(sent.length, before + 1);
+  assert.equal(Buffer.from(sent.at(-1)!.raw, 'base64url').toString('utf8').match(/person\.number\.\d+@example\.org/g)?.length, 60);
 });

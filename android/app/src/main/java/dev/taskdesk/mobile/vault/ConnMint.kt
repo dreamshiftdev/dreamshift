@@ -237,6 +237,7 @@ object ConnMint {
     /** Until then a phone whose claim brought no sign-in (a server from before it sent one) also writes a rotated
      *  refresh token into the sign-in's files; with a newer server only into the mint part, and the kit writes the
      *  files (kit/lib/credseal.mjs importCred). The same date as electron/connmint.cjs and web/connmint.cases.json. */
+    // COMPAT-UNTIL 2027-07-01: older servers whose connector claim brings no sign-in (CLAIM_MINT_COMPAT_UNTIL, the same in the three apps)
     const val CLAIM_MINT_COMPAT_UNTIL = 1_814_313_600_000L // 2027-06-30T00:00:00Z
     fun clearRotate(oldServer: Boolean, now: Long = System.currentTimeMillis()): Boolean = oldServer && now < CLAIM_MINT_COMPAT_UNTIL
 
@@ -244,7 +245,7 @@ object ConnMint {
      *  still waits for it. A server from before the check (404) refreshes as before until the same date.
      *  The cases are `remintStart` in web/connmint.cases.json. */
     fun remintStart(status: Int?, ok: Boolean?, now: Long = System.currentTimeMillis()): Boolean {
-        // COMPAT-UNTIL 2027-06-30: the 404 branch goes once no server older than the start check runs.
+        // COMPAT-UNTIL 2027-07-01: servers from before the remint-start check (404; CLAIM_MINT_COMPAT_UNTIL ends 2027-06-30)
         if (status == 404) return now < CLAIM_MINT_COMPAT_UNTIL
         return status == 200 && ok == true
     }

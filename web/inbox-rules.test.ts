@@ -40,14 +40,14 @@ test("a blur save only marks the submitted reply clean", () => {
   assert.equal(replyAfterSave(saved, sent, "First"), saved);
 });
 
-import { cheapModelOf } from "./inbox-rules.ts";
-test("cheapModelOf: Sonnet on Claude, a small model elsewhere", () => {
-  assert.equal(cheapModelOf("claude", []), "sonnet");
-  assert.equal(cheapModelOf("openrouter", ["a/b"], "qwen/cheap"), "qwen/cheap");
-  assert.equal(cheapModelOf("codex", ["gpt-6", "gpt-6-mini"]), "gpt-6-mini");
-  assert.equal(cheapModelOf("antigravity", ["gemini-3-pro", "gemini-3-flash"]), "gemini-3-flash");
-  assert.equal(cheapModelOf("ollama", ["llama"]), "llama");
-  assert.equal(cheapModelOf("ollama", []), null);
+import { draftModelOf } from "./inbox-rules.ts";
+test("draftModelOf: Sonnet on Claude, a small model elsewhere", () => {
+  assert.equal(draftModelOf("claude", []), "sonnet");
+  assert.equal(draftModelOf("openrouter", ["a/b"], "qwen/cheap"), "qwen/cheap");
+  assert.equal(draftModelOf("codex", ["gpt-6", "gpt-6-mini"]), "gpt-6-mini");
+  assert.equal(draftModelOf("antigravity", ["gemini-3-pro", "gemini-3-flash"]), "gemini-3-flash");
+  assert.equal(draftModelOf("ollama", ["llama"]), "llama");
+  assert.equal(draftModelOf("ollama", []), null);
 });
 
 test("slackReplyTarget: always a thread reply, under the newest message from someone else", async () => {

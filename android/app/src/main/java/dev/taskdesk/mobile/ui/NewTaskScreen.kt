@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.FolderRefs
 import dev.taskdesk.mobile.ModelOptions
 import dev.taskdesk.mobile.ModelRows
 import dev.taskdesk.mobile.Project
@@ -101,7 +102,7 @@ fun NewTaskScreen(
      *  NewSession `developer`). */
     developer: Boolean = true,
     /** Back without Start, with the text and files the box holds then (a waiting draft it took waits again with them). */
-    onBack: (text: String, files: List<android.net.Uri>, folder: String?, place: String?) -> Unit,
+    onBack: (NewTaskRules.Box) -> Unit,
     onDictate: (ByteArray, (String) -> Unit) -> Unit,
     onStart: (NewTask) -> Unit,
     /** A voice task that went out after a retry here: open it. */
@@ -173,8 +174,8 @@ fun NewTaskScreen(
     val isIncognito = incognito && incognitoOn
     // The draft's place, else the last chat's, else the default (NewTaskRules.place, web/draftplace.cases.json).
     LaunchedEffect(places) { place = NewTaskRules.place(picked, lastPlace, places.map { it.id to it.default }) }
-    // Back keeps the folder and computer picked here with the draft (iPhone WaitingDraft.back); incognito keeps none.
-    val leave = { onBack(prompt, files, cwd.takeIf { !isIncognito }, picked.takeIf { !isIncognito }) }
+    // Back: what the box holds goes to the draft's rule (NewTaskRules.back, web/draftback.cases.json).
+    val leave = { onBack(NewTaskRules.Box(prompt, files, cwd, picked, isIncognito, developer)) }
     androidx.activity.compose.BackHandler { leave() }
     var hire by rememberSaveable { mutableStateOf(false) }
     if (hire && hireApi != null) HireBot(hireApi, bots, prompt, { hire = false }) { hire = false; onOpenTask(it) }
@@ -334,9 +335,9 @@ fun NewTaskScreen(
                 }
                 val projectCwd = activeProject?.cwd?.takeIf { it.isNotBlank() }
                 if (cwd == NewTask.AUTO) Text(
-                    if (projectCwd != null) tr("Starts in the project's folder: {path}", "path" to projectCwd) else tr("Dreamshift picks the folder from the chat, or makes a new one."),
+                    if (projectCwd != null) tr("Starts in the project's folder: {path}", "path" to FolderRefs.homePath(projectCwd)) else tr("Dreamshift picks the folder from the chat, or makes a new one."),
                     style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
-                ) else Text(cwd, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                ) else Text(FolderRefs.homePath(cwd), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 if (places.isNotEmpty()) Picker(tr("Runs on"), places.map { it.id to it.name }, place ?: "", icon = { id -> PlaceIcon(places.firstOrNull { it.id == id }) }) { place = it; picked = it }
                 else if (loading) Skeleton(height = 56.dp, radius = 4.dp)
                 ModelField(model, traits, models, providers) { picking = true }

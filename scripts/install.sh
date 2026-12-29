@@ -42,6 +42,7 @@ progress() {  # progress <phase> [percent] [message]
   local msg="${3:-}"
   msg="${msg//\\/}"
   msg="${msg//\"/}"
+  # Its own temp file and rename, not lib.sh's write_whole: this runs alone on a Mac, without scripts/server.
   printf '{"phase":"%s","percent":%s,"message":"%s","at":%s}\n' "$1" "${2:-null}" "$msg" "$(date +%s)" >"$TASKDESK_PROGRESS_FILE.tmp" 2>/dev/null \
     && mv -f "$TASKDESK_PROGRESS_FILE.tmp" "$TASKDESK_PROGRESS_FILE" 2>/dev/null || true
 }
@@ -456,6 +457,7 @@ progress finishing
 DS_LINK="$HOME/.local/bin/dreamshift"
 TD_LINK="$HOME/.local/bin/taskdesk"
 if { [ ! -e "$DS_LINK" ] && [ ! -L "$DS_LINK" ]; } || ours "$DS_LINK" kit/bin/dreamshift; then mkdir -p "$HOME/.local/bin"; ln -sfn "$ROOT/kit/bin/dreamshift" "$DS_LINK"; fi
+# COMPAT-UNTIL 2027-07-01: the old command name taskdesk in people's scripts and shells (the date switch below)
 if [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270630 ] && { [ ! -e "$TD_LINK" ] || ours "$TD_LINK" kit/bin/taskdesk; }; then
   mkdir -p "$HOME/.local/bin"; ln -sfn "$ROOT/kit/bin/taskdesk" "$TD_LINK"
 fi

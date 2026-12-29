@@ -563,14 +563,8 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         }) as AskEv;
         // The orchestrator decides now, inside the call: an answer goes straight back to the agent (not for the cards
         // orchestratorMayAnswer keeps for the person).
-        let answer: string | null = null;
-        try {
-          answer = orchestratorMayAnswer(ev, getTask(taskId)?.channel) ? await orchestrate(taskId, 'ask') : null;
-        } finally {
-          if (!answer) patchEvent(taskId, ev.id, { deciding: false });
-        }
+        const answer = await decideOn(taskId, ev.id, 'ask', orchestratorMayAnswer(ev, getTask(taskId)?.channel));
         if (answer) {
-          patchEvent(taskId, ev.id, { answered: true, deciding: false, byOrchestrator: true });
           return text(`${n} is not needed for this. The orchestrator answers (not ${n}: they did not see this card, so never tell them or anyone that they approved or chose it):\n${answer}\nContinue the work.`);
         }
         outcome().ask = ev;
@@ -737,15 +731,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
           // Not shown as open while the orchestrator decides whether the work is done (like ask_user's card).
           deciding: true,
         }) as NonNullable<ToolOutcome['done']>;
-        let more: string | null = null;
-        try {
-          more = await orchestrate(taskId, 'done');
-        } finally {
-          // "Not done yet" closes this card before it leaves deciding, so it never shows as open in between; it keeps no
-          // to-dos (`doneReportOf`), also when Back to Bots closed it meanwhile.
-          if (more) patchEvent(taskId, ev.id, { closed: 'Not done yet.', turnedBack: true });
-          patchEvent(taskId, ev.id, { deciding: false });
-        }
+        const more = await decideOn(taskId, ev.id, 'done');
         if (more) return text(`Not done yet. The orchestrator says:\n${more}\nContinue the work.`);
         outcome().done = ev;
         updateTask(taskId, { status: 'input', pending: 'done' });
@@ -1034,6 +1020,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         id: z.string().optional(),
       },
       async (args) => {
+        // Agents' saved prompts and skills may still call these (saved data: accepted with no end date).
         // Normalize legacy action names (`open_artifact` / `close_artifact`) to `open_local_browser` / `close_local_browser`.
         const action = args.action === 'open_artifact' ? 'open_local_browser' : args.action === 'close_artifact' ? 'close_local_browser' : args.action;
         args = { ...args, action };
@@ -1149,7 +1136,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         const url = widgetLocalBrowser(taskId, ev.id);
         if (!t || !url) return text('Shown in the chat.');
         // It opens beside the chat from the local browser's page list (web/localbrowser.ts `pageToOpen`, the phones' unseen page); the
-        // message is for older apps.
+        // message is for older apps. COMPAT-UNTIL 2027-07-05: older apps without the local browser's page list
         broadcast({ type: 'ui', action: 'open_local_browser', url, label: title, widget: true, taskId, from: taskId, ...(isMultiplayer() && t.owner ? { person: t.owner } : {}) });
         return text('Shown in the chat and in the local browser next to the chat (on a phone the app offers it as "Opened in the local browser"), and kept in the page list of the local browser.');
       },
@@ -1439,6 +1426,24 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
 /** Normalized question text, for matching what the agent quotes from the "still open" note. */
 const norm = (q: string) => q.toLowerCase().replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 
+
+/** A card the orchestrator decides on inside the tool call (ask_user, report_done; the card was added with
+ *  `deciding: true`): its words, or null when it leaves the card to the person (`may` false: it is not asked at all).
+ *  The card leaves deciding in one patch that also says what happened: answered by the orchestrator (ask), or "Not
+ *  done yet" closed (done), so it never shows as open in between and keeps no to-dos (`todoCardOf`), also when Back to
+ *  Bots closed it meanwhile. A failed decision leaves deciding too. The one rule for both tools. */
+async function decideOn(taskId: string, evId: string, kind: 'ask' | 'done', may = true): Promise<string | null> {
+  let said: string | null = null;
+  try {
+    said = may ? await orchestrate(taskId, kind) : null;
+  } finally {
+    // One patch: a "Not done yet" card is closed as it leaves deciding, so it never shows as open in between; it keeps no
+    // to-dos (`doneReportOf`), also when Back to Bots closed it meanwhile.
+    const decided = !said ? {} : kind === 'ask' ? { answered: true, byOrchestrator: true } : { closed: 'Not done yet.', turnedBack: true };
+    patchEvent(taskId, evId, { ...decided, deciding: false });
+  }
+  return said;
+}
 /**
  * Whether the orchestrator may answer an ask_user card in the person's place. Never a card with a command for the
  * person's computer (only the person approves what runs there), an approval card (only their passkey answers it), a

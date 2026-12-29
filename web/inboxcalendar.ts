@@ -209,6 +209,7 @@ export function mergeAgenda(lists: CalEvent[][], range: [number, number]): CalEv
     for (const e of list) {
       if (!onDay(e, range)) continue;
       // Copies of an invite share its iCalUID; each occurrence of a series has its own time.
+      // COMPAT-UNTIL 2027-07-06: older kits that send calendar events without iCalUID
       // Older kits omit the UID, so retain their title/time/link comparison.
       const key = e.iCalUID ? JSON.stringify([e.iCalUID, e.allDay, e.start, e.end]) : `${e.allDay ? "d" : "t"}|${e.start}|${e.end}|${e.title.toLowerCase()}|${e.join?.url ?? ""}`;
       const occurrence = counts.get(key) ?? 0;

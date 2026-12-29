@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // design-lint: keeps every screen of Dreamshift on the design system (docs/ui.md).
-// It reads the web UI (web/**/*.tsx, web/styles.css, web/css/*.css, web/index.html), the phone apps (ios/**/*.swift,
-// android/**/*.kt) and the desktop app's own pages (electron/*.cjs, *.html; there only `spinner`) and reports values that bypass the tokens and shared parts:
+// It reads the web UI (web/**/*.tsx, web/styles.css, web/css/*.css, web/index.html; web/**/*.ts only for ime-own-check),
+// the phone apps (ios/**/*.swift, android/**/*.kt) and the desktop app's own pages (electron/*.cjs, *.html; there only `spinner`) and reports values that bypass the tokens and shared parts:
 //
 //   color-raw       a hex, rgb() or hsl() color outside the token files (CSS :root blocks, Theme.swift, Theme.kt)
 //   font-size-raw   a CSS font-size that is not a var(--fs-*) token
@@ -51,8 +51,9 @@
 //                   outside Theme.swift (use InkButtonStyle in content, a plain ToolbarItem in the navigation bar);
 //                   Android `ButtonDefaults.buttonColors(containerColor = p.ink …)` (a page's add goes into the top bar's
 //                   `actions` as an IconButton/TextButton; Material's own Button already takes the ink as its primary)
-//   ime-own-check   an `isComposing` check in a web key handler: guardComposing (web/typing.ts, started in
-//                   web/main.tsx and web/where.tsx) already stops every key of a composition on the window
+//   ime-own-check   an `isComposing` check in a web key handler (web/**/*.tsx and web/**/*.ts, the only rule the
+//                   .ts files get): guardComposing (web/typing.ts, started in web/main.tsx and web/where.tsx) already
+//                   stops every key of a composition on the window
 //   toggle-hover    a :hover rule on a toggle (.chip-btn, [aria-pressed]) that does not leave the pressed one out
 //                   (:not(.on) / :not([aria-pressed=true])): the hover face must never make an off toggle look on
 //
@@ -88,6 +89,7 @@ export const EXEMPT = {
   'part-raw': [/\/Parts\.(swift|kt)$/],
   'ink-raw': [/\/Theme\.swift$/],
   'part-class': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/DesignGallery\.tsx$/],
+  'ime-own-check': [/^web\/typing\.ts$/],
 }
 
 /** Rules that only count (one finding per CSS rule): left out of --list unless --all. */
@@ -209,7 +211,7 @@ function blockLines(lines, startRe) {
 /** Findings of one file: [{ rule, line, text }]. `file` is the repo-relative path with forward slashes. */
 export function lintText(file, text, defined = null) {
   const ext = path.extname(file)
-  const kind = ext === '.css' ? 'css' : ext === '.swift' ? 'swift' : ext === '.kt' ? 'kt' : ext === '.cjs' || ext === '.html' ? 'page' : 'tsx'
+  const kind = ext === '.css' ? 'css' : ext === '.swift' ? 'swift' : ext === '.kt' ? 'kt' : ext === '.cjs' || ext === '.html' ? 'page' : ext === '.ts' ? 'ts' : 'tsx'
   const raw = text.split('\n')
   const lines = stripComments(text, kind).split('\n')
   const roots = kind === 'css' ? rootLines(lines) : new Set()
@@ -221,6 +223,10 @@ export function lintText(file, text, defined = null) {
   lines.forEach((l, i) => {
     if (defined && (kind === 'css' || kind === 'tsx')) {
       for (const m of l.matchAll(/(?:var\(\s*|[\w\]]-\()(--[\w-]+)/g)) if (!m[1].startsWith('--radix-') && !m[1].startsWith('--tw-') && !defined.has(m[1])) { hit('token-unknown', i); break }
+    }
+    if (kind === 'ts') {
+      if (/\bisComposing\b/.test(l)) hit('ime-own-check', i)
+      return
     }
     if ((kind === 'swift' || kind === 'kt') && /\bText\(\s*"[✓✔✗✕×▾▸◐○⚡✦✨🤖📎→↗]\uFE0F?"/u.test(l)) hit('icon-text', i)
     if (kind === 'css') {
@@ -367,7 +373,7 @@ export function isLintedPath(rel) {
   if (parts.length < 2) return false
   for (let i = 1; i < parts.length - 1; i++) if (SKIP_DIRS.has(parts[i])) return false
   const top = parts[0], name = parts[parts.length - 1]
-  if (top === 'web') return /\.(tsx|css)$/.test(name) && !/\.test\./.test(name)
+  if (top === 'web') return /\.(tsx?|css)$/.test(name) && !/\.test\./.test(name) && !name.endsWith('.d.ts')
   if (top === 'ios') return name.endsWith('.swift') && !/Tests?\.swift$/.test(name)
   if (top === 'android') return name.endsWith('.kt') && !/Test\.kt$/.test(name)
   if (top === 'electron') return /\.(cjs|html)$/.test(name) && !/\.test\./.test(name)
@@ -385,7 +391,7 @@ export function listFiles(root = ROOT) {
       else if (test(e.name)) out.push(rel)
     }
   }
-  walk('web', n => /\.(tsx|css)$/.test(n) && !/\.test\./.test(n))
+  walk('web', n => /\.(tsx?|css)$/.test(n) && !/\.test\./.test(n) && !n.endsWith('.d.ts'))
   walk('ios', n => n.endsWith('.swift') && !/Tests?\.swift$/.test(n))
   walk('android', n => n.endsWith('.kt') && !/Test\.kt$/.test(n))
   walk('electron', n => /\.(cjs|html)$/.test(n) && !/\.test\./.test(n))

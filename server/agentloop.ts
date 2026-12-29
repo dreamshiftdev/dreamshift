@@ -19,8 +19,9 @@ import { Readable } from 'node:stream';
 import { Worker } from 'node:worker_threads';
 import { clip, clipDots, clipEnd } from '../shared/text/clip.ts';
 import { endProcess } from './capout.ts';
-import { readSafe } from './safefile.ts';
+import { openNoWait, readUpTo } from './safefile.ts';
 import { retryAfterMs } from './turnfailure.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
 export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
@@ -138,10 +139,7 @@ export function loadSession(file: string, id: string): Session {
 }
 
 export function saveSession(file: string, s: Session) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ ...s, updatedAt: Date.now() }), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify({ ...s, updatedAt: Date.now() }), { mode: 0o600, dirMode: 0o700 });
 }
 
 /** Takes the turn's message back out of the saved session when no model answered it (it is still the last one): it
@@ -657,11 +655,36 @@ function binaryKind(b: Buffer): string {
 
 let hasRg: boolean | null = null;
 
-/** Throws for a named pipe, socket or device: opening one can block the whole service (#7549). Gives `file` back. */
-function notSpecial(file: string): string {
-  const st = fs.statSync(file, { throwIfNoEntry: false });
-  if (st && !st.isFile() && !st.isDirectory()) throw new Error(`${file} is not a regular file.`);
-  return file;
+/** The largest file Read and Edit take whole: the loop runs inside the service, so a big log would sit in its memory
+ *  (Read keeps the whole file even for an offset and a limit). A part of a bigger one comes through Bash. */
+const TOOL_FILE_MAX = 32 * 1024 * 1024;
+
+const mib = (n: number) => Math.ceil(n / 1024 / 1024);
+
+/** The bytes of `file` for Read and Edit, opened with openNoWait (the one place that keeps the file tools off named
+ *  pipes, sockets and devices), up to TOOL_FILE_MAX: a bigger file is refused with how to get at it through Bash. Read
+ *  to the end, not by its size, which procfs and some FUSE files give as 0. */
+function readToolFile(file: string, tool: 'Read' | 'Edit'): Buffer {
+  const { fd, size } = openNoWait(file, fs.constants.O_RDONLY);
+  try {
+    const got = size > TOOL_FILE_MAX ? null : readUpTo(fd, TOOL_FILE_MAX, size);
+    if (got && !got.more) return got.bytes;
+    const how = tool === 'Read' ? 'Read a part of it with Bash (head, tail, sed -n, grep).' : 'Change it with Bash instead (sed -i, a short script).';
+    throw new Error(`${file} is ${got ? `over ${mib(TOOL_FILE_MAX)}` : mib(size)} MiB: Read and Edit take files up to ${mib(TOOL_FILE_MAX)} MiB. ${how}`);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Writes `data` as the whole of `file` (made when missing), opened with openNoWait. */
+function writeToolFile(file: string, data: string) {
+  const { fd } = openNoWait(file, fs.constants.O_WRONLY | fs.constants.O_CREAT);
+  try {
+    fs.ftruncateSync(fd, 0);
+    fs.writeFileSync(fd, data);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 const GLOB_WORKER = `
@@ -715,7 +738,7 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     }
     case 'Read': {
       const file = abs(a.file_path);
-      const bytes = readSafe(file) ?? fs.readFileSync(notSpecial(file));
+      const bytes = readToolFile(file, 'Read');
       // A binary file (a NUL byte near the start, git's test) would reach the model as thousands of characters of
       // mojibake: say what it is instead, as Claude Code's Read does for files it cannot show.
       if (bytes.subarray(0, 8000).includes(0)) return { text: `${file} is a binary file (${bytes.length} bytes${binaryKind(bytes)}): Read shows only text. Look at it with Bash (file, xxd, a converter) if you need to.`, isError: true };
@@ -746,14 +769,14 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       if (typeof a.content !== 'string') return { text: 'Write requires content as a string.', isError: true };
       const file = abs(a.file_path);
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(notSpecial(file), a.content);
+      writeToolFile(file, a.content);
       return { text: `Wrote ${file} (${lineCount(a.content)} lines).` };
     }
     case 'Edit': {
       if (typeof a.old_string !== 'string' || typeof a.new_string !== 'string') return { text: 'Edit requires old_string and new_string as strings.', isError: true };
       if (a.replace_all !== undefined && typeof a.replace_all !== 'boolean') return { text: 'replace_all must be a boolean.', isError: true };
       const file = abs(a.file_path);
-      const bytes = readSafe(file) ?? fs.readFileSync(notSpecial(file));
+      const bytes = readToolFile(file, 'Edit');
       if (!isUtf8(bytes)) return { text: 'Edit requires valid UTF-8. The file was left unchanged.', isError: true };
       const raw = bytes.toString('utf8');
       // A file whose every line ends in CRLF is matched and edited with LF line ends and written back with CRLF, so a
@@ -764,11 +787,15 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       const old = lf(a.old_string);
       const neu = lf(a.new_string);
       if (!old) return { text: 'old_string is empty.', isError: true };
-      const count = text.split(old).length - 1;
+      // Mixed line ends (an LF line appended to a CRLF file): Read shows them all alike, so \n in old_string matches either
+      // one. The new text gets the line end found at its place; the rest of the file keeps its own.
+      const mixed = !crlf && raw.includes('\r\n') ? new RegExp(old.replace(/\r\n/g, '\n').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\n/g, '\\r?\\n'), 'g') : null;
+      const eolAt = (at: number) => /\r?\n/.exec(raw.slice(at))?.[0] ?? '\n';
+      const count = mixed ? [...raw.matchAll(mixed)].length : text.split(old).length - 1;
       if (!count) return { text: `old_string not found in ${file}. Read the file and copy the text exactly.`, isError: true };
       if (count > 1 && !a.replace_all) return { text: `old_string is found ${count} times in ${file}: give more context, or set replace_all.`, isError: true };
-      const out = a.replace_all ? text.split(old).join(neu) : text.replace(old, () => neu);
-      fs.writeFileSync(notSpecial(file), crlf ? out.replace(/\n/g, '\r\n') : out);
+      const out = mixed ? raw.replace(mixed, (_m, at: number) => neu.replace(/\r?\n/g, eolAt(at))) : a.replace_all ? text.split(old).join(neu) : text.replace(old, () => neu);
+      writeToolFile(file, crlf ? out.replace(/\n/g, '\r\n') : out);
       return { text: `Edited ${file} (${a.replace_all ? count : 1} replacement${a.replace_all && count > 1 ? 's' : ''}).` };
     }
     case 'Glob': {
@@ -887,8 +914,8 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
  *  session and the call. */
 const uniqueUsage = (u: LoopUsage, call: string): LoopUsage => ({ ...u, id: `${u.id || 'call'}:${call}` });
 
-/** Races a promise against the abort: Stop ends a tool call that hangs (a connector that never answers). */
-function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopped: T): Promise<T> {
+/** Races a promise against the abort: Stop ends a tool call or a tool list that hangs (a connector that never answers). */
+export function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopped: T): Promise<T> {
   if (!signal) return p;
   if (signal.aborted) return Promise.resolve(stopped);
   return new Promise<T>((resolve, reject) => {

@@ -3,6 +3,7 @@
 // first admin and copies settings.json to that admin's people/<id>/settings.json. Without people.json nothing
 // happens. Safe to run on every start: each step only does what is still missing.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { isMultiplayer, listPeople } from './people.ts';
 import { DATA_DIR, migrateTasks, type Task, type Undo } from './store.ts';
@@ -25,9 +26,7 @@ function readState(): State {
 }
 
 function writeState(state: State) {
-  const tmp = `${STATE_FILE()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
-  fs.renameSync(tmp, STATE_FILE());
+  writeFileAtomic(STATE_FILE(), JSON.stringify(state, null, 2));
 }
 
 /** Copies tasks.json and events/ to backups/<time>/; returns that folder. */
@@ -89,10 +88,23 @@ export async function runMigrations(): Promise<MigrationResult> {
   return result;
 }
 
+/** Tasks pinned before pins per person: the one-for-all `pinned` becomes the owner's pin in `pins` ('' in single-user
+ *  mode) once, written at once; a pin the owner already has in `pins` stays. Runs after runMigrations, so a task of a
+ *  server that just became multiplayer has its owner first. COMPAT-UNTIL 2027-07-12: the one-for-all pin older servers saved */
+export function migratePins(): number {
+  return migrateTasks((t) => {
+    if (!('pinned' in t)) return false;
+    const owner = t.owner ?? '';
+    if (t.pinned && !t.pins?.[owner]) t.pins = { ...t.pins, [owner]: t.pinned };
+    delete t.pinned;
+    return true;
+  });
+}
+
 type OldUndoFields = { endedJobs?: Undo['jobs'] | null; endedRemindThen?: Undo['remind'] | null; archivedSideReminder?: Undo['sideReminder'] };
 
 /** Tasks written before the Undo record: their three separate fields (`endedJobs`, `endedRemindThen`,
- *  `archivedSideReminder`) move into `undo` once, written at once. Remove after 2027-06-30. */
+ *  `archivedSideReminder`) move into `undo` once, written at once. COMPAT-UNTIL 2027-07-01: undo fields saved by older versions */
 export function migrateUndoFields(): number {
   return migrateTasks((task) => {
     const t = task as Task & OldUndoFields;
@@ -126,7 +138,7 @@ const inEveryLanguage = (texts: string[]) => new Set(texts.flatMap((t) => [t, ..
 /** Fixed Bots (the Personal Assistant, the Inbox manager) saved before #8470 kept a copy of the default name, face and
  *  description in task.bot, so the description said "in WhatsApp" for good after Telegram was linked. Those copies go
  *  once, written at once; what the person changed stays, and the Bot shows today's default (fixedBotOf in bots.ts).
- *  Remove after 2027-06-30. */
+ *  Remove after 2027-06-30. COMPAT-UNTIL 2027-07-01: fixed Bots saved with a copy of the old defaults */
 export function migrateFixedBotDefaults(): number {
   const old = Object.fromEntries(Object.entries(OLD_FIXED).map(([ch, o]) => [ch, { name: inEveryLanguage(o.name), face: new Set(o.face), job: inEveryLanguage(o.job) }]));
   return migrateTasks((t) => {

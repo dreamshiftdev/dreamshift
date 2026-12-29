@@ -103,3 +103,13 @@ test('viewText: a UTF-8 byte order mark does not turn the first heading into tex
   const { marked } = await import('marked');
   assert.match(marked.parse(viewText('\uFEFF# Grüße\n\nText\n'), { async: false }) as string, /<h1[^>]*>Grüße<\/h1>/);
 });
+
+test('viewText: a leading YAML header shows as a code block, not as a heading', async () => {
+  const { marked } = await import('marked');
+  const html = marked.parse(viewText('\uFEFF---\r\nname: release-notes\r\ndescription: Ship notes.\r\n---\r\n\r\n# Release notes\r\n'), { async: false }) as string;
+  assert.match(html, /<pre><code class="language-yaml">name: release-notes\ndescription: Ship notes\.\n<\/code><\/pre>/);
+  assert.doesNotMatch(html, /<h2\b/);
+  assert.match(html, /<h1[^>]*>Release notes<\/h1>/);
+  assert.equal(viewText('---\n\nJust text\n\n---\n'), '---\n\nJust text\n\n---\n');
+  assert.equal(viewText('---\nname: unclosed\n\n# Title\n'), '---\nname: unclosed\n\n# Title\n');
+});

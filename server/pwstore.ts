@@ -40,6 +40,7 @@ import type { ImportedItem } from './pwimport.ts';
 import { suggestProtected, type SplitSuggestion } from './pwsplit.ts';
 import { OWN as KIT_OWN_SERVICES } from '../kit/lib/secrets.mjs';
 import { clip } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type Level = 'free' | 'approval' | 'never';
 export const LEVELS: Level[] = ['free', 'approval', 'never'];
@@ -281,11 +282,7 @@ onComputerRemoved((person, publicKey) => {
   }
 });
 function write(person: string, v: StoredVault) {
-  fs.mkdirSync(dirOf(person), { recursive: true, mode: 0o700 });
-  const f = fileOf(person, v.slug);
-  const tmp = `${f}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(v), { mode: 0o600 });
-  fs.renameSync(tmp, f);
+  writeFileAtomic(fileOf(person, v.slug), JSON.stringify(v), { mode: 0o600, dirMode: 0o700 });
 }
 function mustRead(person: string, slug: unknown): StoredVault {
   const v = typeof slug === 'string' && SLUG.test(slug) ? read(person, slug) : null;
@@ -1268,14 +1265,16 @@ export function purgeSecretsOf(person: string, services: Set<string>): number {
 }
 
 /** Notes a use or a check of a secret (metadata only). */
-export function noteSecret(person: string, slug: string, id: string, patch: { lastUse?: SecretMeta['lastUse']; check?: SecretMeta['check']; replaced?: number; conflict?: SecretMeta['conflict'] | null }) {
+export function noteSecret(person: string, slug: string, id: string, patch: { lastUse?: SecretMeta['lastUse']; check?: SecretMeta['check'] | null; replaced?: number; conflict?: SecretMeta['conflict'] | null }) {
   const v = read(person, slug);
   const it = v?.items.find((i) => i.id === id && i.kind === 'secret' && i.secret);
   if (!v || !it) return;
-  const { conflict, ...rest } = patch;
+  const { conflict, check, ...rest } = patch;
   it.secret = { ...it.secret!, ...rest };
   if (conflict === null) delete it.secret.conflict;
   else if (conflict) it.secret.conflict = conflict;
+  if (check === null) delete it.secret.check;
+  else if (check) it.secret.check = check;
   write(person, v);
 }
 

@@ -106,6 +106,14 @@ final class DockTests: XCTestCase {
         XCTAssertNil(done.chosen)
     }
 
+    /// An older server's card says "Back to Workflows" (the page's name before Scheduled): the button reads as Back to
+    /// Scheduled.
+    func testOlderServersBackToWorkflowsReadsAsBackToScheduled() {
+        XCTAssertEqual(ArchiveWord.shown("Back to Workflows"), tr("Back to Scheduled"))
+        XCTAssertEqual(ArchiveWord.shown("Back to Workflows"), ArchiveWord.shown("Back to Scheduled"))
+        XCTAssertEqual(ArchiveWord.shown("Something else"), "Something else")
+    }
+
     /// A folded card's one-line question: every line without its marks, joined by spaces.
     @MainActor func testPlainLineJoinsUnmarkedLines() {
         XCTAssertEqual(FoldedCard.plainLine("Merge [the PR](https://example.com/pull/1) now?"), "Merge the PR now?")
@@ -124,6 +132,30 @@ final class DockTests: XCTestCase {
         XCTAssertEqual(DockRules.supersededBugOffers([bug, fix, q, skip]), ["b1"])
         XCTAssertEqual(DockRules.supersededBugOffers([bug, done, bugAfterDone]), ["b1"])
         XCTAssertEqual(DockRules.supersededBugOffers([bug, q, skip]), [])
+    }
+
+    /// web/cardtarget.cases.json, the cases web, iOS and Android all run.
+    struct CardTargetCases: Decodable {
+        struct T: Decodable { var card: String; var field: Int?; var had: String? }
+        struct Carry: Decodable { var name: String; var prev: T?; var target: T; var box: String; var had: String? }
+        struct FieldText: Decodable { var name: String; var target: T?; var box: String; var text: String? }
+        struct Holds: Decodable { var name: String; var target: T?; var box: String; var holds: Bool }
+        var carry: [Carry]; var fieldText: [FieldText]; var holdsMessage: [Holds]
+    }
+
+    /// The pure rules of a form's field and the reply box: every case of web/cardtarget.cases.json (web and Android too).
+    @MainActor func testCardTargetCases() throws {
+        let url = try XCTUnwrap(Bundle(for: DockTests.self).url(forResource: "cardtarget.cases", withExtension: "json"))
+        let c = try JSONDecoder().decode(CardTargetCases.self, from: Data(contentsOf: url))
+        func target(_ t: CardTargetCases.T?) -> CardTarget? {
+            guard let t else { return nil }
+            var out = CardTarget(label: "", card: t.card, field: t.field) { _ in .taken }
+            out.had = t.had
+            return out
+        }
+        for k in c.carry { XCTAssertEqual(target(k.target)!.carried(from: target(k.prev), box: k.box).had, k.had, k.name) }
+        for k in c.fieldText { XCTAssertEqual(target(k.target)?.fieldText(k.box), k.text, k.name) }
+        for k in c.holdsMessage { XCTAssertEqual(target(k.target)?.holdsMessage(k.box) ?? false, k.holds, k.name) }
     }
 
     /// The reply box and a card's form (CardTarget, web/cardtarget.test.ts, Android CardTargetTest): a value typed for a

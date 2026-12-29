@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { csvText } from '../web/csvtext.ts';
+import { csvRows, csvSeparator } from './csvsep.ts';
 import { child, find, findAll, isOn, kids, parseXml, rels, Zip, type XmlNode } from './officezip.ts';
 import { chartSvg, readChart } from './pptxchart.ts';
 import { clip } from '../shared/text/clip.ts';
@@ -305,48 +306,18 @@ function tabbed(name: string, sheets: { name: string; html: string }[], shim: st
   return shell(name, `${bar(name)}${FX}${inputs}<div class="panes">${panes}</div><nav class="tabs">${labels}</nav>${SHEET_JS}`, shim, css);
 }
 
-/** CSV or TSV as a table (quotes and line breaks in quotes as in RFC 4180): the first MAX_ROWS rows, and how many rows the whole text has. */
-export function parseDelimited(text: string, sep: string): { rows: string[][]; total: number } {
-  const out: string[][] = [];
+/** CSV or TSV as a table (the rows `csvRows` reads): the first MAX_ROWS rows, and how many rows the whole text has. */
+export function parseDelimited(text: string, sep: string | null): { rows: string[][]; total: number } {
+  const rows: string[][] = [];
   let total = 0;
-  const end = (r: string[]) => {
+  csvRows(text, sep, (r) => {
     total++;
-    if (out.length < MAX_ROWS) out.push(r);
-  };
-  let row: string[] = [];
-  let f = '';
-  let q = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (q) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          f += '"';
-          i++;
-        } else q = false;
-      } else f += ch;
-    } else if (ch === '"' && f.trim() === '') {
-      f = '';
-      q = true;
-    } else if (ch === sep) {
-      row.push(f);
-      f = '';
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++;
-      row.push(f);
-      end(row);
-      row = [];
-      f = '';
-    } else f += ch;
-  }
-  if (f !== '' || row.length) {
-    row.push(f);
-    end(row);
-  }
-  return { rows: out, total };
+    if (rows.length < MAX_ROWS) rows.push(r);
+  });
+  return { rows, total };
 }
 
-export function delimitedPage(name: string, text: string, sep: string, shim: string): string {
+export function delimitedPage(name: string, text: string, sep: string | null, shim: string): string {
   const { rows: data, total } = parseDelimited(text.replace(/^﻿/, ''), sep);
   const rows = new Map<number, Map<number, Cell>>();
   let nCols = 0;
@@ -1080,7 +1051,10 @@ const IMG_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/
 type Rels = ReturnType<typeof rels>;
 type Box = { x: number; y: number; w: number; h: number };
 type ShapeBox = Box & { rotation: number };
-type Ph = { box?: ShapeBox; size?: number; anchor?: string; algn?: string; color?: string };
+type Ph = { box?: ShapeBox; anchor?: string; list?: XmlNode };
+/** What a list style (a shape's `lstStyle`, the master's `txStyles`) gives one paragraph level: its size, alignment and
+ *  colour. */
+type LevelStyle = { size?: number; algn?: string; color?: string };
 
 function xfrmOf(n: XmlNode | undefined): ShapeBox | undefined {
   const x = n && (n.name === 'xfrm' ? n : child(child(n, 'spPr') ?? child(n, 'grpSpPr') ?? n, 'xfrm'));
@@ -1247,30 +1221,45 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   const major = child(find(themeTree, 'majorFont'), 'latin')?.attrs.typeface;
   const minor = child(find(themeTree, 'minorFont'), 'latin')?.attrs.typeface;
   const family = (f: string | undefined) => (f ? `font-family:${fontStack(f)}` : '');
-  // Placeholders of the layout and master: their place and default text size, by idx and by type.
+  // The one lookup per paragraph level for size, alignment and colour: the level's own `lvlNpPr` in the shape's list
+  // style, its placeholder's on the layout, the master's placeholder, then `fallback` (a table cell's size) and the
+  // master's text styles; the first that sets a property wins, and only then a list's `defPPr`. A text box that is no
+  // placeholder takes only the size from the master's otherStyle.
   const masterStyles = find(master?.tree, 'txStyles');
-  const defSize = (kind: string, lvl: number): number | undefined => {
-    const st = child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle');
-    const v = child(child(st, `lvl${lvl + 1}pPr`), 'defRPr')?.attrs.sz;
-    return v ? Number(v) : undefined;
+  const levels = (body: XmlNode | undefined, kind: string, lists: XmlNode[], fallback: LevelStyle = {}) => {
+    const own = [child(body, 'lstStyle'), ...lists].filter((l): l is XmlNode => !!l);
+    const txs = child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle');
+    const memo = new Map<number, LevelStyle>();
+    return (lvl: number): LevelStyle => {
+      const known = memo.get(lvl);
+      if (known) return known;
+      const s: LevelStyle = {};
+      const take = (pPr: XmlNode | undefined, sizeOnly = false) => {
+        if (!pPr) return;
+        const r = child(pPr, 'defRPr');
+        s.size ??= r?.attrs.sz ? Number(r.attrs.sz) : undefined;
+        if (sizeOnly) return;
+        s.algn ??= pPr.attrs.algn;
+        s.color ??= color(r);
+      };
+      const name = `lvl${lvl + 1}pPr`;
+      for (const l of own) take(child(l, name));
+      s.size ??= fallback.size;
+      take(child(txs, name), kind === 'other');
+      for (const l of own) take(child(l, 'defPPr'));
+      take(child(txs, 'defPPr'), kind === 'other');
+      memo.set(lvl, s);
+      return s;
+    };
   };
-  const defColor = (kind: string): string | undefined =>
-    color(child(child(child(masterStyles, kind === 'title' ? 'titleStyle' : 'bodyStyle'), 'lvl1pPr'), 'defRPr'));
-  const defAlgn = (kind: string, lvl: number): string | undefined =>
-    child(child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle'), `lvl${lvl + 1}pPr`)?.attrs.algn;
+  // Placeholders of the layout and master: their place, anchor and list style, by idx and by type.
   const phs = (tree: XmlNode | undefined) => {
     const byIdx = new Map<string, Ph>();
     const byType = new Map<string, Ph>();
     for (const sp of findAll(find(tree, 'spTree'), 'sp')) {
       const ph = find(child(sp, 'nvSpPr'), 'ph');
       if (!ph) continue;
-      const info: Ph = { box: xfrmOf(sp), anchor: find(child(sp, 'txBody'), 'bodyPr')?.attrs.anchor };
-      const s = find(find(child(sp, 'txBody'), 'lstStyle'), 'defRPr')?.attrs.sz;
-      if (s) info.size = Number(s);
-      const al = find(find(child(sp, 'txBody'), 'lstStyle'), 'lvl1pPr')?.attrs.algn;
-      if (al) info.algn = al;
-      const c = color(find(find(child(sp, 'txBody'), 'lstStyle'), 'defRPr'));
-      if (c) info.color = c;
+      const info: Ph = { box: xfrmOf(sp), anchor: find(child(sp, 'txBody'), 'bodyPr')?.attrs.anchor, list: child(child(sp, 'txBody'), 'lstStyle') };
       if (ph.attrs.idx) byIdx.set(ph.attrs.idx, info);
       byType.set(ph.attrs.type ?? 'body', info);
     }
@@ -1278,28 +1267,35 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   };
   const lay = phs(layout?.tree);
   const mas = phs(master?.tree);
-  const lookup = (ph: XmlNode): Ph => {
+  const lookup = (ph: XmlNode): { box?: ShapeBox; anchor?: string; lists: XmlNode[] } => {
     const type = ph.attrs.type ?? 'body';
     const alt = type === 'ctrTitle' ? 'title' : type === 'subTitle' ? 'body' : type;
-    const pick = (k: 'box' | 'size' | 'anchor' | 'algn' | 'color') =>
-      (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx)?.[k] : undefined) ?? lay.byType.get(type)?.[k] ?? lay.byType.get(alt)?.[k] ?? mas.byType.get(type)?.[k] ?? mas.byType.get(alt)?.[k];
-    return { box: pick('box') as ShapeBox | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, color: pick('color') as string | undefined };
+    // What its own placeholder on the layout leaves open comes from the master, never from another one of the layout: text
+    // under a subtitle would take the subtitle's colour, size and place.
+    const own = (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx) : undefined) ?? lay.byType.get(type) ?? lay.byType.get(alt);
+    const from = [own, mas.byType.get(type), alt === type ? undefined : mas.byType.get(alt)];
+    const box = from.find((x) => x?.box)?.box;
+    const anchor = from.find((x) => x?.anchor)?.anchor;
+    return { box, anchor, lists: from.map((x) => x?.list).filter((l): l is XmlNode => !!l) };
   };
   const fs = (hundredths: number) => `${((hundredths / 100) * 12700 * 100) / cx}cqw`;
   const pct = (b: Box) => `left:${(b.x / cx) * 100}%;top:${(b.y / cy) * 100}%;width:${(b.w / cx) * 100}%;height:${(b.h / cy) * 100}%`;
   const rotationCss = (box: ShapeBox) => box.rotation ? `;transform:rotate(${box.rotation}deg)` : '';
 
-  const paras = (body: XmlNode | undefined, partRels: Rels, kind: string, phSize: number | undefined, bullets: boolean, phAlgn?: string): string => {
+  // `at`: the paragraph levels' style (`levels`); `shapeColor`: the colour the shape's box has. A level with another colour
+  // sets its own on its paragraph, unless the shape's style fixes the colour (`fixed`, its fontRef).
+  const paras = (body: XmlNode | undefined, partRels: Rels, kind: string, at: (lvl: number) => LevelStyle, bullets: boolean, shapeColor?: string, fixed = false): string => {
     if (!body) return '';
     let h = '';
-    const listSize = find(child(body, 'lstStyle'), 'defRPr')?.attrs.sz;
     // Numbered lists: the running number of each level, and the kind of list it counts.
     const counts = new Map<number, { n: number; list: string }>();
     for (const p of kids(body, 'p')) {
       const pPr = child(p, 'pPr');
       const lvl = Math.min(8, Math.max(0, Math.floor(Number(pPr?.attrs.lvl)) || 0)); // PowerPoint has nine levels
-      const algn = pPr?.attrs.algn ?? find(child(body, 'lstStyle'), `lvl${lvl + 1}pPr`)?.attrs.algn ?? phAlgn ?? (kind === 'other' ? undefined : defAlgn(kind, lvl));
-      const base = Number(listSize ?? phSize ?? defSize(kind, lvl) ?? 1800);
+      const level = at(lvl);
+      const algn = pPr?.attrs.algn ?? level.algn;
+      const base = level.size ?? 1800;
+      const levelColor = !fixed && level.color && level.color !== shapeColor ? level.color : undefined;
       let inner = '';
       let first: number | undefined;
       for (const r of p.children) {
@@ -1350,7 +1346,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
       }
       const hasBullet = inner.trim() && (bu || (bullets && !child(pPr, 'buNone') && kind !== 'title'));
       const end = child(p, 'endParaRPr')?.attrs.sz;
-      const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn === 'just' ? 'text-align:justify' : '', lvl || hasBullet ? `padding-left:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
+      const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, levelColor ? `color:${levelColor}` : '', algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn === 'just' ? 'text-align:justify' : '', lvl || hasBullet ? `padding-left:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
       h += `<p style="${esc(style)}">${hasBullet ? `${esc(bu ?? '•')} ` : ''}${inner || '&#8203;'}</p>`;
     }
     return h;
@@ -1363,7 +1359,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const ph = find(child(n, 'nvSpPr'), 'ph');
         // A layout's or master's placeholders are empty frames on the slide itself; only their other shapes show.
         if (!isSlide && ph) continue;
-        const info = ph ? lookup(ph) : {};
+        const info = ph ? lookup(ph) : { lists: [] };
         const box = xfrmOf(n) ?? info.box;
         const body = child(n, 'txBody');
         const spPr = child(n, 'spPr');
@@ -1376,10 +1372,12 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         if (!box || (!body && !fill)) continue;
         const kind = ph ? (/title/i.test(ph.attrs.type ?? '') ? 'title' : 'body') : 'other';
         const anchor = find(body, 'bodyPr')?.attrs.anchor ?? info.anchor ?? (kind === 'title' ? 'ctr' : 't');
-        const text = paras(body, partRels, kind, info.size, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? ''), info.algn);
+        const at = levels(body, kind, info.lists);
         // A shape's own text colour from its style (e.g. white on a filled shape).
         const fontRef = child(child(n, 'style'), 'fontRef');
-        const fontColor = (fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined) ?? info.color ?? (ph ? defColor(kind) : undefined);
+        const refColor = fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined;
+        const fontColor = refColor ?? at(0).color;
+        const text = paras(body, partRels, kind, at, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? ''), fontColor, !!refColor);
         if (!text.replace(/<[^>]+>|&#8203;/g, '').trim() && !fill) continue;
         // A text box made with one click and typing never breaks its lines: one longer than the box runs past it, on both
         // sides when it is centred and on the left when it is aligned right.
@@ -1432,7 +1430,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
             const n = (v: string | undefined) => Math.min(100, Math.max(1, Math.floor(Number(v)) || 1));
             const span = `${tc.attrs.gridSpan ? ` colspan="${n(tc.attrs.gridSpan)}"` : ''}${tc.attrs.rowSpan ? ` rowspan="${n(tc.attrs.rowSpan)}"` : ''}`;
             const bg = color(child(tc, 'tcPr'));
-            t += `<td${span}${bg ? ` style="background:${esc(bg)}"` : ''}>${paras(child(tc, 'txBody'), partRels, 'other', 1400, false)}</td>`;
+            t += `<td${span}${bg ? ` style="background:${esc(bg)}"` : ''}>${paras(child(tc, 'txBody'), partRels, 'other', levels(child(tc, 'txBody'), 'other', [], { size: 1400 }), false)}</td>`;
           }
           t += '</tr>';
         }
@@ -1490,42 +1488,13 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
     else if (kind === 'csv' || kind === 'tsv') {
       // The encoding rule of the to-do import (csvText): a byte order mark, else UTF-8, else the code page of the
       // viewer's language (`languages`, from the request's Accept-Language) or Windows-1252 as Excel on Windows saves
-      // "CSV (Comma delimited)". The separator guess reads only ASCII (separators, quotes, line ends),
-      // which reads the same in all of them, so the sample may be decoded on its own.
-      const sample = buf.subarray(0, 4096);
-      const sep = kind === 'tsv' ? '\t' : guessSep(csvText(sample, languages), sample.length < buf.length);
-      html = delimitedPage(name, csvText(buf, languages), sep, shim);
+      // "CSV (Comma delimited)"; the separator rule of the imports (csvSeparator), which also drops Excel's `sep=` line.
+      const text = csvText(buf, languages);
+      const csv = kind === 'tsv' ? { sep: '\t', body: text } : csvSeparator(text);
+      html = delimitedPage(name, csv.body, csv.sep, shim);
     } else html = legacyPage(name, shim);
   } catch (e) {
     html = failedPage(name, (e as Error).message || String(e), shim);
   }
   return withMeta(html, name, buf.length);
-}
-
-/** A CSV's separator: comma, semicolon (Excel in many countries) or tab. */
-export function guessSep(head: string, truncated = false): string {
-  // Remove quoted fields before splitting into records, including a field cut short by the sample boundary.
-  const unquoted = head.replace(/^\uFEFF/, '').replace(/(^|[,;\t\r\n])[ \t]*"(?:[^"]|"")*(?:"|$)/g, '$1');
-  const records = unquoted.split(/\r\n?|\n/);
-  // The sample may end halfway through a record. Use that record only if it is all we have.
-  if (truncated && records.slice(0, -1).some(Boolean)) records.pop();
-  const rows = records.slice(0, 5).filter(Boolean);
-  const line = rows.join('\n');
-  const count = (c: string) => line.split(c).length - 1;
-  const separators = [',', ';', '\t'].sort((a, b) => count(b) - count(a));
-  const best = separators[0]!;
-  // Punctuation inside an unquoted field can outnumber the separators, even in the header.
-  // Only override the frequency guess if one separator gives every record the same width.
-  if (rows.length > 1) {
-    const consistent = separators.filter((sep) => {
-      const width = rows[0]!.split(sep).length;
-      return width > 1 && rows.every((row) => row.split(sep).length === width);
-    });
-    if (consistent.length === 1) return consistent[0]!;
-    // In a headerless semicolon/tab file with decimal commas (`1,50`), both `,` and the real separator give equal widths.
-    if (consistent.length > 1 && consistent.includes(',') && !/(?<!\d),|,(?!\d)/.test(line)) {
-      return consistent.find((sep) => sep !== ',')!;
-    }
-  }
-  return count(best) ? best : ',';
 }

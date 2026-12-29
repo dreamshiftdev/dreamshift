@@ -6,9 +6,11 @@
 // with a log line, and a file that does not parse at all means multiplayer with nobody in it (every request is
 // refused until the file is fixed).
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 import { clip } from '../shared/text/clip.ts';
+import { GIT_EMAIL } from '../kit/lib/mailaddr.mjs';
 
 export type PersonId = string;
 export type Person = {
@@ -28,8 +30,6 @@ export const PEOPLE_FILE = path.join(DATA_DIR, 'people.json');
 
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const LINUX_USER = /^td-[a-z0-9-]+$/;
-// An email address (git.email): no whitespace, commas or control characters.
-const EMAIL = /^[^\s,\u0000-\u001f\u007f]+@[^\s,\u0000-\u001f\u007f]+$/;
 const COLOR = /^#[0-9a-fA-F]{3,8}$/;
 const WAKE = ['yes', 'notify', 'no'] as const;
 // `logins` (sign-in names of an older version) is still in older files: allowed and ignored.
@@ -50,7 +50,7 @@ function invalid(p: unknown): string | null {
   if (p.color !== undefined && (typeof p.color !== 'string' || !COLOR.test(p.color))) return 'color must be a hex color like #3b82f6';
   if (!isObj(p.git) || Object.keys(p.git).some((k) => k !== 'name' && k !== 'email')) return 'git must be { name, email }';
   if (!line(p.git.name)) return 'git.name must be a non-empty string';
-  if (typeof p.git.email !== 'string' || !EMAIL.test(p.git.email)) return 'git.email must be an email address';
+  if (typeof p.git.email !== 'string' || !GIT_EMAIL.test(p.git.email)) return 'git.email must be an email address';
   if (!isObj(p.gateway) || Object.keys(p.gateway).some((k) => k !== 'port')) return 'gateway must be { port }';
   const port = p.gateway.port;
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return 'gateway.port must be a port number';
@@ -151,6 +151,21 @@ export function personByLogin(login: string): Person | undefined {
   const mesh = /^([a-z0-9][a-z0-9-]{0,62})@taskdesk\.invalid$/.exec(login.toLowerCase());
   return mesh ? current().byId.get(mesh[1]) : undefined;
 }
+/** Called each time people.json was read again while the service runs (removeperson.ts: chats of someone no longer
+ *  in it leave them, also after a change by hand that only a later write or add brings in). */
+const readHooks: (() => void)[] = [];
+export function onPeopleRead(fn: () => void): void {
+  readHooks.push(fn);
+}
+function afterRead(): void {
+  for (const fn of readHooks) {
+    try {
+      fn();
+    } catch (e) {
+      console.error(`people: ${(e as Error).message}`);
+    }
+  }
+}
 /** A new list of people: everyone new in it gets what the service sets up per person at its start (onPersonAdded),
  *  also when the service's own write (a rename, a role) reads the file first that root just added someone to. */
 function take(next: State): void {
@@ -161,6 +176,7 @@ function take(next: State): void {
 /** Reads people.json again (after it was edited). */
 export function reloadPeople(): void {
   take(load());
+  afterRead();
 }
 /** The same while the service runs, after root added a person (addperson.ts syncAddStatus): a shared server never
  *  turns single-user on the way. A file that is gone for a moment (root's `install` replaces it by unlink and copy)
@@ -169,6 +185,7 @@ export function reloadPeopleLive(): boolean {
   const next = load();
   if (state?.multiplayer && (!next.multiplayer || next.people.length === 0)) return false;
   take(next);
+  afterRead();
   return true;
 }
 
@@ -220,16 +237,9 @@ function readPeopleFile(): ({ people: unknown[] } & Record<string, unknown>) | n
   }
 }
 
-/** Writes people.json whole (same mode, moved into place) and reads it again. */
+/** Writes people.json whole (it keeps its mode; a new one is 640) and reads it again. */
 function writePeopleFile(data: Record<string, unknown>): void {
-  let mode = 0o640;
-  try {
-    mode = fs.statSync(PEOPLE_FILE).mode & 0o777;
-  } catch {}
-  const tmp = `${PEOPLE_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode });
-  fs.chmodSync(tmp, mode);
-  fs.renameSync(tmp, PEOPLE_FILE);
+  writeFileAtomic(PEOPLE_FILE, `${JSON.stringify(data, null, 2)}\n`, fs.existsSync(PEOPLE_FILE) ? {} : { mode: 0o640 });
   reloadPeople();
 }
 

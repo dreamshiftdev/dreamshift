@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NO_FILES, chatPath, closeFile, fileUrlPath, filterPaths, foldersTo, groupHits, openFile, readOpen, readQuery, takeFileLine } from "./filetree.ts";
+import { FILE_REFRESH_MS, NO_FILES, chatPath, closeFile, dirsToRefresh, fileUrlPath, filterPaths, foldersTo, groupHits, openFile, readOpen, readQuery, shouldRefreshFile, takeFileLine } from "./filetree.ts";
 
 test("readQuery: names by words, ? for text, empty for nothing", () => {
   assert.deepEqual(readQuery("  "), { kind: "none" });
@@ -107,4 +107,15 @@ test("a repeated click requests a fresh jump and a consumed jump does not replay
   assert.notStrictEqual(first.line, second.line);
   assert.strictEqual(takeFileLine(second, first.line!), second);
   assert.deepEqual(takeFileLine(second, second.line!), { open: ["notes.md"], active: "notes.md" });
+});
+
+test("Files tab refresh runs every 10 s only when visible with no unsaved edit, save or error", () => {
+  assert.equal(FILE_REFRESH_MS, 10_000);
+  assert.equal(shouldRefreshFile(true, false, "idle"), true);
+  assert.equal(shouldRefreshFile(true, false, "saved"), true);
+  assert.equal(shouldRefreshFile(false, false, "idle"), false);
+  assert.equal(shouldRefreshFile(true, true, "idle"), false);
+  assert.equal(shouldRefreshFile(true, false, "saving"), false);
+  assert.equal(shouldRefreshFile(true, false, "error"), false);
+  assert.deepEqual(dirsToRefresh(["", "src", "src", "web/ui"]), ["", "src", "web/ui"]);
 });

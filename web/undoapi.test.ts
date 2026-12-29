@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { history, undoLast, undoTopic } from "./undo.ts";
+import { history, onUndone, undoLast, undoTopic } from "./undo.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { AT_CLICK, NO_STEP, SNIPPETS_CHANGED, UNDO_TABLE, startChatWithUndo, withUndo } from "./undoapi.ts";
+import { AT_CLICK, NO_STEP, UNDO_TABLE, startChatWithUndo, withUndo } from "./undoapi.ts";
 
 const calls: string[] = [];
 const raw = {
@@ -15,7 +15,7 @@ const raw = {
   setKey: async () => ({}),
   compact: async () => Promise.reject(new Error("busy")),
   issues: async () => [],
-  setModel: async (id: string, provider: string, model: string, _was?: object) => void calls.push(`model ${id} ${provider}/${model}`),
+  setModel: async (id: string, provider: string, model: string, _was?: object, traits?: object) => void calls.push(`model ${id} ${provider}/${model}${traits ? ` ${JSON.stringify(traits)}` : ""}`),
   setTraits: async (id: string, traits: object) => void calls.push(`traits ${id} ${JSON.stringify(traits)}`),
 };
 const api = withUndo(raw);
@@ -49,7 +49,32 @@ test("withUndo: a model change is one step: Z puts back the model and the option
   await api.setModel("t1", "claude", "sonnet", { provider: "codex", model: "gpt-5.5", traits: { reasoningEffort: "high" } });
   assert.equal(history.size(), 1);
   assert.equal((await undoLast()).ok, true);
-  assert.deepEqual(calls, ["model t1 claude/sonnet", "model t1 codex/gpt-5.5", 'traits t1 {"reasoningEffort":"high"}']);
+  assert.deepEqual(calls, ["model t1 claude/sonnet", 'model t1 codex/gpt-5.5 {"reasoningEffort":"high"}']);
+});
+
+test("withUndo: a pick with options is one step until both are sent; Z sends model, then options, in order", async () => {
+  history.clear();
+  calls.length = 0;
+  let model!: () => void;
+  const order: string[] = [];
+  const picks = withUndo({
+    ...raw,
+    // As api.ts: the model first, the options only once it is set; the call answers after both.
+    setModel: async (id: string, provider: string, m: string, _was?: object, traits?: object) => {
+      await new Promise<void>((r) => (model = r));
+      order.push(`model ${id} ${provider}/${m}`);
+      if (traits) order.push(`traits ${id} ${JSON.stringify(traits)}`);
+    },
+  });
+  const pick = picks.setModel("t1", "claude", "opus", { provider: "codex", model: "gpt-5.5", traits: { reasoningEffort: "high" } }, { thinking: "max" });
+  assert.match((await undoLast()).text, /It has not finished yet/);
+  model();
+  await pick;
+  const back = undoLast();
+  model();
+  assert.equal((await back).ok, true);
+  assert.deepEqual(order, ['model t1 claude/opus', 'traits t1 {"thinking":"max"}', "model t1 codex/gpt-5.5", 'traits t1 {"reasoningEffort":"high"}']);
+  assert.deepEqual(calls, [], "the options go back with the model's call, not by a call of their own beside it");
 });
 
 test("withUndo: Z unpins a chat and brings a forgotten memory note back; a new note goes again", async () => {
@@ -105,7 +130,6 @@ test("undoTopic: a page's own Undo runs that step, not the newest, and leaves no
   await api.setKey();
   const r = await undoTopic("memory:forget:role");
   assert.equal(r.ok, true);
-  assert.equal(r.topic, "memory:forget:role");
   assert.deepEqual(calls, ["restore role"]);
   assert.equal(history.size(), 1);
 });
@@ -246,19 +270,67 @@ test("every change call the web makes has an undo step", () => {
   for (const n of known) assert.ok(entries.has(n), `${n} is listed in undoapi.ts but is no call of the api`);
 });
 
-test("undoing a snippet change tells the Snippets page and picker to reload (#8608)", async () => {
+test("withUndo: an undo step of data a page holds tells that page once it ran (snippets, passwords, places, connectors, providers, favorites, voice, memory)", async () => {
   history.clear();
-  let reloads = 0;
-  const target = new EventTarget();
-  target.addEventListener(SNIPPETS_CHANGED, () => reloads++);
-  const was = (globalThis as { window?: unknown }).window;
-  (globalThis as { window?: unknown }).window = target;
+  const seen: string[] = [];
+  const offs = (["snippets", "passwords", "places", "connectors", "providers", "favorites", "voice", "memory"] as const).map((a) => onUndone(a, () => seen.push(a)));
   try {
-    const snipApi = withUndo({ ...raw, deleteSnippet: async (id: string) => ({ snippet: { id, name: "Thanks", body: "Thank you!" } }), saveSnippet: async (b: { id?: string }) => ({ snippet: b, before: null }) });
-    await snipApi.deleteSnippet("s1");
-    assert.equal((await undoLast()).ok, true);
-    assert.equal(reloads, 1);
+    const pages = withUndo({
+      ...raw,
+      deleteSnippet: async (id: string) => ({ snippet: { id, name: "Thanks", body: "Thank you!" } }),
+      saveSnippet: async (b: { id?: string }) => ({ snippet: b, before: null }),
+      passwordDeleteItem: async (_v: string, _i: string, _archive?: boolean) => ({}),
+      passwordRestoreItem: async (_v: string, _i: string) => ({}),
+      kitRename: async (_n: string, a: string) => ({ name: `linear-${a}` }),
+      addProvider: async (_b: object) => ({ id: "openai" }),
+      removeProvider: async (_id: string) => ({}),
+      setFavorites: async (favorites: object[], _was?: object[]) => ({ favorites }),
+      speechModel: async (_id: string, _a: string) => ({}),
+      forgetMemoryNote: async (name: string) => ({ name }),
+      restoreMemoryNote: async (name: string) => ({ name }),
+    });
+    await pages.deleteSnippet("s1");
+    await pages.passwordDeleteItem("v1", "i1", true);
+    await pages.addPlace({ name: "box" });
+    await pages.kitRename("linear", "work");
+    await pages.addProvider({ kind: "openai" });
+    await pages.setFavorites([{ provider: "openai", model: "gpt" }], []);
+    await pages.speechModel("base", "cancel");
+    await pages.forgetMemoryNote("role");
+    for (let i = 0; i < 8; i++) assert.equal((await undoLast()).ok, true);
+    assert.deepEqual(seen, ["memory", "voice", "favorites", "providers", "connectors", "places", "passwords", "snippets"]);
+    // A step without an area (the agent stopped) and a step that could not be undone tell nobody.
+    await pages.action("t1", "stop");
+    await pages.setKey();
+    await undoLast();
+    await undoLast();
+    assert.equal(seen.length, 8);
   } finally {
-    (globalThis as { window?: unknown }).window = was;
+    for (const off of offs) off();
   }
+});
+
+// Every step Z can really take back changes data some page shows. Either the page hears it from the service's own
+// live events (the chat list and its tasks, a chat's events, the setup list, the computer's state), or the entry names
+// its area and that page reloads (useAfterUndo). A new inverse must pick one of the two.
+const LIVE: Record<string, string> = {
+  action: "tasks",
+  setContext: "tasks",
+  setTraits: "tasks",
+  setModel: "tasks",
+  setRouteMode: "tasks",
+  setPinned: "tasks (updateTask sends the pins)",
+  todo: "a chat's events (the done card)",
+  pauseJob: "tasks (workflow)",
+  resumeJob: "tasks (workflow)",
+  setupItem: "setup-items",
+  macAwake: "the computer's state",
+  react: "a chat's events",
+};
+test("every undo-table step with an inverse names its area or is fed by live events", () => {
+  const missing = Object.entries(UNDO_TABLE)
+    .filter(([name, e]) => e.inverse && !e.area && !LIVE[name])
+    .map(([name]) => name);
+  assert.deepEqual(missing, []);
+  for (const name of Object.keys(LIVE)) assert.ok(UNDO_TABLE[name]?.inverse && !UNDO_TABLE[name].area, `${name}: no inverse or has an area, drop it from LIVE`);
 });

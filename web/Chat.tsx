@@ -79,7 +79,7 @@ import { OPEN_FIND } from "./find.ts";
 import { FolderRefPicker } from "./FolderRef.tsx";
 import { atTrigger, insertFolder } from "./folderrefs.ts";
 import { QUICK_EMOJI, reactionChips, toggleReaction, type Reaction } from "./reactions.ts";
-import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt } from "./i18n.ts";
+import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt, plural } from "./i18n.ts";
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
 import { commandText, isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
@@ -103,7 +103,7 @@ import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
 import { QuestionThread } from "./CardQA.tsx";
 import { EmbeddedChat, owns, useOwns } from "./chatowner.ts";
-import { escUsed } from "./typing.ts";
+import { escUsed, ownEnter } from "./typing.ts";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
@@ -1533,7 +1533,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
     if (!picked) {
       if (e.key === "ArrowDown" || e.key === "j") setCursor((c) => Math.min(list.length - 1, c + 1));
       else if (e.key === "ArrowUp" || e.key === "k") setCursor((c) => Math.max(0, c - 1));
-      else if (e.key === "Enter" && list[cursor]) setPicked(list[cursor].id);
+      else if (e.key === "Enter" && list[cursor] && !ownEnter(e)) setPicked(list[cursor].id);
       else return;
       e.preventDefault();
       return;
@@ -1555,9 +1555,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
     ? tr("Checking the files…")
     : files?.canRewind
       ? files.filesChanged?.length
-        ? files.filesChanged.length === 1
-          ? tr("1 file changed since then")
-          : tr("{n} files changed since then", { n: files.filesChanged.length })
+        ? plural("1 file changed since then", "{n} files changed since then", files.filesChanged.length)
         : tr("No file changes since then")
       : tr("Code: {error}", { error: files?.error ?? tr("cannot restore") });
 
@@ -1611,9 +1609,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
               {preview && (
                 <div>
                   {preview.conversation.ok
-                    ? preview.conversation.later === 1
-                      ? tr("1 later item leave the chat")
-                      : tr("{n} later items leave the chat", { n: preview.conversation.later })
+                    ? plural("1 later item leave the chat", "{n} later items leave the chat", preview.conversation.later)
                     : tr("Conversation: {error}", { error: preview.conversation.error ?? tr("cannot rewind") })}
                 </div>
               )}
@@ -1878,8 +1874,10 @@ export const Chat = memo(function Chat(props: {
   const restoreMessageRef = useRef<(raw: string) => void>(() => {});
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent).detail as { taskId: string; text: string; message?: boolean };
-      if (d?.taskId !== task.id || !d.text) return;
+      const d = (e as CustomEvent).detail as { taskId: string; text: string; message?: boolean; stored?: string };
+      if (d?.taskId !== task.id) return;
+      if (d.stored !== undefined) return setDraft(d.stored); // dictation wrote the saved draft itself
+      if (!d.text) return;
       if (d.message) {
         restoreMessageRef.current(d.text);
         return;
@@ -2980,7 +2978,7 @@ export const Chat = memo(function Chat(props: {
         <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => stable.react(ev.id, e, on)} />
         {replies[ev.id] && (
           <UiButton type="button" variant="link" size="sm" className="msg-replies" onClick={() => stable.scrollToEvent(replies[ev.id][0])} data-tip={tr("Show the agent's answer")}>
-            {replies[ev.id].length === 1 ? tr("1 reply") : tr("{n} replies", { n: replies[ev.id].length })}
+            {plural("1 reply", "{n} replies", replies[ev.id].length)}
           </UiButton>
         )}
         {ev.local && ev.sendState === "failed" && (
@@ -3394,7 +3392,7 @@ export const Chat = memo(function Chat(props: {
               {(hiddenRows > 0 || older > 0) && (
                 <div className="chat-earlier">
                   <Button size="sm" variant="ghost" busy={olderBusy || findOlderBusy} onClick={showEarlier} data-tip={tr("Scrolling up shows them too")}>
-                    {hiddenRows === 0 ? tr("Show earlier items") : hiddenRows === 1 ? tr("Show 1 earlier item") : tr("Show {n} earlier items", { n: Math.min(hiddenRows, MORE) })}
+                    {hiddenRows === 0 ? tr("Show earlier items") : plural("Show 1 earlier item", "Show {n} earlier items", Math.min(hiddenRows, MORE))}
                   </Button>
                 </div>
               )}

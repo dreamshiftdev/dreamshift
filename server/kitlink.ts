@@ -13,6 +13,7 @@
 // What a read gets is the secret's level (secrets.ts readSecretFor): Fills at once at once, Asks you after the
 // person's approval for that task (TASKDESK_TASK with the session's TASKDESK_TASK_KEY), Never for agents never.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import os from 'node:os';
 import path from 'node:path';
 import type http from 'node:http';
@@ -41,10 +42,7 @@ function load(): Links {
   }
 }
 function save(l: Links) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = `${FILE()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(l), { mode: 0o600 });
-  fs.renameSync(tmp, FILE());
+  writeFileAtomic(FILE(), JSON.stringify(l), { mode: 0o600 });
 }
 
 /** A new key for the person (the old one stops working). Returns the key; only its hash is kept here. */

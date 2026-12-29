@@ -80,6 +80,10 @@ object Stacks {
         return null
     }
 
+    /** A card that keeps its stack from being finished: still waiting, running, or picked and not sent to the agent yet
+     *  (web/stack.ts unfinishedCard). */
+    fun unfinished(c: StackCard): Boolean = waiting(c) || c.state == "running" || (c.state == "decided" && c.decision?.sent != true)
+
     /** Decided cards still inside the 5 s grace window (not yet handed to the agent). */
     fun unsent(cards: List<StackCard>): List<StackCard> =
         cards.filter { it.state == "decided" && it.decision != null && it.decision.sent != true }

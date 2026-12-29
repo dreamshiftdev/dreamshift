@@ -8,10 +8,12 @@ object UrlFind {
     /**
      * One character of an address: an ASCII sign other than a space, or any other character that is neither a space,
      * punctuation (`\p{P}`) nor an invisible format mark (`\p{Cf}`: the direction marks of mixed Arabic or Hebrew and
-     * Latin text). `\s` is ASCII only here, so `\p{Z}` adds the other spaces of JavaScript's `\s`. `not`: the ASCII signs
-     * the finder keeps out on top, as written inside a character class (`<>\[\]`). No `(?U)`: Android's ICU refuses it.
+     * Latin text). The spaces are JavaScript's `\s` (JsSpace.CLASS), never a regex `\s`: on the JVM that is ASCII only,
+     * on a phone (ICU) it also takes U+0085, which JavaScript's `\s` and so the web keep in an address. `not`: the ASCII
+     * signs the finder keeps out on top, as written inside a character class (`<>\[\]`). No `(?U)`: Android's ICU
+     * refuses it.
      */
-    fun char(not: String = ""): String = """(?:(?![\s\p{Z}\p{Cf}$not])(?:[!-~]|\P{P}))"""
+    fun char(not: String = ""): String = """(?:(?![${JsSpace.CLASS}\p{Cf}$not])(?:[!-~]|\P{P}))"""
 
     private val AFTER_HOST = Regex("""^([a-z][\w+.-]*://[^/?#']*)'.*$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private const val ENDS = ".,;:!?'\"*`"

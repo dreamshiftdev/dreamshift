@@ -16,6 +16,7 @@
 // the output). A command while the Mac is away waits on its card and runs when the Mac comes back.
 import { type ComputerPlatform, cleanLabel, computerLabel, computerName, normPlatform } from '../web/device.ts';
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -110,10 +111,7 @@ function load(): Saved {
   }
 }
 function save(d: Saved) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = `${FILE}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(d, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, FILE);
+  writeFileAtomic(FILE, JSON.stringify(d, null, 2), { mode: 0o600 });
 }
 
 /** All paired Macs of `key`, migrating a legacy single-Mac entry on read. */
@@ -1575,6 +1573,7 @@ export async function passkeyOnMac(person: string | null, req: RelayRequest, tim
  * app on Windows and Linux writes what the server sends, and only one that says "chrome-extra" writes more than the
  * three files of the extension before 1.0 (an older one would leave the extension without its shared.js and pages).
  */
+// COMPAT-UNTIL 2027-07-06: desktop apps on Windows/Linux that do not say chrome-extra
 export function chromeExtraOk(platform: ComputerPlatform | undefined, caps: string[]): boolean {
   return (platform ?? 'mac') === 'mac' || caps.includes('chrome-extra');
 }

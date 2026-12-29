@@ -57,16 +57,17 @@ import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
-import { type Draft, type PendingStart, interruptedStart, notStarted, startDraft, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
+import { type Draft, type PendingStart, interruptedStart, notStarted, startDraft, readWaiting, rescueStart, saveWaiting, undoPlace } from "./newdraft.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
-import { joinSaid, type Dictated } from "./voicetext.ts";
+import { draftKey, joinSaid, swapLive, type Dictated } from "./voicetext.ts";
 import { I } from "./icons.tsx";
 import { ROW_WORD_TEXT, nextRunOf, rowKind, rowMark, rowMarkText, rowWord } from "./rowstatus.ts";
 import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { AwakeStep } from "./AwakeStep.tsx";
 import { agoText } from "./ago.ts";
+import { stampText } from "./dayyear.ts";
 import { ServerSecurity } from "./ServerSecurity.tsx";
 import { StartAtSignIn } from "./StartAtSignIn.tsx";
 import { splitIssueKey } from "./issuekey.ts";
@@ -81,7 +82,7 @@ import { routeLink, shareLink } from "./netlinks.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
 import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNeeds, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
-import { abortStaleReads, NO_ANSWER_EVENT, nowLine, probeRemoved, setViewOnly } from "./api.ts";
+import { abortStaleReads, NO_ANSWER_EVENT, nowLine, onHeld, probeRemoved, setViewOnly } from "./api.ts";
 import { check as checkProbe, CHECK_MS as PROBE_CHECK_MS, fresh as freshProbe, pinged, received as receivedProbe } from "./liveprobe.ts";
 import { remindAtOf, whenText } from "./when.ts";
 import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, scheduledTasks, viewFor, viewOf, type View } from "./view.ts";
@@ -113,7 +114,8 @@ import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myI
 import { HANDOVER_EVENT, OFFER_HEAD, TEAMMATE_ALLOW, TEAMMATE_DECLINE, handoverShown, heldMessageOf, offeredToMe, withOffers } from "./takeover.ts";
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
-import { LANGUAGES, getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
+import { LANGUAGES, getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt, plural, langLocale } from "./i18n.ts";
+import { unlessHeld } from "./held.ts";
 import { setThemePref, themeOf, useThemePref } from "./theme.ts";
 
 import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
@@ -180,7 +182,7 @@ import { BrowserNotify, WebPushKinds, WebPushRow, LinkWhere, NameField, ProfileP
 import { closePageForTerm, reopenPageForTerm } from "./termsettings.ts";
 import { appendStream, clearStream, replaceStreams } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
-import { history as undoHistory, isMuted, quote, record, recordCant, samePick, undoable, undoLast, undoNewChat, UNDONE_EVENT, type Undone } from "./undo.ts";
+import { history as undoHistory, isMuted, quote, record, recordCant, samePick, undoable, undoLast, undoNewChat } from "./undo.ts";
 import { startChatWithUndo } from "./undoapi.ts";
 import { drawerShown, readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, canStop, KeptUnsent, patches, renameTitle, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
@@ -241,7 +243,7 @@ import { DOCK_KEY } from "./Dock.tsx";
 import { appVersionLabel, behindLabel, meshNotice, serverVersionLabel, sharedChatsNotice, updateBadge, updateLabel, updateNowLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
 import { clientOs, computerLabel, computerName } from "./device.ts";
-import { isTyping, inOverlay, escUsed } from "./typing.ts";
+import { isTyping, inOverlay, escUsed, ownEnter } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 import { calmState, lastRestart, noteRestart } from "./restartnotice.ts";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
@@ -371,13 +373,13 @@ const store = {
   },
 };
 
-/** Settings › Messenger apps: each messenger's own mark on a small white tile (web/public/channels, as the Inbox), Email a mail icon. */
 /** Whether a chat matches the search box's text: its title and text (taskMatches), or a pull request it names (prs.ts). */
 const searchHit = (t: Task, query: string, pr: ReturnType<typeof prQuery>) => taskMatches(t, query, serverText(t.title)) || (!!pr && hasPr(t.prs, pr));
 
 /** "1 needs you", "2 need you": the count of things that wait for the person (connectors, keys). */
-const needYou = (n: number) => tr(n === 1 ? "{n} needs you" : "{n} need you", { n });
+const needYou = (n: number) => plural("{n} needs you", "{n} need you", n);
 
+/** Settings › Messenger apps: each messenger's own mark on a small white tile (web/public/channels, as the Inbox), Email a mail icon. */
 function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | "email" }) {
   return (
     <span className="ib-ch logo chat-logo" aria-hidden>
@@ -1606,13 +1608,17 @@ export function App() {
       openComposer();
     } else setComposing(false);
   }, [selected, openComposer]);
+  // The chat whose reply box is on screen (set where `task` is worked out): with an Inbox thread open that is the
+  // thread's own session, not `selected`.
+  const boxTaskRef = useRef<string | null>(null);
   // Dictation (hold fn, Mac app): the live text streams into the box at the cursor (else the reply box) and stays
   // editable; at the end the cleaned-up text replaces it. If the person edits the live text, that edit wins.
   useEffect(() => {
     type Field = HTMLTextAreaElement | HTMLInputElement;
-    type Live = { el: Field | null; start: number; sep: string; text: string; pending: { phase: string; text: string } | null; off: boolean };
+    type Live = { task: string; el: Field | null; start: number; sep: string; text: string; pending: { phase: string; text: string } | null; off: boolean };
     // The newest dictation, and each one by its recording id: a dictation that still finishes (clean-up) while the next
     // one already records puts its text at its own place, never into the newer one's (that left both texts behind).
+    // COMPAT-UNTIL 2027-07-06: desktop apps whose dictation events carry no recording id
     // Events without an id (an older desktop app) go to the newest.
     let live: Live | null = null;
     const byId = new Map<string, Live>();
@@ -1664,6 +1670,19 @@ export function App() {
       if (live === l) live = null;
       for (const [k, v] of byId) if (v === l) byId.delete(k);
     };
+    // The box is gone (another chat is open, or the reply box closed): into the saved draft of the chat it was said in.
+    const toDraft = (l: Live, next: string) => {
+      try {
+        const key = draftKey(l.task);
+        const stored = swapLive(localStorage.getItem(key) ?? "", l.text, l.start, next);
+        if (stored === null) return "edited";
+        localStorage.setItem(key, stored);
+        window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId: l.task, stored } }));
+        return tasksRef.current.some((t) => t.id === l.task) ? "inserted" : "no-box";
+      } catch {
+        return "no-box"; // storage blocked
+      }
+    };
     const apply = (l: Live | null, phase: string, text: string) => {
       if (!l) {
         // No live box (it started elsewhere): insert the result like typing.
@@ -1676,10 +1695,10 @@ export function App() {
         } else report("no-box");
         return;
       }
-      if (phase === "final" && (!l.el || l.off || !l.el.isConnected)) {
+      if ((phase === "final" || phase === "cancel") && (l.off || !l.el?.isConnected)) {
         mark(l.el, null);
         done(l);
-        return void report(l.off ? "edited" : "no-box");
+        return void report(l.off ? "edited" : toDraft(l, phase === "final" ? l.sep + text : ""));
       }
       if (!l.el) return void (l.pending = { phase, text });
       l.pending = null;
@@ -1700,8 +1719,13 @@ export function App() {
     };
     const onLive = (e: Event) => {
       const { phase, text, id } = (e as CustomEvent<{ phase: string; text: string; id?: string }>).detail;
-      if (phase !== "start") return apply(id ? (byId.get(id) ?? null) : live, phase, text);
-      const l: Live = { el: null, start: 0, sep: "", text: "", pending: null, off: false };
+      if (phase !== "start") {
+        const known = id ? byId.get(id) : live;
+        // An id nobody here knows is never typed into whatever has the focus: the app shows the text in its popup.
+        if (id && !known) return void (phase === "final" && report("no-box"));
+        return apply(known ?? null, phase, text);
+      }
+      const l: Live = { task: boxTaskRef.current ?? "", el: null, start: 0, sep: "", text: "", pending: null, off: false };
       live = l;
       if (id) byId.set(id, l);
       // Hold to talk and hands-free type only into the reply box. Another field (New task, Settings, search) is left alone.
@@ -1709,13 +1733,13 @@ export function App() {
       const a = document.activeElement;
       if (document.querySelector(".new-inner") || (isField(a) && a !== composer)) return void (done(l), report("not-chat"));
       if (composer) return void (a !== composer && composer.focus(), attach(l, composer), report("composer"));
-      if (!selected) return void (done(l), report("no-task"));
+      if (!l.task) return void (done(l), report("no-task"));
       openComposer();
       report("opening");
       // The reply box mounts on the next render; wait for it a little.
       let tries = 0;
       const wait = () => {
-        if (live !== l) return;
+        if (live !== l || boxTaskRef.current !== l.task) return;
         if (composerRef.current) return void (attach(l, composerRef.current), report("composer"));
         if (++tries < 20) setTimeout(wait, 25);
         else report("no-composer");
@@ -1727,7 +1751,7 @@ export function App() {
       stopLearn?.();
       window.removeEventListener("taskdesk:dictation-live", onLive);
     };
-  }, [selected, openComposer]);
+  }, [openComposer]); // not `selected`: a recording outlives a chat switch
 
   const flashRef = useRef<(t: string, o?: { undo?: boolean; next?: string; open?: string }) => void>(() => {});
   const flash = useCallback((text: string, opts?: { undo?: boolean; next?: string; open?: string }) => {
@@ -1754,6 +1778,9 @@ export function App() {
     setSelected(id);
   }, []);
   flashRef.current = flash;
+  // An action the chat's owner has to allow first (a teammate's answer, next step, Resume, side chat, …): the server's
+  // text replaces the "Sent" its caller showed (api.ts onHeld, held.ts), the same on the phones.
+  useEffect(() => onHeld((text) => flashRef.current(serverText(text))), []);
   // Server mode: how this server updates itself (server/serverupdate.ts: a root timer every 5 minutes; an admin can
   // ask for an update now, switch the channel or pause automatic updates). Read again every minute.
   const [srvUpdate, setSrvUpdate] = useState<ServerUpdate | null>(null);
@@ -2033,6 +2060,7 @@ export function App() {
     const su = srvUpdateRef.current;
     if (!run && su?.installed) return startServerUpdate();
     if (!run) return flash(tr("Dreamshift is up to date here"));
+    // COMPAT-UNTIL 2027-07-06: desktop apps without onUpdateProgress
     // The desktop app reports its steps itself; an older app without them only answers once.
     const reports = !!desktopUpdater()?.onUpdateProgress;
     setUpdStarted(Date.now());
@@ -2106,7 +2134,7 @@ export function App() {
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      const place = t.incognito ? undefined : t.place ?? 'mac';
+      const place = undoPlace(t.place ?? 'mac', t.incognito);
       starting.current.set(t.id, { project, folder, place, files, repeat });
       const reopen = () => {
         setSelected((s) => (s === t.id ? null : s));
@@ -2235,9 +2263,9 @@ export function App() {
         if (!on) return say(tr("Keep awake off: the computer sleeps as usual."));
         if (!a.ready) return say(tr("Keep awake on, but this computer does not let Dreamshift stop sleep yet: Settings › Your computer › Keep awake has the one-time step."));
         if (a.lid === false) {
-          say(a.working ? tr(a.working === 1 ? "Keep awake on: the computer stays awake while {n} chat works." : "Keep awake on: the computer stays awake while {n} chats work.", { n: a.working }) : tr("Keep awake on: the computer stays awake while a chat works."));
+          say(a.working ? plural("Keep awake on: the computer stays awake while {n} chat works.", "Keep awake on: the computer stays awake while {n} chats work.", a.working) : tr("Keep awake on: the computer stays awake while a chat works."));
         } else {
-          say(a.working ? tr(a.working === 1 ? "Keep awake on: the computer stays awake while {n} chat works, lid closed too." : "Keep awake on: the computer stays awake while {n} chats work, lid closed too.", { n: a.working }) : tr("Keep awake on: the computer stays awake while a chat works, lid closed too."));
+          say(a.working ? plural("Keep awake on: the computer stays awake while {n} chat works, lid closed too.", "Keep awake on: the computer stays awake while {n} chats work, lid closed too.", a.working) : tr("Keep awake on: the computer stays awake while a chat works, lid closed too."));
         }
       })
       .catch((e) => {
@@ -2576,7 +2604,7 @@ export function App() {
     (t: Task) =>
       api
         .startNow(t.id)
-        .then(() => flash(tr("Started on this server.")))
+        .then((r) => unlessHeld(r, () => flash(tr("Started on this server."))))
         .catch((e) => flash((e as Error).message)),
     [flash],
   );
@@ -2717,7 +2745,7 @@ export function App() {
     // Server mode switches the account by itself at a limit: a short notice, never a window that opens on its own.
     // No model connected at all (#1361): no usage limit to wait for, the same words as the chat's banner.
     if (server && limited.every((t) => t.limitNoModel)) flash(tr("No AI model is connected yet · ⇧A connect a model"));
-    else if (server) flash(ids.size === 1 ? tr("A chat waits for a usage limit; Dreamshift moves it to an account with room · ⇧A accounts") : tr("{n} chats wait for a usage limit; Dreamshift moves them to an account with room · ⇧A accounts", { n: ids.size }));
+    else if (server) flash(plural("A chat waits for a usage limit; Dreamshift moves it to an account with room · ⇧A accounts", "{n} chats wait for a usage limit; Dreamshift moves them to an account with room · ⇧A accounts", ids.size));
     // Never over the welcome tour: it would replace the tour's page; the footer and Needs you still show the limit.
     else if (!tourRef.current && !firstStart.current) setAccounts(true);
   }, [loaded, setupLoaded, server, limited.map((t) => t.id).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -3242,6 +3270,7 @@ export function App() {
   // Side chat tab (the effect further down moves the selection). On a phone it stays a chat of its own with tabs on top.
   const sideMove = !phone && !inboxThread ? sideRedirect(taskOpen, tasksAll) : null;
   const task = sideMove ? sideMove.main : taskOpen;
+  boxTaskRef.current = task?.id ?? null;
   // On wide screens the Bot Bento sidebar is always open by default; on narrow/phone screens it stays closed until tapped.
   const wideDetails = useMedia("(min-width: 981px)");
   const fixedBotStats = task && (task.channel === "whatsapp" || (task.channel === "inbox" && !task.listed))
@@ -3608,8 +3637,8 @@ export function App() {
         ...(extra.chosen.unit ? { unit: extra.chosen.unit } : {}),
       },
     });
-    // Z: the new Bot's task stops and goes (like a new task's, startTask).
-    if (!hasChat(t.id)) storeChat(t.id, []);
+    // Z: the new Bot's task stops and goes (like a new task's, startTask). No empty local chat here: the chat loads from
+    // the service when it opens, with the events that came before this answer.
     record(tr("Hired a Bot"), () => undoNewChat(t.id, api, removeChat));
     setCreating(false);
     go({ page: "home" }, true);
@@ -4189,7 +4218,6 @@ export function App() {
   }, []);
   const undo = useCallback(async () => {
     const r = await undoLast();
-    if (r.ok) window.dispatchEvent(new CustomEvent<Undone>(UNDONE_EVENT, { detail: { topic: r.topic } }));
     // More steps left: the toast keeps its Undo button (and stays longer), so the next step is one more Z or click.
     flash(r.text, { undo: undoHistory.size() > 0 });
   }, [flash]);
@@ -4584,11 +4612,11 @@ export function App() {
     flash(tr("Opening a side chat…"));
     try {
       const r = await api.openSideChat(mainTask.id);
-      // A teammate's chat: its owner has to allow it first, so there is no side chat to open or to undo yet.
-      if ("held" in r) return flash(serverText(r.text));
+      // A teammate's chat: its owner has to allow it first, so there is no side chat to open or to undo yet (its text
+      // shows from api.ts onHeld).
+      if ("held" in r) return;
       record(tr("Opened a side chat"), () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
-      if (!hasChat(r.task.id)) storeChat(r.task.id, []);
       if (phone) {
         // A phone has no side panel: the side chat opens in the chat's place, with the tabs on top (SideTabs.tsx).
         openOnSelect.current = r.task.id;
@@ -4694,7 +4722,7 @@ export function App() {
       if (!steps.length) return;
       const allNew = steps.every((x) => x.kind === "new");
       const nNew = steps.filter((x) => x.kind === "new").length;
-      decided(task, !allNew ? tr("Sent") : nNew === 1 ? tr("New chat started") : tr("{n} new chats started", { n: nNew }), false);
+      decided(task, !allNew ? tr("Sent") : plural("New chat started", "{n} new chats started", nNew), false);
       await mutate(task.id, allNew ? {} : patches.reply("continue"), () => api.nextMany(task.id, indices, note)).catch((e) => {
         keepDraft(task.id, note);
         flash((e as Error).message);
@@ -4729,10 +4757,10 @@ export function App() {
         return;
       }
       // The message and the answered card show now; the service gets them in the background.
-      // Files still uploading: the typed text shows now, the reply with the file list goes when they are up.
+      // Files still uploading: the typed text shows now, the reply goes when they are up and then shows them too.
       recordSent(task.id, text, card?.kind === "ask" ? `Answered “${clip(card.question, 40)}”` : "Sent a message");
       const p = mutate(task.id, patches.reply(mode), () =>
-        sendNow(task.id, text, mode, askId, async (key) => api.reply(task.id, full ? await full() : text, mode, askId, undefined, key)),
+        sendNow(task.id, text, mode, askId, (key, sent) => api.reply(task.id, sent, mode, askId, undefined, key), undefined, full),
       );
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
@@ -7190,6 +7218,7 @@ export function App() {
       if (
         e.defaultPrevented ||
         isTyping() ||
+        ownEnter(e) ||
         linkPicker ||
         // Beside the chat, Settings (and its sections) take the keys only while the person works in it.
         (settings && !keyAway()) ||
@@ -7560,6 +7589,7 @@ export function App() {
   // Several people have one connector page (as on the phone): ⇧M opens it. Sections merged into another
   // one open that one.
   // Old ids: Updates and system and Optional features were split by domain (#/settings/general opens the list).
+  // COMPAT-UNTIL 2027-07-01: old section ids in links of older servers, notifications and saved pages (phones: SettingsTree.moved)
   const MOVED: Partial<Record<SettingsId, SettingsId>> = { reports: "care", general: "behavior", features: "app", network: "places", ...(mp ? { connectors: "logins" as const } : {}) };
   const settingsWant = settings ? (MOVED[settings] ?? settings) : settings;
   const settingsId = settingsWant && settingsSections.some((s) => s.id === settingsWant) ? settingsWant : "behavior";
@@ -7627,7 +7657,7 @@ export function App() {
     const lastUpdate = su?.updatedAt ? agoText(su.updatedAt, Date.now()) : null;
     const autoLine = selfUpdates ? (lastUpdate ? tr("Updates itself · last update {t}", { t: lastUpdate }) : tr("Updates itself")) : undefined;
     const waitLine = waiting
-      ? (su!.working ? tr(su!.working === 1 ? "{n} chat working: it updates when it is done" : "{n} chats working: it updates when they are done", { n: su!.working }) : tr("It updates when no chat works")) + (su!.waitUntil ? tr(", by {time} at the latest", { time: approvalClock(su!.waitUntil) }) : "")
+      ? (su!.working ? plural("{n} chat working: it updates when it is done", "{n} chats working: it updates when they are done", su!.working) : tr("It updates when no chat works")) + (su!.waitUntil ? tr(", by {time} at the latest", { time: approvalClock(su!.waitUntil) }) : "")
       : undefined;
     const status = waitLine ?? (su?.state === "failed" && su.message ? su.message : line?.warn && badge?.text === line.text.split(/[;:]/)[0] ? line.text.slice((badge?.text.length ?? 0) + 1).trim().replace(/^./, (c) => c.toUpperCase()) || undefined : line?.warn ? line.text : autoLine);
     const tip = [
@@ -7897,7 +7927,7 @@ export function App() {
                 {care.failures.map((f) => {
                   const st = failureState(f);
                   return (
-                    <SetRow key={f.id} label={`${kindLabel(f.kind)} · ${f.title}${f.count > 1 ? ` · ${f.count}×` : ""}`} tip={`${new Date(f.last).toLocaleString(uiLocale())}${f.cron ? ` · ${f.cron}` : ""}\n${f.text}${f.note ? `\n${tr("Found: {note}", { note: f.note })}` : ""}`}>
+                    <SetRow key={f.id} label={`${kindLabel(f.kind)} · ${f.title}${f.count > 1 ? ` · ${f.count}×` : ""}`} tip={`${stampText(f.last, Date.now(), langLocale())}${f.cron ? ` · ${f.cron}` : ""}\n${f.text}${f.note ? `\n${tr("Found: {note}", { note: f.note })}` : ""}`}>
                       {f.report?.url ? (
                         <a className={badgeClass(st.tone === "muted" ? "neutral" : st.tone)} href={f.report.url} target="_blank" rel="noreferrer">
                           {st.text}
@@ -9419,7 +9449,7 @@ export function App() {
           const conn = accessNeeds.connectors;
           const keys = Math.max(0, accessNeeds.total - accessNeeds.connectors);
           if (!conn && !keys) return null;
-          const text = !keys ? (conn === 1 ? tr("A connector needs you") : tr("{n} connectors need you", { n: conn })) : !conn ? (keys === 1 ? tr("A key needs you") : tr("{n} keys need you", { n: keys })) : conn === 1 && keys === 1 ? tr("A key and a connector need you") : tr("{n} keys and connectors need you", { n: conn + keys });
+          const text = !keys ? plural("A connector needs you", "{n} connectors need you", conn) : !conn ? plural("A key needs you", "{n} keys need you", keys) : conn === 1 && keys === 1 ? tr("A key and a connector need you") : tr("{n} keys and connectors need you", { n: conn + keys });
           return (
             <button type="button" className="logins-warn" onClick={() => (conn ? setLoginsOpen(true) : setSettings("secrets"))} data-tip={conn ? tr("Connectors · ⇧M") : tr("Keys · G K")} aria-keyshortcuts={conn ? ariaKeys("⇧M") : undefined}>
               <Dot tone="bad" />
@@ -10052,7 +10082,7 @@ function HostLine({ host }: { host: Place }) {
     ? s.error ? tr("{name}: not reachable ({error})", { name: host.name, error: s.error }) : tr("{name}: not reachable", { name: host.name })
     : [
         host.name,
-        s.cpuPct != null ? (s.cpus === 1 ? tr("CPU {pct}% of 1 core", { pct: s.cpuPct }) : s.cpus ? tr("CPU {pct}% of {n} cores", { pct: s.cpuPct, n: s.cpus }) : `CPU ${s.cpuPct}%`) : "",
+        s.cpuPct != null ? (s.cpus ? plural("CPU {pct}% of 1 core", "CPU {pct}% of {n} cores", s.cpus, { pct: s.cpuPct }) : `CPU ${s.cpuPct}%`) : "",
         s.memAvailableMb != null ? tr("Memory {used} of {total} used", { used: gb((s.memTotalMb! - s.memAvailableMb) * mb), total: gb(s.memTotalMb! * mb) }) : "",
         s.diskFree != null && s.diskTotal ? tr("Disk {free} free of {total}", { free: gb(s.diskFree), total: gb(s.diskTotal) }) : "",
         // 0: a computer (older version) that doesn't say when its numbers came: no time is made up for them.

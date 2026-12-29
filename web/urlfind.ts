@@ -7,6 +7,9 @@
 // letters do not (urlChar). Its last ASCII signs are one rule too (urlEnd). Each finder keeps only the signs it never
 // takes into an address at all (quotes in the terminal, brackets of a Markdown link). The iPhone and Android ports
 // (UrlFind.swift, UrlFind.kt) run the same cases, web/urlfind.cases.json.
+// A message's Markdown (marked, in the chat and the local browser's Markdown files) takes both through markedLinkEnd
+// (web/urlfind-marked.ts, apart so this file imports nothing and every server import of it runs without packages),
+// the phones' Markdown through UrlFind (Markdown.swift and Markdown.kt bareLinkEnd), on the cases' "markdown" list.
 
 /** One character of a web address in running text, for a regex with the u flag: an ASCII sign other than a space, or
  *  any other character that is neither a space, punctuation (`\p{P}`) nor an invisible format mark (`\p{Cf}`). So an

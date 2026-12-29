@@ -10,20 +10,20 @@ import { t as tr } from './i18n.ts';
 import { clipDots } from '../shared/text/clip.ts';
 
 export const UNDO_MAX = 100;
-/** Sent on window after a step was taken back (App.tsx), so a page that shows the service's list reloads it
- *  (Settings › Memory after Z on a note). */
-export const UNDONE_EVENT = "taskdesk:undone";
-/** UNDONE_EVENT's detail: the topic of the step taken back, when it has one. */
-export type Undone = { topic?: string };
+/** The data an undo step changed, for a page that holds its own copy of it: it reloads once the step was taken back
+ *  (`onUndone`, `useAfterUndo` in web/useAfterUndo.ts). Pages fed by the service's live events need none. */
+export type UndoArea = "snippets" | "passwords" | "places" | "connectors" | "providers" | "favorites" | "voice" | "memory";
 
 export type UndoStep = {
   /** What was done, in the person's words: "Archived “Fix login”". Shown as "Undone: …" or "Can't undo: …". */
   what: string;
+  /** What it changed (UndoArea): the pages that show it reload after its undo ran. */
+  area?: UndoArea;
   /** Takes the action back. A throw (or a rejected promise) shows as "Can't undo: what. <message>". */
   undo?: () => unknown;
   /** Set when the action cannot be taken back: why, in one short sentence. */
   cant?: string;
-  /** What the step is about, for a page that reacts to it (UNDONE_EVENT, undoTopic): "memory:forget:<name>". */
+  /** Which step it is, for a page's own Undo of it (undoTopic): "memory:forget:<name>". */
   topic?: string;
   at: number;
 };
@@ -80,10 +80,19 @@ export function quiet<T>(fn: () => T): T {
   }
 }
 
-/** An action that can be taken back. Returns the step (to drop it when the action fails), or null while muted. */
-export function record(what: string, undo: () => unknown, topic?: string): UndoStep | null {
+/** An action that can be taken back. Returns the step (to drop it when the action fails), or null while muted.
+ *  `topic`: for undoTopic; `area`: the data it changes, when a page holds its own copy of it (UndoArea). */
+export function record(what: string, undo: () => unknown, tag?: { topic?: string; area?: UndoArea }): UndoStep | null {
   if (muted) return null;
-  return history.push({ what, undo, ...(topic ? { topic } : {}) });
+  return history.push({ what, undo, ...(tag?.topic ? { topic: tag.topic } : {}), ...(tag?.area ? { area: tag.area } : {}) });
+}
+
+const undoneSubs = new Set<(area: UndoArea) => void>();
+/** The one signal after an undo step ran: `fn` runs once a step of `area` was taken back. Returns the unsubscribe. */
+export function onUndone(area: UndoArea, fn: () => void): () => void {
+  const f = (a: UndoArea) => a === area && fn();
+  undoneSubs.add(f);
+  return () => void undoneSubs.delete(f);
 }
 
 /** An action that cannot be taken back: Z says why instead of doing nothing. */
@@ -120,7 +129,7 @@ export function pendingWhile<T>(step: UndoStep | null, run: Promise<T>): Promise
   return run.finally(() => pending.delete(step));
 }
 
-export type UndoOutcome = ({ ok: true; text: string } | { ok: false; text: string } | { ok: null; text: string }) & { topic?: string };
+export type UndoOutcome = { ok: true; text: string } | { ok: false; text: string } | { ok: null; text: string };
 
 /** Z: takes the newest step off and runs it. The text is what the toast says. */
 export async function undoLast(h: History = history): Promise<UndoOutcome> {
@@ -154,7 +163,8 @@ async function runStep(h: History, step: UndoStep | undefined): Promise<UndoOutc
   } catch (e) {
     return { ok: false, text: tr("Can't undo: {what}. {why}", { what: step.what, why: (e as Error).message }) };
   }
-  return { ok: true, text: tr("Undone: {what}", { what: step.what }), ...(step.topic ? { topic: step.topic } : {}) };
+  if (step.area) for (const f of [...undoneSubs]) f(step.area);
+  return { ok: true, text: tr("Undone: {what}", { what: step.what }) };
 }
 
 /** A setting picked with the value it has already (each field the change sends is the same now): no call, no step.

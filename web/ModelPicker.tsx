@@ -15,7 +15,7 @@ import { providerRank } from './vendors.ts';
 import { FAV, favKey, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { isAutoPick, useModels, type Pick } from './Models.tsx';
 import { taskPick } from './defaultModel.ts';
-import { quiet } from './undo.ts';
+import { onUndone } from './undo.ts';
 import { Badge, Chip, Count, Highlight, SearchEmpty, SearchField, Segmented, Kbd } from './ui.tsx';
 import { ModelPickerSkeleton } from './skeletons.tsx';
 import { accountLabel, accountOf, agentIdOf, providerOf } from './provideraccount.ts';
@@ -56,16 +56,19 @@ function usePersonRouteMode(): RouteMode {
 /** The person's favourite models (Settings: `favorites`, the same on every device). */
 let favCache: Fav[] | null = null;
 const favSubs = new Set<() => void>();
+const loadFavorites = () =>
+  api.settings().then(
+    (s) => ((favCache = (s as { favorites?: Fav[] }).favorites ?? []), favSubs.forEach((g) => g())),
+    () => {},
+  );
+// Z of a star (undoapi.ts setFavorites) puts the service's list back: read it again.
+onUndone('favorites', () => void loadFavorites());
 function useFavorites(): [Fav[], (f: Fav) => void] {
   const [, tick] = useState(0);
   useEffect(() => {
     const f = () => tick((n) => n + 1);
     favSubs.add(f);
-    if (favCache === null)
-      api.settings().then(
-        (s) => ((favCache = (s as { favorites?: Fav[] }).favorites ?? []), favSubs.forEach((g) => g())),
-        () => {},
-      );
+    if (favCache === null) void loadFavorites();
     return () => void favSubs.delete(f);
   }, []);
   const toggle = (f: Fav) => {
@@ -544,12 +547,9 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
                   if (options) void api.setTraits(task.id, options, was).catch(failed);
                   return;
                 }
-                // One pick is one undo step (setModel's): its undo puts back the model and the options it changed too.
-                // The options go once the model is set, so a refused model leaves them as they were.
-                void api
-                  .setModel(task.id, p.provider, p.model, options ? { ...current, traits: was } : current)
-                  .then(() => options && quiet(() => api.setTraits(task.id, options, was)))
-                  .catch(failed);
+                // One pick is one undo step (setModel's, with its options): its undo puts back the model and the options
+                // it changed too, and a Z before the options are sent waits for them.
+                void api.setModel(task.id, p.provider, p.model, options ? { ...current, traits: was } : current, options ?? undefined).catch(failed);
               }}
               onTraits={(t) => void api.setTraits(task.id, t, task.traits ?? {}).catch(failed)}
             />

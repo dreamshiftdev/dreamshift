@@ -986,6 +986,7 @@ enum ArchiveWord {
         switch label {
         case "Archive": return tr("Archive##verb")
         case "Back to Bots": return tr("Back to Bots")
+        // COMPAT-UNTIL 2027-07-12: older servers' cards with Back to Workflows
         // "Back to Workflows": the label before the page was named Scheduled (older servers' cards).
         case "Back to Scheduled", "Back to Workflows": return tr("Back to Scheduled")
         default: return label
@@ -1181,7 +1182,8 @@ struct PastAnswer: Hashable {
 
     /// A question mark outside code and links: the text asks something (web/dock.ts `asksSomething`).
     static func asksSomething(_ text: String) -> Bool {
-        text.replacingOccurrences(of: "```[\\s\\S]*?```|`[^`]*`|https?://\\S+", with: "", options: .regularExpression).contains("?")
+        TextIn.plain(text.replacingOccurrences(of: "```[\\s\\S]*?```|`[^`]*`|https?://\\S+", with: "", options: .regularExpression))
+            .contains { $0 == "?" || $0 == "\u{061F}" }
     }
 
     /// A side question while a choice card is open (web/dock.ts `sideQuestion`): the message asks something (a "?"

@@ -216,7 +216,7 @@ object Cards {
     private val NOT_ASKING = Regex("```[\\s\\S]*?```|`[^`]*`|https?://\\S+")
 
     /** A question mark outside code and links: the message asks something (web/dock.ts `asksSomething`). */
-    fun asksSomething(text: String): Boolean = NOT_ASKING.replace(text, "").contains('?')
+    fun asksSomething(text: String): Boolean = TextIn.plain(NOT_ASKING.replace(text, "")).any { it == '?' || it == '\u061F' }
 
     /**
      * A side question while a choice card is open (web/dock.ts `sideQuestion`): it asks something, picks none of the

@@ -14,8 +14,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { fold, foldMap } from './fold.mjs'
 import { keyIn, PRIVATE_KEY } from './keyformats.mjs'
-import { slug, writeFileAtomic } from './util.mjs'
+import { slug } from './util.mjs'
 import { clip as clipText } from './clip.mjs'
+import { writeFileAtomic } from './writeatomic.cjs'
 
 export const INDEX = 'MEMORY.md'
 export const TYPES = ['user', 'feedback', 'project', 'reference']
@@ -231,7 +232,6 @@ const readJson = (p, fallback) => {
     return fallback
   }
 }
-const writeAtomic = (p, text, mtimeMs = null) => writeFileAtomic(p, text, { mtimeMs })
 
 export class Store {
   constructor(dir, home = os.homedir()) {
@@ -313,7 +313,7 @@ export class Store {
         lines.set(f, line)
       },
       write: () => {
-        if (text !== this.indexText()) writeAtomic(path.join(this.dir, INDEX), text)
+        if (text !== this.indexText()) writeFileAtomic(path.join(this.dir, INDEX), text, { mode: 0o600 })
       },
     }
   }
@@ -336,7 +336,7 @@ export class Store {
     }
     for (const [f, n] of notes) if (!seen.has(f)) out.push(indexLine(n))
     const text = out.length ? `${out.join('\n')}\n` : ''
-    if (text !== this.indexText()) writeAtomic(path.join(this.dir, INDEX), text)
+    if (text !== this.indexText()) writeFileAtomic(path.join(this.dir, INDEX), text, { mode: 0o600 })
     return text
   }
 
@@ -395,7 +395,7 @@ export class Store {
       source: input.source ?? existing?.source ?? null,
       project: input.project === undefined ? (existing?.project ?? null) : input.project || null,
     }
-    writeAtomic(this.file(name), renderNote(meta, text))
+    writeFileAtomic(this.file(name), renderNote(meta, text), { mode: 0o600 })
     // The index: the note's line with its description now (a title given now wins, else the title the line had), so the
     // index agents get never keeps a description the note no longer has.
     const ix = this.indexEdit()
@@ -414,7 +414,7 @@ export class Store {
       const at = new Date(Math.max(now, stones[f] + RESTORE_MARGIN_MS))
       fs.utimesSync(this.file(name), at, at)
       delete stones[f]
-      writeAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
+      writeFileAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
     }
     return { name, created: !existing, updated: !!existing }
   }
@@ -429,7 +429,7 @@ export class Store {
     fs.renameSync(p, path.join(trash, `${now}-${f}`))
     const stones = this.tombstones()
     stones[f] = now
-    writeAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
+    writeFileAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
     this.reindex()
     pruneTrash(trash, now)
     return { name: f.slice(0, -3), forgotten: true }
@@ -449,7 +449,7 @@ export class Store {
     const at = new Date(Math.max(Date.now(), (stones[f] ?? 0) + RESTORE_MARGIN_MS))
     fs.utimesSync(this.file(f), at, at)
     delete stones[f]
-    writeAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
+    writeFileAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
     this.reindex()
     return { name: f.slice(0, -3), restored: true }
   }
@@ -700,7 +700,7 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
       const { meta, body } = parseNote(text)
       const project = meta.project ?? (projectDir ? projectPath(projectDir, home) : null)
       const out = renderNote({ name: fname.slice(0, -3), description: meta.description || firstLine(body), type: TYPES.includes(meta.type) ? meta.type : 'reference', updated: meta.updated ?? today(mtime, tz), source: meta.source ?? `claude-code${projectDir ? `:${projectDir}` : ''}`, project }, body)
-      writeAtomic(dest, out, mtime)
+      writeFileAtomic(dest, out, { mode: 0o600, mtimeMs: mtime })
       owners[fname] = src
       if (stones[fname]) delete stones[fname]
       ;(have ? res.updated : res.imported).push(fname.slice(0, -3))
@@ -714,8 +714,8 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
   }
   ix.write()
   state['\u0000owners'] = owners
-  writeAtomic(stateFile, JSON.stringify(state, null, 2))
-  writeAtomic(path.join(store.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
+  writeFileAtomic(stateFile, JSON.stringify(state, null, 2), { mode: 0o600 })
+  writeFileAtomic(path.join(store.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
   store.reindex()
   return res
 }
@@ -896,7 +896,7 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
         fs.copyFileSync(dest, path.join(trash, `${now}-${fname}`))
       }
       const description = clipText(oneLine(it.description), LIMITS.description)
-      writeAtomic(dest, renderNote({ name, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), it.mtime)
+      writeFileAtomic(dest, renderNote({ name, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), { mode: 0o600, mtimeMs: it.mtime })
       owners[fname] = key
       if (stones[fname]) delete stones[fname]
       ;(have ? res.updated : res.imported).push(name)
@@ -910,8 +910,8 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
   }
   ix.write()
   state['\u0000owners'] = owners
-  writeAtomic(stateFile, JSON.stringify(state, null, 2))
-  writeAtomic(path.join(store.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
+  writeFileAtomic(stateFile, JSON.stringify(state, null, 2), { mode: 0o600 })
+  writeFileAtomic(path.join(store.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
   store.reindex()
   return res
 }
@@ -979,7 +979,7 @@ export function adoptClaude({ home = os.homedir(), store = STORE_SETTING } = {})
   if (!own) return { changed: false, from, why: 'autoMemoryDirectory points at a folder of your own; Dreamshift leaves it' }
   const backup = `${file}.before-taskdesk-memory`
   if (fs.existsSync(file) && !fs.existsSync(backup)) fs.copyFileSync(file, backup)
-  writeAtomic(file, `${JSON.stringify({ ...s, autoMemoryDirectory: store }, null, 2)}\n`)
+  writeFileAtomic(file, `${JSON.stringify({ ...s, autoMemoryDirectory: store }, null, 2)}\n`, { mode: 0o600 })
   return { changed: true, from }
 }
 
@@ -999,7 +999,7 @@ export function unadoptClaude({ home = os.homedir(), store = STORE_SETTING } = {
   const next = { ...s }
   if (typeof before.autoMemoryDirectory === 'string') next.autoMemoryDirectory = before.autoMemoryDirectory
   else delete next.autoMemoryDirectory
-  writeAtomic(file, `${JSON.stringify(next, null, 2)}\n`)
+  writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
   return { changed: true, to: next.autoMemoryDirectory ?? null }
 }
 

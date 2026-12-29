@@ -2,7 +2,7 @@
 import type { CardQuestion } from './cardqa.ts';
 import type { Stack } from './stack.ts';
 import type { WakeRecord } from './wakeups.ts';
-import { stackWaits, unfinished } from './stack.ts';
+import { stackWaits } from './stack.ts';
 import type { Traits } from '../web/modeloptions.ts';
 import { unpublishTask } from './publish.ts';
 import { promptTitle } from './firsttitle.ts';
@@ -25,6 +25,7 @@ import type { StepSub } from '../web/stepsub.ts';
 import { noteDef, noteItem, pickNoteVars, type NoteItem } from '../web/noteitem.ts';
 import { stepNote, STEP_NOTE_FIELDS, type StepNote } from '../web/stepnote.ts';
 import { activityItem, ACTIVITY_FIELDS, type ActivityItem } from '../web/activityitem.ts';
+import { chatEnd } from '../web/chattail.ts';
 import type { Action, ItemStatus, Origin, Phase } from '../shared/contracts/chatitem.gen.ts';
 import { doneTodosOf, isPlanTool, nowOf, openTodosOf, planOf, type Now, type PlanItem } from './now.ts';
 
@@ -117,8 +118,8 @@ export type Task = {
    *  single-user mode) → when they pinned it. Their sidebar shows it in a Pinned group on top of every list but Archive
    *  (web/pins.ts). */
   pins?: Record<string, number> | null;
-  /** The first, one-for-all pin (before `pins`): read as the owner's pin (`pinnedAt` in web/pins.ts) until the next pin
-   *  action moves it into `pins`. Remove after 2027-03-31. */
+  /** The first, one-for-all pin (before `pins`), as older servers saved it: the startup migration (`migratePins` in
+   *  migrate.ts) moves it into the owner's pin, so no task keeps it. COMPAT-UNTIL 2027-07-12: the one-for-all pin older servers saved */
   pinned?: number | null;
   /** Unread per person (`seen` action, web/unread.ts): person id ('' in single-user mode) → when they last looked at
    *  the task, or -1 when they marked it unread. The row shows its title in bold while the task has news (viewAt)
@@ -174,6 +175,9 @@ export type Task = {
   /** Messages no session read: a turn found no usable Claude account (all at their limit), so none started. The next
    *  turn (the one after the limit) hands them to the agent first (runner.ts runTurn). `evIds`: their chat events. */
   unread?: { text: string; evIds: string[] }[];
+  /** The chat events of the running turn's own message while its engine does not have it yet (runner.ts engineGot):
+   *  a crash in that time hands it to the next turn (notRead). Internal. */
+  unsent?: string[] | null;
   lastMode: 'wait' | 'continue';
   turnStartedAt?: number;
   chrome?: boolean;
@@ -380,7 +384,7 @@ import type { TeammateProposal } from './teammatemsg.ts';
 export type { SiteBlockedProposal } from './siteblock.ts';
 import type { SiteBlockedProposal } from './siteblock.ts';
 import { homeData } from './datahome.ts';
-import { writeAtomic } from './writeatomic.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import { urlChar, urlEnd } from '../web/urlfind.ts';
 
 /** The cards of hardsites.ts: a sign-in that waits (risky-login) or a hint (hard-site). */
@@ -427,7 +431,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   | ({ kind: 'compact'; summary?: string; before: number; after?: number; trigger: 'manual' | 'auto' } & StepNoteFields)
   /** Something done to the task without a chat message (activity.ts): a quiet one-line row. `ref`: the other task it
    *  names (a split, a merge, the task whose agent did it); `who`: who did it, when it was not the task's own agent. */
-  | ({ kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'local-browser' | 'preview' | 'browser'; title?: string; html?: string; folded?: boolean; /** widget: the shape a whole page shows in (web/widget.ts) */ aspect?: '16:9' | '4:3' | '2:1' | '1:1'; /** the row of Back to Bots (activity.ts backToBotsRow) */ backToBots?: true } & Partial<ActivityItem>)
+  | ({ kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'local-browser' | 'preview' | 'browser'; title?: string; html?: string; folded?: boolean; /** widget: the shape a whole page shows in (web/widget.ts) */ aspect?: '16:9' | '4:3' | '2:1' | '1:1'; /** the row of Back to Bots (activity.ts backToBotsRow) */ backToBots?: true; /** a Stop's row (runner.ts stoppedRow): the requests it ended while the agent worked on them, for the stop note (stopnote.ts); Resume empties it */ ended?: string[] } & Partial<ActivityItem>)
   | ({ kind: 'error'; text: string } & NoteFields)
   /** The printed result of a slash command Dreamshift answers itself (/context, /status, /usage, /todos, /agents; server/slashout.ts). */
   | { kind: 'slash'; name: string; text: string }
@@ -597,12 +601,12 @@ function flush(): boolean {
       const key = listsKey(disk.commands);
       // The lists first: a tasks.json on disk never names a list task-commands.json does not have.
       if (key !== commandsKey) {
-        writeAtomic(COMMANDS_FILE, JSON.stringify(disk.commands));
+        writeFileAtomic(COMMANDS_FILE, JSON.stringify(disk.commands));
         commandsKey = key;
         keepOnly(disk.commands);
       }
       // No indent: the file is rewritten after every task change, and the indent was a fifth of its size and time.
-      writeAtomic(TASKS_FILE, disk.data);
+      writeFileAtomic(TASKS_FILE, disk.data);
       disk.done();
       tasksDirty = false;
       noteSave(built - started, performance.now() - built, disk.stringified);
@@ -785,7 +789,7 @@ function rememberOwnSession(id: string) {
   ownSessions = [...ownSessions!, id].slice(-20_000);
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    writeAtomic(OWN_SESSIONS, JSON.stringify(ownSessions));
+    writeFileAtomic(OWN_SESSIONS, JSON.stringify(ownSessions));
   } catch {}
 }
 
@@ -985,9 +989,40 @@ export const cachedLastEventAt = (taskId: string): number => lastAt.get(taskId) 
 
 export function getEvents(taskId: string): ChatEvent[] {
   const owner = getTask(taskId)?.owner;
-  return storedEvents(taskId)
-    .filter((ev) => !ev.hidden)
-    .map((ev) => normalizeEvent(ev, owner));
+  const out: ChatEvent[] = [];
+  for (const ev of storedEvents(taskId)) {
+    const shown = visibleEvent(ev, owner);
+    if (shown) out.push(shown);
+  }
+  return out;
+}
+
+/** A stored event as the chat has it: undefined when it is hidden, else in its current shape (normalizeEvent). The rule
+ *  getEvents and eventBefore share. */
+function visibleEvent(ev: ChatEvent, owner: Task['owner']): ChatEvent | undefined {
+  return ev.hidden ? undefined : normalizeEvent(ev, owner ?? undefined);
+}
+
+/** The events with these ids as stored, without reading the whole chat through normalizeEvent. */
+export function eventsWithIds(taskId: string, ids: Iterable<string>): ChatEvent[] {
+  const want = new Set(ids);
+  return storedEvents(taskId).filter((e) => want.has(e.id));
+}
+
+/** The visible event right before event `eventId` in its chat, in the shape getEvents gives (undefined when the event
+ *  is hidden, not there, or the first visible one): what `getEvents` and a search for the id give, without copying the
+ *  whole chat. A live status line asks it (index.ts `liveHidden`), and the copy of a 50,000-event chat took ~30 ms. */
+export function eventBefore(taskId: string, eventId: string): ChatEvent | undefined {
+  const list = storedEvents(taskId);
+  const owner = getTask(taskId)?.owner;
+  let i = list.length - 1;
+  while (i >= 0 && list[i].id !== eventId) i--;
+  if (i < 0 || !visibleEvent(list[i], owner)) return undefined;
+  for (i--; i >= 0; i--) {
+    const ev = visibleEvent(list[i], owner);
+    if (ev) return ev;
+  }
+  return undefined;
 }
 
 /** Copies the visible events before `beforeId` into another task (a fork), with their times. The copies point to no
@@ -1055,9 +1090,9 @@ function compactEvents(taskId: string, list: ChatEvent[], size: number, patchByt
   const text = list.length ? `${list.map((e) => JSON.stringify(e)).join('\n')}\n` : '';
   if (text.length * 2 > size) return size;
   try {
-    writeAtomic(eventsFile(taskId), text);
+    writeFileAtomic(eventsFile(taskId), text);
   } catch (e) {
-    // The file is as it was and writeAtomic left no half-written copy behind. No retry on every read until the next
+    // The file is as it was and writeFileAtomic left no half-written copy behind. No retry on every read until the next
     // start (a full disk).
     compactFailed.add(taskId);
     console.error(`[store] could not compact the events of ${taskId}: ${(e as Error).message}`);
@@ -1395,9 +1430,9 @@ function noteChange(taskId: string, eventId: string) {
 export const eventsVersion = (taskId: string): string => `${BOOT}.${eventsRev(taskId)}`;
 
 /** A page of a task's visible events, oldest first, without building the whole list: the `limit` events before event
- *  `before` (the chat's end when none). The chat's end also brings the newest question and done card when they are
- *  older (as web/chattail.ts: the dock and the list read them). `older`: visible events before the page that are not
- *  in it. A `before` the chat does not have gives an empty page. */
+ *  `before` (the chat's end when none). The chat's end also brings the open cards above it along (web/chattail.ts
+ *  chatEnd). `older`: visible events before the page that are not in it. A `before` the chat does not have gives an
+ *  empty page. */
 /** `from`: the oldest event of the page's own run of events (the open cards it brings along may be older), the `before`
  *  of the next older page. */
 export function eventsPage(taskId: string, o: { limit: number; before?: string }): { events: ChatEvent[]; older: number; version: string; from?: string } {
@@ -1408,38 +1443,10 @@ export function eventsPage(taskId: string, o: { limit: number; before?: string }
     end = list.findIndex((e) => e.id === o.before);
     if (end < 0) return { events: [], older: 0, version };
   }
-  const at: number[] = [];
-  let i = end - 1;
-  for (; i >= 0 && at.length < o.limit; i--) if (!list[i].hidden) at.push(i);
-  const from = at.length ? list[at[at.length - 1]].id : undefined;
-  let older = 0;
-  for (let j = i; j >= 0; j--) if (!list[j].hidden) older++;
-  if (!o.before && older) {
-    for (const kind of ['ask', 'done', 'stack'] as const) {
-      if (at.some((k) => list[k].kind === kind)) continue;
-      for (let j = i; j >= 0; j--) {
-        if (list[j].hidden || list[j].kind !== kind) continue;
-        at.push(j);
-        older--;
-        break;
-      }
-    }
-    // Every older decision stack that still has work (open cards, picks not sent, cards running): a Bot can keep
-    // several rounds open for days, and a page that carried only the newest lost the others' cards on the phones.
-    for (let j = i; j >= 0; j--) {
-      const e = list[j];
-      if (e.hidden || e.kind !== 'stack' || at.includes(j) || !unfinished(e).length) continue;
-      at.push(j);
-      older--;
-    }
-    // A suggestion that still waits ("Split this chat?") can be older than the newest question.
-    const open = list.findLastIndex((e, k) => k <= i && e.kind === 'ask' && !!e.proposal && !e.hidden && !e.answered && !e.closed && !e.deciding);
-    if (open >= 0 && !at.includes(open)) {
-      at.push(open);
-      older--;
-    }
-  }
-  at.sort((a, b) => a - b);
+  // The chat's end brings the cards above its run along (web/chattail.ts chatEnd: the one rule with the web's and the
+  // Android app's cut-back chats); an older page is the plain run before `before`.
+  const { at, start, older } = chatEnd(list, o.limit, { end, cards: !o.before });
+  const from = start >= 0 ? list[start].id : undefined;
   const owner = getTask(taskId)?.owner;
   return { events: at.map((k) => normalizeEvent(list[k], owner)), older, version, ...(from ? { from } : {}) };
 }
@@ -1692,7 +1699,7 @@ function lastLineAt(text: string): number {
   return 0;
 }
 
-function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>, newest: { at: number }) {
+function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>) {
   if (!line) return;
   // Cards, voice messages, their updates, and a done card the orchestrator still decided on (it opens after a restart).
   if (!line.includes('"ask"') && !line.includes('"stack"') && !line.includes('"voice"') && !line.includes('"patch"') && !line.includes('"deciding":true')) return;
@@ -1702,7 +1709,6 @@ function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>, newest: {
   } catch {
     return;
   }
-  if (typeof rec.at === 'number' && rec.at > newest.at) newest.at = rec.at;
   if (typeof rec.patch === 'string') {
     const ev = seen.get(rec.patch);
     if (ev && rec.fields && typeof rec.fields === 'object') Object.assign(ev, rec.fields);
@@ -1712,7 +1718,7 @@ function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>, newest: {
   }
 }
 
-function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, newest: { at: number }, text: string, checkCards: boolean, owner: string | undefined, stale = false): RecoveryScan {
+function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, text: string, checkCards: boolean, owner: string | undefined, stale = false): RecoveryScan {
   // The chat changed while the text was read or scanned (the async scan yields): the text misses those events, so it
   // must not become the loaded list (a later compaction would write the file again without them). Read it again.
   if (stale && !events.has(taskId)) storedEvents(taskId);
@@ -1726,7 +1732,8 @@ function finalizeRecoveryScan(taskId: string, seen: Map<string, ChatEvent>, newe
     storedEvents(taskId, text);
   } else if (!events.has(taskId)) {
     askIndex.set(taskId, asks);
-    lastAt.set(taskId, Math.max(lastAt.get(taskId) ?? 0, newest.at, lastLineAt(text)));
+    // The chat's newest time: its last complete event line (lastLineAt); the scanned card lines come before it.
+    lastAt.set(taskId, Math.max(lastAt.get(taskId) ?? 0, lastLineAt(text)));
   }
   syncAsking(taskId);
   const res = recoveryFromRows(rows, checkCards, owner);
@@ -1760,14 +1767,13 @@ export function scanTaskRecovery(taskId: string, checkCards: boolean, owner?: st
     return { undecided: [], pendingVoice: [] };
   }
   const seen = new Map<string, ChatEvent>();
-  const newest = { at: 0 };
   for (let pos = 0; pos < text.length; ) {
     const nl = text.indexOf('\n', pos);
     const line = nl < 0 ? text.slice(pos) : text.slice(pos, nl);
     pos = nl < 0 ? text.length : nl + 1;
-    applyRecoveryLine(line, seen, newest);
+    applyRecoveryLine(line, seen);
   }
-  return finalizeRecoveryScan(taskId, seen, newest, text, checkCards, owner);
+  return finalizeRecoveryScan(taskId, seen, text, checkCards, owner);
 }
 
 /** Async background recovery scan for idle chats: reads the file asynchronously and yields every ~8 ms so startup
@@ -1795,7 +1801,6 @@ export async function scanTaskRecoveryAsync(taskId: string, checkCards: boolean,
     return recoveryFromRows(loadedNow, checkCards, owner);
   }
   const seen = new Map<string, ChatEvent>();
-  const newest = { at: 0 };
   let count = 0;
   let sliceStart = performance.now();
   for (let pos = 0; pos < text.length; ) {
@@ -1806,11 +1811,11 @@ export async function scanTaskRecoveryAsync(taskId: string, checkCards: boolean,
     const nl = text.indexOf('\n', pos);
     const line = nl < 0 ? text.slice(pos) : text.slice(pos, nl);
     pos = nl < 0 ? text.length : nl + 1;
-    applyRecoveryLine(line, seen, newest);
+    applyRecoveryLine(line, seen);
   }
   const taskAfter = getTask(taskId);
   if (!taskAfter || taskAfter.status === 'archived') return { undecided: [], pendingVoice: [] };
-  return finalizeRecoveryScan(taskId, seen, newest, text, checkCards, owner, eventsRev(taskId) !== rev);
+  return finalizeRecoveryScan(taskId, seen, text, checkCards, owner, eventsRev(taskId) !== rev);
 }
 
 const isStepInput = (e: { kind: string }) => e.kind === 'orchestrator' || e.kind === 'command' || e.kind === 'compact';

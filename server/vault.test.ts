@@ -25,6 +25,8 @@ test('accounts: one per address, each with its own connector name', () => {
   assert.equal(v.findAccount('alice', 'someone@live.de')?.write, true); // private-scan: allow sample consumer-mail address
   assert.equal(v._addAccount('alice', 'google', 'me@acme.example').connector, 'google-acme');
   assert.equal(v._addAccount('alice', 'google', 'x@gmail.com', { label: 'Privat' }).connector, 'google-privat'); // private-scan: allow sample consumer-mail address
+  // A label's accents and letters NFKD keeps are folded, not dropped.
+  assert.equal(v._addAccount('alice', 'google', 'y@gmail.com', { label: 'Büro Søren' }).connector, 'google-buro-soren'); // private-scan: allow sample consumer-mail address
   assert.throws(() => v._addAccount('alice', 'yahoo', 'x@y.z'));
   assert.equal(v.accountOfConnector('alice', 'google-acme')?.email, 'me@acme.example');
   assert.equal(v.accountOfConnector('bob', 'google-acme'), undefined);
@@ -111,6 +113,14 @@ test('providers: sign-in scopes per mode, personal Microsoft accounts on the con
     assert.ok(!g.access.read.includes('auth/script') && !g.signIn.read.includes(`auth/${s}`), s);
   }
   assert.deepEqual(v.providers({ TASKDESK_CLOUD_CLIENTS: 'off' }), []);
+});
+
+test('providers: phone apps before connectors still get their mail-only scopes', () => {
+  const [ms, g] = v.providers({ TASKDESK_VAULT_MICROSOFT_CLIENT_ID: 'abc', TASKDESK_VAULT_GOOGLE_CLIENT_ID: '123-abc.apps.googleusercontent.com' });
+  assert.equal(g.signInScope, 'openid email https://www.googleapis.com/auth/gmail.readonly');
+  assert.deepEqual(g.accessScope, { read: 'https://www.googleapis.com/auth/gmail.readonly' });
+  assert.equal(ms.signInScope, `openid email offline_access ${ms.accessScope.read}`);
+  assert.match(ms.accessScope.read, /Mail\.Read$/);
 });
 
 test("providers: the Cloud's Google client from the operator's file, the server's own wins, off turns it off", () => {

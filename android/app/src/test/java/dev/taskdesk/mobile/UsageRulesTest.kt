@@ -2,6 +2,11 @@ package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.UsageSummary
 import dev.taskdesk.mobile.api.json
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -155,10 +160,33 @@ class UsageRulesTest {
         assertTrue(UsageRules.personText(t, alice).contains("on 1 of 2 days · $20 at API prices, 40 % of the work"))
     }
 
+    /** The plan-price wait: every case of web/usageplans.cases.json, the same cases web/usageplans.test.ts and the
+     *  iPhone's UsageReportTests run. */
+    @Test fun everyPlansCase() {
+        val text = javaClass.classLoader!!.getResource("usageplans.cases.json")!!.readText()
+        val cases = Json.parseToJsonElement(text).jsonObject["cases"]!!.jsonArray
+        assertTrue(cases.size >= 5)
+        for (c in cases) {
+            val o = c.jsonObject
+            val name = o["name"]!!.jsonPrimitive.content
+            val sum = o["summary"]!!.jsonObject
+            val case = s.copy(
+                plansPending = sum["plansPending"]?.jsonPrimitive?.booleanOrNull ?: false,
+                plansLoading = sum["plansLoading"]?.jsonArray?.map { it.jsonPrimitive.content },
+            )
+            assertEquals(name, o["pending"]!!.jsonPrimitive.booleanOrNull, UsageRules.plansPending(case))
+            assertEquals(name, o["waiting"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet(), UsageRules.waiting(case, actual = true))
+            assertEquals(name, emptySet<String>(), UsageRules.waiting(case, actual = false))
+        }
+    }
+
     /** Plans still being read (server `plansLoading`): those rows, and a row for a vendor without one yet, show as loading;
      *  their notes wait; List price needs no plans. */
     @Test fun plansStillBeingReadShowAsLoading() {
         val older = s.copy(plansPending = true)
+        assertTrue(UsageRules.plansPending(older))
+        assertTrue(UsageRules.plansPending(s.copy(plansLoading = listOf("claude"))))
+        assertFalse(UsageRules.plansPending(s))
         val pending = UsageRules.waiting(older, actual = true)
         assertTrue(UsageRules.loading(older.providers.first(), pending))
         assertTrue(UsageRules.loadingRows(older, pending).isEmpty())

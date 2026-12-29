@@ -25,7 +25,7 @@ import { folders, gitInfoAs } from './system.ts';
 import { OpenPathError, openPath } from '../openpath.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneForEdit, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, resumeStopped, nextCron, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { callApi, ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName } from '../mode.ts';
@@ -34,7 +34,7 @@ import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../model
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard, stackTextAsks } from '../cardqaflow.ts';
 import { SKIP, waiting } from '../stack.ts';
-import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
+import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify, type MacState } from '../macchannel.ts';
 import { addEvent, copyEvents, createTask, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenDone, bringBackSideChats, leaveArchiveByUndo, undoWith, updateTask, deleteTask, wasAtWork, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
@@ -875,7 +875,10 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     if (byAgent(ctx)) return { status: 403, body: { error: 'Only the owner of the chat approves commands for their computer, by their own click.' } };
     if (notOwner) return { status: 403, body: { error: 'Only the owner of the chat approves commands for their computer.' } };
     if (choice === 'mac-no') {
-      patchEvent(task.id, card.id, { answered: true });
+      // Too late: it went to the computer (it runs, or waits there for the Computer guard), and the card waits for its result.
+      if ((card as { mac?: MacState }).mac?.[0]?.state === 'running') return { status: 409, body: { error: 'This command already went to your computer.' } };
+      // `mac: {}`: approved earlier and still waiting for the computer, it does not run any more (runQueued).
+      patchEvent(task.id, card.id, { answered: true, mac: {} });
       addEvent(task.id, { kind: 'status', text: 'Not run on your computer.' });
       void sendAs(ctx, task.id, `${userName()} did not let this run on their Mac: \`${card.commands[0]?.command ?? ''}\`. Do not run it on the Mac; go on without it, or ask them why if you need it.`, 'continue', card.id);
       return { status: 200, body: { ok: true } };
@@ -1655,7 +1658,7 @@ export function register(router: Router) {
           // One step (`index`) or several at once (`indices`, the phones and the web's multi-pick): one way for both. The
           // "here" ones go to this task as one message; each "new" one starts its own task. This task stays where it is.
           // Only `remind` is its own path (it does not end the card). The answer keeps its two shapes: `newTaskId` for
-          // one step, `newTaskIds` for several (older clients read either).
+          // one step, `newTaskIds` for several (older clients read either). COMPAT-UNTIL 2027-07-05: older clients reading one shape
           if (!many) {
             const index = indices[0];
             const step = done.nextSteps![index];
@@ -1803,10 +1806,10 @@ export function register(router: Router) {
         if (action === 'pin') {
           // Pinned on or off for the person who asks (web/pins.ts): a Pinned group on top of their sidebar, like Claude
           // desktop. Each person's own (`pins`, keyed by person id, '' in single-user mode); a view setting, so no
-          // activity row in the chat. The older one-for-all `pinned` becomes the owner's pin here.
+          // activity row in the chat. (The older one-for-all `pinned` moved into `pins` at start: migratePins.)
           const on = body.on !== false;
           const pins = pinsAfter(task, ctx.person ?? '', on, Date.now());
-          updateTask(task.id, { pins, pinned: null });
+          updateTask(task.id, { pins });
           return json(res, 200, { ok: true, pins });
         }
         if (action === 'card-tick') {
@@ -2361,7 +2364,9 @@ export function register(router: Router) {
           if (isRunning(task.id)) return json(res, 200, { ok: true });
           const by = byOf(ctx, task.id);
           if (by.foreign) activity(task.id, 'resume', 'Resumed', { by });
-          void sendAs(ctx, task.id, 'Continue.', 'continue');
+          resumeStopped(task.id);
+          // It goes on with the request before it (a `resume` row): a later Stop ends that request, not "Continue."
+          void send(task.id, 'Continue.', 'continue', 'person', undefined, { person: actorPerson(ctx) ?? null, resume: true });
           return json(res, 200, { ok: true });
         }
         if (action === 'rename') {

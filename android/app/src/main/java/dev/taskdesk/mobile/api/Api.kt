@@ -6,7 +6,9 @@ import dev.taskdesk.mobile.MeshNode
 import dev.taskdesk.mobile.Pairing
 import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -30,6 +32,9 @@ class ApiException(val code: Int, message: String, val body: String? = null, val
  * plain HTTP to the Dreamshift network's node on the phone (WireGuard encrypts the rest), the pairing token as a bearer token.
  */
 class Api(private val pairing: Pairing) {
+    /** The text of the last answer of this Api that was held for the chat owner's OK (Held.kt), else null. */
+    @Volatile var held: String? = null
+        private set
     /** The demo pairing ("Try the demo"): every call is answered by Demo.handle on the phone. */
     val demo: Boolean get() = pairing.isDemo
 
@@ -140,10 +145,10 @@ class Api(private val pairing: Pairing) {
      * which the server honours also without saying so. `ifNoneMatch`: the ETag of the copy the app has; a 304 then
      * answers "" and `seen` gets "304". `seen`: the answer's ETag goes in as "etag".
      */
-    private suspend fun sendRaw(path: String, method: String, body: okhttp3.RequestBody?, slow: Boolean = false, client: OkHttpClient? = null, ifNoneMatch: String? = null, seen: MutableMap<String, String>? = null, key: String? = null, keyedAlways: Boolean = false, keyBody: String? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun sendRaw(path: String, method: String, body: okhttp3.RequestBody?, slow: Boolean = false, client: OkHttpClient? = null, ifNoneMatch: String? = null, seen: MutableMap<String, String>? = null, key: String? = null, keyedAlways: Boolean = false, keyBody: String? = null): String = away(Dispatchers.IO) {
         if (pairing.isDemo) {
             val text = body?.takeIf { it.contentType()?.subtype == "json" }?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }
-            return@withContext dev.taskdesk.mobile.Demo.handle(path, method, text)
+            return@away dev.taskdesk.mobile.Demo.handle(path, method, text)
         }
         val http = client ?: if (slow) slowClient else Api.client
         val mesh = pairing.mesh
@@ -183,7 +188,11 @@ class Api(private val pairing: Pairing) {
                         if (res.header(IDEMPOTENT_HEADER) == "1") SendKeys.serverDedups = true
                         dev.taskdesk.mobile.RestartNotice.noteHeader(res.header(dev.taskdesk.mobile.RestartNotice.HEADER))
                         if (sendKey != null) SendKeys.answered(method, path, keyBody)
-                        return@withContext res.use { r -> answer(r, where, ifNoneMatch, seen) }
+                        val text = res.use { r -> answer(r, where, ifNoneMatch, seen) }
+                        // Held for the owner's OK (a teammate's action in a shared chat, Held.kt): its text shows instead
+                        // of the caller's "Sent", for every action in one place.
+                        if (!read) dev.taskdesk.mobile.Held.text(text)?.let { held = it; dev.taskdesk.mobile.Held.note(it) }
+                        return@away text
                     }
                 } catch (e: MeshNode.StartException) {
                     ErrorLog.add("$where: the Dreamshift network did not start (${e.message})")
@@ -228,7 +237,7 @@ class Api(private val pairing: Pairing) {
      * it stays open as long as the app is in front and must not keep the node in the background. `idleMs`: the
      * longest quiet before the connection counts as dead (the read timeout).
      */
-    suspend fun streamCall(path: String, idleMs: Long): okhttp3.Call = withContext(Dispatchers.IO) {
+    suspend fun streamCall(path: String, idleMs: Long): okhttp3.Call = away(Dispatchers.IO) {
         require(path.startsWith("/api/stream"))
         val node = pairing.mesh?.let { MeshNode.ensure(it, null, within = 20_000L) }
         val base = node?.let { "http://" + it.listen } ?: pairing.baseUrl
@@ -265,9 +274,9 @@ class Api(private val pairing: Pairing) {
     suspend fun tasks(etag: String? = null, since: List<TaskItem>? = null): Pair<List<TaskItem>?, String?> {
         val seen = mutableMapOf<String, String>()
         val delta = etag != null && since != null
-        val text = sendRaw(LIST_PATH + (if (delta) "&delta=1" else ""), "GET", null, ifNoneMatch = etag, seen = seen)
+        val text = sendRaw(ChatPage.listPath(delta), "GET", null, ifNoneMatch = etag, seen = seen)
         if (seen["status"] == "304") return null to (seen["etag"] ?: etag)
-        return withContext(Dispatchers.Default) {
+        return away(Dispatchers.Default) {
             if (delta && since != null && text.startsWith("{\"changed\"")) dev.taskdesk.mobile.TaskListMerge.applying(json.decodeFromString(ListDelta.serializer(), text), since)
             else json.decodeFromString(ListSerializer(TaskItem.serializer()), text)
         } to seen["etag"]
@@ -288,6 +297,7 @@ class Api(private val pairing: Pairing) {
         else "/api/tasks/archive" + (before?.let { "?before=${enc(it)}" } ?: "")
         return json.decodeFromString(ArchivePage.serializer(), send(path))
     }
+    // COMPAT-UNTIL 2027-07-12: older servers without GET /api/projects (404)
     /** The person's projects (GET /api/projects); null: an older server without projects (404), the list stays as it was. */
     suspend fun projects(): dev.taskdesk.mobile.ProjectsInfo? = try {
         json.decodeFromString(dev.taskdesk.mobile.ProjectsInfo.serializer(), send("/api/projects"))
@@ -329,7 +339,7 @@ class Api(private val pairing: Pairing) {
         val seen = mutableMapOf<String, String>()
         val text = sendRaw(ChatPage.path(id, folded, limit, before), "GET", null, ifNoneMatch = etag, seen = seen)
         if (seen["status"] == "304") return ChatPageResult(null, seen["etag"] ?: etag, 0, null)
-        val page = withContext(Dispatchers.Default) { ChatPerf.decode { ChatPage.decode(text) } }
+        val page = away(Dispatchers.Default) { ChatPerf.decode { ChatPage.decode(text) } }
         return ChatPageResult(page.events, seen["etag"], page.older, page.from, page.version)
     }
     /** A read of the chat: its events (null for a 304), the ETag of what the server has, how many events are before
@@ -344,12 +354,12 @@ class Api(private val pairing: Pairing) {
         val seen = mutableMapOf<String, String>()
         val text = sendRaw(ChatPage.path(id, folded, limit, since = since), "GET", null, ifNoneMatch = etag, seen = seen)
         if (seen["status"] == "304") return null to (seen["etag"] ?: etag)
-        return withContext(Dispatchers.Default) { ChatPerf.decode { ChatPage.decodePoll(text) } } to seen["etag"]
+        return away(Dispatchers.Default) { ChatPerf.decode { ChatPage.decodePoll(text) } } to seen["etag"]
     }
     /** The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold). */
     suspend fun foldEvents(id: String, fold: String): List<ChatEvent> {
-        val text = send("/api/tasks/$id/events?fold=" + enc(fold) + "&" + ItemFields.SHAPE)
-        return withContext(Dispatchers.Default) { ChatPerf.decode { json.decodeFromString(ListSerializer(ChatEvent.serializer()), text).map(ItemFields::fill) } }
+        val text = send(ChatPage.foldPath(id, fold))
+        return away(Dispatchers.Default) { ChatPerf.decode { json.decodeFromString(ListSerializer(ChatEvent.serializer()), text).map(ItemFields::fill) } }
     }
     /** One tool step's raw JSON input for "Copy the input as JSON" (mobile.ts slimEvents omits large inputs). */
     suspend fun toolInput(taskId: String, eventId: String): String {
@@ -633,7 +643,7 @@ class Api(private val pairing: Pairing) {
             sendRaw("/api/sounds?name=" + java.net.URLEncoder.encode(name, "UTF-8"), "POST", bytes.toRequestBody(OCTET), slow = true),
         ).copy(mine = true, removable = true)
 
-    suspend fun soundBytes(id: String): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun soundBytes(id: String): ByteArray = away(Dispatchers.IO) {
         val req = Request.Builder().url(base() + "/api/sounds/${enc(id)}").authorized().build()
         client.newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw ApiException(r.code, tr("Error {code}", "code" to r.code))
@@ -677,7 +687,8 @@ class Api(private val pairing: Pairing) {
                 ?: StackActionReply(ok = ok, error = fallbackError)
         return try {
             val raw = send("/api/tasks/$id/$name", "POST", body, key = key)
-            200 to decode(raw, ok = true)
+            // Held for the owner's OK (Held.kt): its text shows; the caller decides nothing yet.
+            if (held != null) 200 to StackActionReply(ok = true, held = true) else 200 to decode(raw, ok = true)
         } catch (e: ApiException) {
             if (e.code == 409) 409 to decode(e.body, ok = false, fallbackError = e.message)
             else throw e
@@ -790,3 +801,9 @@ internal fun encode(v: Any?): JsonElement = when (v) {
 
 @kotlinx.serialization.Serializable internal data class ChatStepsAnswer(val effective: String = "fold")
 @kotlinx.serialization.Serializable internal data class FavoritesPage(val favorites: List<dev.taskdesk.mobile.ModelRows.Pick> = emptyList())
+
+/** Every call off the main thread (a read or write to Dreamshift, a decode of its answer) goes through here, counted in
+ *  `ChatPerf.calls` while it is on its way; the count goes down only once the caller runs again (on the main thread for
+ *  the store), so the unit tests can wait for none before they count recompositions (ChatFlowsTest). */
+private suspend fun <T> away(context: CoroutineContext, block: suspend CoroutineScope.() -> T): T =
+    ChatPerf.call { withContext(context, block) }

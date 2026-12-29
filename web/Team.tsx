@@ -16,6 +16,7 @@ import { Label } from "./components/ui/label.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { buttonClass } from "./ui/classes.ts";
 import { useT } from './i18n.ts';
+import { isEmail } from '../kit/lib/mailaddr.mjs';
 
 /** A small round badge: the person's profile picture, else their initial in their colour. */
 export function Avatar({ person, size = 18, title, name }: { person: string | null | undefined; size?: number; title?: string; name?: string }) {
@@ -159,7 +160,6 @@ export function AddAccount({ again, upgrade, openBrowser = true, dialog = false,
   const connectorsId = useId();
   const loginTab = useRef<Window | null>(null);
   const opened = useRef(false);
-  const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
   // The fields are read from the page when a button is pressed, not only from React state: an agent's computer use
   // (accessibility "set value") changes the field without an input event, and the buttons must still work.
   const emailRef = useRef<HTMLInputElement>(null);

@@ -10,11 +10,12 @@ import { escUsed, isTyping } from "./typing.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api.ts";
-import { SNIPPETS_CHANGED } from "./undoapi.ts";
+import { onUndone } from "./undo.ts";
 import { Button, Dialog, Empty, Highlight, IconButton, SearchEmpty, SearchField, Switch } from "./ui.tsx";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { Page } from "./Page.tsx";
+import { ownEnter } from "./typing.ts";
 import { fillSnippet, fillText, insertAt, matchSnippets, nextField, snippetTrigger, varsFor, varsIn, type Snippet } from "./snippets.ts";
 
 // ---- The person's snippets, read once and again after each change ----
@@ -36,12 +37,11 @@ export function reloadSnippets(): Promise<void> {
   ));
 }
 let readAt = 0;
-if (typeof window !== "undefined") {
-  window.addEventListener(SNIPPETS_CHANGED, () => {
-    readAt = 0;
-    if (subs.size) void reloadSnippets();
-  });
-}
+// Z of a snippet change (from anywhere): the shared copy reads the list again.
+onUndone("snippets", () => {
+  readAt = 0;
+  if (subs.size) void reloadSnippets();
+});
 function useSnippets(): State {
   const [s, setS] = useState(state);
   useEffect(() => {
@@ -426,7 +426,7 @@ export function SnippetsPage({ onBack, flash }: { onBack: () => void; flash: (m:
         if (e.key === "Escape") return escUsed(e), setEdit(null);
         return;
       }
-      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typing || ownEnter(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
       const take = () => (e.preventDefault(), e.stopImmediatePropagation());
       if (k === "escape") return take(), onBack();

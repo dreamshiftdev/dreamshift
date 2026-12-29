@@ -124,7 +124,11 @@ class Store(app: Application) : AndroidViewModel(app) {
     private var chatLoadGen = 0
     val sending = MutableStateFlow(false)
     /** The note after a decision (the iPhone's toast): what happened, Undo where the action has one, Next task. */
-    val toast = MutableStateFlow<Toast?>(null)
+    val toast = MutableStateFlow<Toast?>(null).also { t ->
+        // An action the chat's owner has to allow first (a teammate's answer, next step, Resume, side chat, …): the
+        // server's text, from every answer (Api, Held.kt), the same on the web and the iPhone.
+        viewModelScope.launch { Held.notices.collect { t.value = Toast(it) } }
+    }
     val folders = MutableStateFlow<List<Folder>>(emptyList())
     val places = MutableStateFlow<List<Place>>(emptyList())
     /** The Dreamshift did not answer the last read: the app shows what it has and sends nothing (view only, like the iPhone). */
@@ -1007,6 +1011,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 // The older pages went again meanwhile (a poll could not join), or the run moved past where this page
                 // was asked: it no longer fits in front of what is shown.
                 if (chatServer.none { it.id == before }) return@launch
+                // COMPAT-UNTIL 2027-07-12: servers before older pages (they ignore `before`)
                 // A server from before older pages answers its end page again (it ignores `before`): no older pages
                 // come from it (as on the iPhone).
                 if (page.any { it.id == before }) { chatOlder.value = 0; return@launch }
@@ -1196,7 +1201,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         reportedTimeZone = report
         timeZoneReport = viewModelScope.launch {
             val failure = runCatching { api.setTimeZone(id) }.exceptionOrNull()
-            // Older servers do not have the route (404). Retry only other errors. Remove after 2027-06-30 (iOS Store.swift too).
+            // Older servers do not have the route (404). Retry only other errors. COMPAT-UNTIL 2027-07-01: servers without the route (iOS Store.swift too)
             if (failure != null && (failure as? ApiException)?.code != 404 && reportedTimeZone == report) reportedTimeZone = null
         }
     }
@@ -1690,9 +1695,11 @@ class Store(app: Application) : AndroidViewModel(app) {
     suspend fun quickAnswer(t: TaskItem, text: String, askId: String): String? {
         val p = pairing.value ?: return tr("Offline")
         return try {
-            Api(p).reply(t.id, text, mode = "continue", askId = askId)
+            val api = Api(p)
+            api.reply(t.id, text, mode = "continue", askId = askId)
             laterHeadsUp()
-            toast.value = Toast(tr("Sent to {title}.", "title" to t.title))
+            // Held for the owner's OK: its text shows as the toast (Held) instead.
+            if (api.held == null) toast.value = Toast(tr("Sent to {title}.", "title" to t.title))
             refresh()
             null
         } catch (e: Exception) {
@@ -1713,6 +1720,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             // Their names and logos for the picker's tabs.
             if (providers.value.isEmpty()) runCatching { providers.value = Api(p).providers() }
         }
+        // COMPAT-UNTIL 2027-07-12: older servers without the favourites route
         // An older server has no favourites route: the picker works without them.
         viewModelScope.launch { runCatching { favorites.value = Api(p).favorites() } }
     }
@@ -2063,13 +2071,15 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun nextNeedsYou(after: String?): String? =
         TeamRule.filter(tasks.value, whoNow, viewer).filter { it.id != after && ViewRule.viewOf(it) == View.INPUT && ViewRule.needsYou(it) }.minByOrNull { it.updatedAt }?.id
 
-    /** Runs one call for the task and reads the task again. false: it failed (the error shows). */
+    /** Runs one call for the task and reads the task again. false: it failed (the error shows), or it waits for the
+     *  chat owner's OK (Held: its text shows as the toast, not the caller's "Sent"). */
     private suspend fun call(block: suspend (Api) -> Unit): Boolean {
         val p = pairing.value ?: return false
+        val api = Api(p)
         return try {
-            block(Api(p))
+            block(api)
             refreshNow()
-            true
+            api.held == null
         } catch (e: ApiException) {
             error.value = if (e.code == 403) e.message.takeUnless { it.isNullOrBlank() } ?: tr("Only the owner can do this.") else e.message
             false
@@ -2104,11 +2114,13 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun botAction(id: String, name: String, body: Map<String, Any?>, done: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             var answer: String? = null
-            val ok = call { answer = it.action(id, name, body) }
+            var held = false
+            val ok = call { answer = it.action(id, name, body); held = it.held != null }
             if (ok) readBots()
             // A higher budget an agent asked for is only a card (server routes/tasks.ts `budgetAsked`): say so.
             if (ok) BotRules.budgetAsked(answer)?.let { toast.value = Toast(it) }
-            done(ok)
+            // Held for the owner's OK: taken (its text shows), so the sheet clears what was sent.
+            done(ok || held)
         }
     }
 
@@ -2203,6 +2215,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-pick", body, key = idempKey)
                 setPendingPick(id, stack.id, card.id, null)
+                // Held for the owner's OK: nothing decided yet, its text shows instead of "Decided".
+                if (reply.held) { done(Stacks.PickOutcome.ReconciledSame); return@launch }
                 patchStackLocal(id, stack.id, reply)
                 if (code == 409) {
                     val errMsg = reply.error ?: tr("Decided already.")
@@ -2253,6 +2267,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-ask", body)
+                if (reply.held) { done(true, null, false); return@launch }
                 patchStackLocal(id, stack.id, reply)
                 if (code == 409) done(false, reply.error ?: tr("Did not go through."), false)
                 else {
@@ -2273,6 +2288,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-undo", mapOf("stack" to stack.id, "card" to card.id))
                 setPendingPick(id, stack.id, card.id, null)
+                if (reply.held) { done(null, null); return@launch }
                 patchStackLocal(id, stack.id, reply)
                 if (code == 409) {
                     done(null, reply.error ?: tr("Did not go through."))
@@ -2328,6 +2344,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-close", mapOf("stack" to stack.id))
+                if (reply.held) { closedStacks = closedStacks - (id to stack.id); return@launch }
                 if (code == 409) throw ApiException(409, reply.error ?: tr("Did not go through."))
                 patchStackLocal(id, stack.id, reply)
                 toast.value = Toast(tr("Closed {title}", "title" to title), undo = { stackReopen(id, stack) })
@@ -2602,6 +2619,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             var created: TaskItem? = null
             val ok = call { api ->
                 val result = if (eventId == null) api.action(id, "side") else api.action(id, "fork", mapOf("eventId" to eventId))
+                // Held for the owner's OK: no chat to open yet (its text shows as the toast).
+                if (api.held != null) return@call
                 val opened = dev.taskdesk.mobile.api.json.decodeFromString<ChatHistory.Opened>(result)
                 next = opened
                 created = runCatching { api.task(opened.newTaskId) }.getOrNull()
@@ -2772,12 +2791,11 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** The place of the last chat started here (NewTaskRules.place's `last`). */
     fun lastPlace(): String? = prefs.getString(LAST_PLACE, null)
-    /** New task closed without Start (Back): the waiting draft it took waits again, first in the list, with the text and
-     *  files the box holds now (iPhone WaitingDraft.back, #3123). A cleared box drops it. The same text keeps its task id
-     *  through `keptIds` (#984). The folder and computer picked then stay with it. */
-    fun closeNewTask(text: String, files: List<Uri>, folder: String?, place: String?) {
+    /** New task closed without Start (Back): the waiting draft it took waits again, first in the list, as
+     *  NewTaskRules.back keeps it (web/draftback.cases.json, #3123). The same text keeps its task id through `keptIds` (#984). */
+    fun closeNewTask(box: NewTaskRules.Box) {
         val t = took
-        if (t != null && shared.value === t) NewTaskRules.back(t, text, files, folder, place)?.let { waitingDrafts.value = listOf(it) + waitingDrafts.value }
+        if (t != null && shared.value === t) NewTaskRules.back(t, box)?.let { waitingDrafts.value = listOf(it) + waitingDrafts.value }
         took = null
         shared.value = null
     }
@@ -2938,7 +2956,8 @@ class Store(app: Application) : AndroidViewModel(app) {
                 // Undo (the web's Z): the chat goes, its text and files come back into New chat.
                 newChatMade(tr("Started the new chat {title}", "title" to UndoText.quote(made.title.ifBlank { text })), id) {
                     if (text.isEmpty() && files.isEmpty()) return@newChatMade
-                    waitingDrafts.value = listOf(Shared(prompt, files, null, project)) + waitingDrafts.value
+                    // With the place it started on, like the web's Undo (NewTaskRules.undoPlace); the folder goes, as there.
+                    waitingDrafts.value = listOf(Shared(prompt, files, null, project, place = NewTaskRules.undoPlace(place, incognito))) + waitingDrafts.value
                     newChatAgain.trySend(Unit)
                 }
                 refreshNow()
@@ -2950,7 +2969,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 if (openTask.value == id) open(null)
                 if (files.isEmpty()) keptIds[text] = id
                 val why = tr("The chat did not start: {error}", "error" to (e.message ?: tr("no answer.")))
-                waitingDrafts.value = waitingDrafts.value + Shared(prompt, files, why, project, cwd.takeIf { !incognito }, place.takeIf { !incognito })
+                waitingDrafts.value = waitingDrafts.value + Shared(prompt, files, why, project, cwd.takeIf { !incognito }, NewTaskRules.undoPlace(place, incognito))
                 notStarted.value = NotStarted(why)
             }
         }
@@ -3072,8 +3091,10 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** One call of the chat (compact, place, send-now, cancel-queued, unremind, …); `done` says whether it went through. */
     fun act(id: String, name: String, body: Map<String, Any?> = emptyMap(), done: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val ok = call { it.action(id, name, body) }
-            done(ok)
+            var held = false
+            val ok = call { it.action(id, name, body); held = it.held != null }
+            // Held for the owner's OK: taken (its text shows), so the caller moves on as after a send.
+            done(ok || held)
             if (ok) refresh()
         }
     }

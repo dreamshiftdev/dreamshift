@@ -36,12 +36,16 @@ final class I18nTests: XCTestCase {
         XCTAssertNil(Lang(rawValue: "xx"))
     }
 
-    /// A count's text: the singular key only for exactly 1, {n} filled in either (keys no dictionary has, so any language
-    /// falls back to them).
-    func testPluralPicksTheSingularOnlyForOne() {
-        XCTAssertEqual(plural("1 zebra test", "{n} zebra tests", 1), "1 zebra test")
-        XCTAssertEqual(plural("1 zebra test", "{n} zebra tests", 2), "2 zebra tests")
-        XCTAssertEqual(plural("1 zebra test", "{n} zebra tests", 0), "0 zebra tests")
-        XCTAssertEqual(plural("Moved 1 zebra to {name}.", "Moved {n} zebras to {name}.", 3, ["name": "Bank"]), "Moved 3 zebras to Bank.")
+    /// A count's text (plural): every case of web/plural.cases.json, the same cases web/i18n.test.ts and Android's
+    /// I18nTest run (keys no dictionary has, so any language shows them as they are).
+    func testPluralCases() throws {
+        struct Cases: Decodable { var cases: [Case] }
+        struct Case: Decodable { var name: String; var one: String; var other: String; var n: Int; var vars: [String: String]?; var want: String }
+        let url = try XCTUnwrap(Bundle(for: I18nTests.self).url(forResource: "plural.cases", withExtension: "json"))
+        let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)).cases
+        XCTAssertGreaterThanOrEqual(cases.count, 5)
+        for c in cases {
+            XCTAssertEqual(plural(c.one, c.other, c.n, c.vars ?? [:]), c.want, c.name)
+        }
     }
 }

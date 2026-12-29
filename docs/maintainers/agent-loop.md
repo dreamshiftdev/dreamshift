@@ -68,7 +68,8 @@ and its caps, so the UI hides what the engine cannot do.
   killed only on timeout or Stop), `Read` (a binary file, one with a NUL byte in its first 8000 bytes as git tests it,
   is an error that names its size and kind instead of mojibake; a long file stops at the last whole line that fits and
   names the offset to read on from), `Write`, `Edit`
-  (exact replacement, unique unless `replace_all`; all three refuse a pipe, socket or device), `Glob`
+  (exact replacement, unique unless `replace_all`; `\n` in `old_string` matches CRLF and LF, also in a file that mixes
+  them, and new text gets the line end found at its place; all three refuse a pipe, socket or device), `Glob`
   (`fs.globSync` in a worker thread, so the service goes on answering and Stop terminates it), `Grep` (ripgrep, else grep -rnE; both search hidden files, not `.git` or `node_modules`). Other output
   is cut in the middle at 30k characters. Commands get the service's env without provider keys, plus `TASKDESK_TASK`.
 - Dreamshift tools and the task's connectors: the same set as Codex and Antigravity (`engineServers`), called in process
@@ -80,7 +81,8 @@ and its caps, so the UI hides what the engine cannot do.
   audio only `[audio]`.
 - A failed tool (an error, invalid JSON arguments, an unknown tool) goes back to the model as `Error: …`; the turn goes
   on. Invalid JSON arguments stay in the session as `{}`: strict servers (vLLM, llama.cpp) parse them again with every
-  later request. Stop ends a connector or Dreamshift tool call that hangs (the call races the abort).
+  later request. Stop ends a connector or Dreamshift tool call that hangs (the call races the abort), and the wait for a
+  connector that does not list its tools at the start of a turn (test `server/loopstop.test.ts`).
 
 ## Hooks and Bot levels (`server/loophooks.ts`)
 

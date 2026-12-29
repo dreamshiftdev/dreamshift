@@ -6,7 +6,7 @@
 // entry here. Tested in undoapi.test.ts.
 // The texts are thunks (`() => t("…")`): translated at the click in the person's language, never at import time.
 
-import { recordCant, record, history, pendingWhile, undoable, undoNewChat, type NewChatCalls, type RemoveChat, type UndoStep } from "./undo.ts";
+import { recordCant, record, history, pendingWhile, undoable, undoNewChat, type NewChatCalls, type RemoveChat, type UndoArea, type UndoStep } from "./undo.ts";
 import { t } from "./i18n.ts";
 import type { plainApi } from "./api.ts";
 
@@ -29,6 +29,8 @@ type Entry = {
   done?: (args: unknown[], result: unknown) => string;
   /** The step's topic (UndoStep.topic). */
   topic?: (args: unknown[]) => string;
+  /** The data the inverse changes, when a page holds its own copy (undo.ts UndoArea): it reloads after the undo. */
+  area?: UndoArea;
 };
 
 const MESSAGE = () => t("The agent already has it.");
@@ -36,12 +38,6 @@ const SECURITY = () => t("Security settings change only by a new click, never by
 const SECRET = () => t("A key or sign-in went to the server; change it again where you set it.");
 
 const setupBack: Record<string, string> = { done: "undone", undone: "done", skip: "unskip", decline: "unskip" };
-/** Fired after Undo reverts a snippet so SnippetsPage and compose pickers reload. */
-export const SNIPPETS_CHANGED = "taskdesk:snippets";
-const notifySnippets = () => {
-  if (typeof window !== "undefined") window.dispatchEvent(new Event(SNIPPETS_CHANGED));
-};
-
 /** Record creation at the click, where the app's optimistic removal is available. */
 export function startChatWithUndo<T extends { id: string; reused?: true }>(
   what: string,
@@ -72,14 +68,14 @@ export const UNDO_TABLE: Record<string, Entry> = {
     inverse: (api, a) => () => api.setTraits(...([a[0], a[2] ?? {}, a[1]] as never[])),
   },
   // Every model change (the button under the reply box, ⌘K › Model, the limit banner's Continue on …): Z puts back the
-  // model before and, when the pick changed them too, its options.
+  // model before and, when the pick changed them too, its options. Both ways go in one call, model first (api.ts).
   setModel: {
     what: () => t("Changed the model"),
     inverse: (api, a) => {
       const id = String(a[0]);
       const was = a[3] as { provider: string; model: string; traits?: Record<string, unknown> } | undefined;
       if (!was) return null;
-      return () => Promise.all([api.setModel(...([id, was.provider, was.model, {}] as never[])), was.traits && api.setTraits(...([id, was.traits] as never[]))]);
+      return () => api.setModel(...([id, was.provider, was.model, {}, was.traits] as never[]));
     },
   },
   setRouteMode: {
@@ -88,6 +84,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   },
   setFavorites: {
     what: () => t("Changed the favorite models"),
+    area: "favorites",
     inverse: (api, a) => (Array.isArray(a[1]) ? () => api.setFavorites(...([a[1], a[0]] as never[])) : null),
     why: () => t("Star the models again in the model picker."),
   },
@@ -105,6 +102,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   stackFlush: { what: () => t("Sent the picked decisions now"), why: MESSAGE },
   // Settings › Voice: the choices record at the click (VoiceSettings.tsx); a model's use too.
   speechModel: {
+    area: "voice",
     what: (a) => (a[1] === "download" ? t("Downloaded a speech model") : a[1] === "delete" ? t("Deleted a speech model") : t("Stopped a model download")),
     skip: (a) => a[1] === "use",
     why: (a) => (a[1] === "download" ? t("Delete it in Settings › Voice.") : t("Download it again in Settings › Voice.")),
@@ -152,6 +150,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   // Places and providers
   addPlace: {
     what: () => t("Added a place"),
+    area: "places",
     skip: (a) => Boolean((a[0] as { id?: string } | null)?.id), // With an id it updates a place; Environments.tsx records that step.
     inverse: (api, _a, p) => {
       const id = (p as { id?: string } | null)?.id;
@@ -161,6 +160,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   removePlace: { what: () => t("Removed a place"), why: () => t("Add it again in Places (⇧P).") },
   addProvider: {
     what: () => t("Added a provider"),
+    area: "providers",
     inverse: (api, _a, p) => {
       const id = (p as { id?: string } | null)?.id;
       return id ? () => api.removeProvider(...([id] as never[])) : null;
@@ -188,7 +188,6 @@ export const UNDO_TABLE: Record<string, Entry> = {
   providerAccountOrder: { what: () => t("Changed the account order"), why: () => t("Change it again in Models.") },
   providerAccountSharing: { what: () => t("Changed who may use an account"), why: () => t("Change it again on the account.") },
   accountSharing: { what: () => t("Changed who may use an account"), why: () => t("Change it again on the account.") },
-  accountRelogin: { what: () => t("Started a new sign-in for an account"), why: SECRET },
   usagePlan: { what: () => t("Set an account's plan"), why: () => t("Pick the plan again on the Usage page.") },
   // Shared sounds (Settings › Notifications › Sound when a chat needs you, sound.ts): everyone here hears them.
   addSound: { what: () => t("Added a sound"), why: () => t("Remove it in Settings › Notifications.") },
@@ -221,8 +220,9 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[2] === false ? t("Deleted a password for good") : t("Put a password in the archive")),
     why: () => t("It is deleted for good."),
     inverse: (api, a) => (a[2] === false ? null : () => api.passwordRestoreItem(...([a[0], a[1]] as never[]))),
+    area: "passwords",
   },
-  passwordRestoreItem: { what: () => t("Restored a password"), inverse: (api, a) => () => api.passwordDeleteItem(...([a[0], a[1], true] as never[])) },
+  passwordRestoreItem: { what: () => t("Restored a password"), inverse: (api, a) => () => api.passwordDeleteItem(...([a[0], a[1], true] as never[])), area: "passwords" },
   passwordMove: { what: () => t("Moved a password"), why: () => t("Move it back in Passwords.") },
   passwordMoveMany: { what: () => t("Moved passwords"), why: () => t("Move them back in Passwords.") },
   passwordImport: { what: () => t("Imported passwords"), why: () => t("Delete them in Passwords.") },
@@ -263,6 +263,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   kitRemove: { what: () => t("Removed a connector"), why: () => t("Add it again in Connectors.") },
   kitRename: {
     what: () => t("Renamed a connector"),
+    area: "connectors",
     // Back to the old account name: the service is the new name minus its account, the old account what the old name had after it.
     inverse: (api, a, r) => {
       const to = (r as { name?: string } | undefined)?.name;
@@ -310,17 +311,17 @@ export const UNDO_TABLE: Record<string, Entry> = {
     inverse: (api, _a, r) => {
       const res = r as { snippet: { id: string }; before: Record<string, unknown> | null } | undefined;
       if (!res?.snippet) return null;
-      return res.before
-        ? async () => { await api.saveSnippet(...([res.before] as never[])); notifySnippets(); }
-        : async () => { await api.deleteSnippet(...([res.snippet.id] as never[])); notifySnippets(); };
+      return res.before ? () => api.saveSnippet(...([res.before] as never[])) : () => api.deleteSnippet(...([res.snippet.id] as never[]));
     },
+    area: "snippets",
   },
   deleteSnippet: {
     what: () => t("Deleted a snippet"),
     inverse: (api, _a, r) => {
       const s = (r as { snippet?: Record<string, unknown> } | undefined)?.snippet;
-      return s ? async () => { await api.saveSnippet(...([s] as never[])); notifySnippets(); } : null;
+      return s ? () => api.saveSnippet(...([s] as never[])) : null;
     },
+    area: "snippets",
   },
   // Chat
   react: { what: (a) => (a[3] ? t("Reacted to a message") : t("Took back a reaction")), inverse: (api, a) => () => api.react(...([a[0], a[1], a[2], !a[3]] as never[])) },
@@ -357,13 +358,14 @@ export const UNDO_TABLE: Record<string, Entry> = {
   importCsv: { what: () => t("Imported a CSV file"), why: () => t("Delete the to-dos you do not want.") },
   // Settings › Memory: a forgotten note is in the trash, so forget and restore take each other back; a new note goes
   // again; an edit has no old text here.
-  // Topics `memory:…`: the page reloads after their Z, and its own "Forgot … Undo" runs the forget step (undoTopic).
-  forgetMemoryNote: { what: () => t("Forgot a memory note"), topic: (a) => `memory:forget:${a[0]}`, inverse: (api, a) => () => api.restoreMemoryNote(...([a[0]] as never[])) },
-  restoreMemoryNote: { what: () => t("Restored a memory note"), topic: (a) => `memory:restore:${a[0]}`, inverse: (api, a) => () => api.forgetMemoryNote(...([a[0]] as never[])) },
+  // Area "memory": the page reloads after their Z; topic `memory:forget:…`: its own "Forgot … Undo" runs that step (undoTopic).
+  forgetMemoryNote: { what: () => t("Forgot a memory note"), area: "memory", topic: (a) => `memory:forget:${a[0]}`, inverse: (api, a) => () => api.restoreMemoryNote(...([a[0]] as never[])) },
+  restoreMemoryNote: { what: () => t("Restored a memory note"), area: "memory", topic: (a) => `memory:restore:${a[0]}`, inverse: (api, a) => () => api.forgetMemoryNote(...([a[0]] as never[])) },
   saveMemoryNote: {
     // A note without a name may still go into one that is there (`created: false`): the answer says which.
     what: () => t("Saved a memory note"),
     done: (_a, r) => ((r as { created?: boolean } | undefined)?.created ? t("Added a memory note") : t("Changed a memory note")),
+    area: "memory",
     topic: () => "memory:save",
     why: () => t("Edit it again in Settings › Memory."),
     inverse: (api, _a, r) => {
@@ -491,11 +493,15 @@ export function withUndo<T extends Record<string, unknown>>(raw: T, table: Recor
       let done = false;
       const topic = e.topic?.(args);
       const step: UndoStep | null = e.inverse
-        ? record(what, () => {
-            if (!done) throw new Error(t("It has not finished yet."));
-            if (!inv) throw new Error(why);
-            return inv();
-          }, topic)
+        ? record(
+            what,
+            () => {
+              if (!done) throw new Error(t("It has not finished yet."));
+              if (!inv) throw new Error(why);
+              return inv();
+            },
+            { topic, area: e.area },
+          )
         : recordCant(what, why, topic);
       const run = (fn as (...a: unknown[]) => Promise<unknown>)(...args).then(
         (r) => {

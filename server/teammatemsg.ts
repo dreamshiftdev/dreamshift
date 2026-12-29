@@ -11,7 +11,7 @@ import { agentTask, byHand, type Ctx } from './ctx.ts';
 import { addEvent, getEvents, getTask, patchEvent, updateTask, type ChatEvent, type Task } from './store.ts';
 import { pickedDoneOf } from '../shared/items/chatitem.ts';
 import { viewOf } from '../web/view.ts';
-import { notifyPersonTask } from './push.ts';
+import { inLang, notifyPersonTask } from './push.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { activity } from './activity.ts';
 import { clipDots } from '../shared/text/clip.ts';
@@ -147,7 +147,8 @@ export function holdRequest(ctx: Ctx, task: Task, action: string, body: Record<s
   });
   // A chat that leaves Working or Later for Needs you gets its push from push.ts; one that waited already gets one here.
   if (before !== 'working' && before !== 'reminders') void notifyPersonTask(owner, task.id, `${who} wrote in “${task.title || 'your chat'}”`, 'Their message waits for your OK: open the chat to allow or decline it.', 'question').catch(() => {});
-  return { ok: true, held: true, card: ev.id, text: `Sent to ${nameOf(owner)}: it reaches the agent once they allow it.` };
+  // In the asker's app language (the same setting on every app), so web, iPhone and Android show it as it comes.
+  return { ok: true, held: true, card: ev.id, text: inLang(from, `Sent to ${nameOf(owner)}: it reaches the agent once they allow it.`) };
 }
 
 /** A handover (handover.ts moveTask): the open held messages wait for the new owner's OK now, since they would run as them. */

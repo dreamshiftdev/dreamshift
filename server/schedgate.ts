@@ -11,6 +11,7 @@ import type { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import type { Readable } from 'node:stream';
+import { signalGroup } from './capout.ts';
 import { cleanEnv } from './env.ts';
 import { runAs, type RunAsPerson } from './runas.ts';
 import { clipEnd } from '../shared/text/clip.ts';
@@ -70,13 +71,8 @@ export function runGate(cmd: string, cwd: string, owner: RunAsPerson | null, tas
     void gateResult(proc, timeout, () => {
       // Without the wrapper the command runs in a process group of its own: end all of it (a stalled `curl | jq`
       // would keep the pipes open otherwise). The wrapper's own kill ends its whole unit.
-      if (!owner && proc.pid) {
-        try {
-          process.kill(-proc.pid, 'SIGKILL');
-        } catch {
-          proc.kill('SIGKILL');
-        }
-      } else proc.kill('SIGKILL');
+      if (owner) proc.kill('SIGKILL');
+      else signalGroup(proc, 'SIGKILL');
     }).then(resolve);
   });
 }
@@ -120,7 +116,7 @@ export function gateResult(child: EventEmitter & { stdout: Readable | null; stde
 /** The file a fresh run keeps its memory between runs in (in the home of the user the session runs as). */
 export const statePath = (taskId: string, jobId: string) => `~/.taskdesk/workflow-state/${taskId}-${jobId}.md`;
 /** Where state files were before they moved out of `~/.claude` (provider-agnostic paths). A job whose file is still
- *  there keeps using it (`stateFileOf` in runner.ts), so it does not lose its memory. Remove after 2027-06-30. */
+ *  there keeps using it (`stateFileOf` in runner.ts), so it does not lose its memory. COMPAT-UNTIL 2027-07-01: state files of jobs from older versions */
 export const legacyStatePath = (taskId: string, jobId: string) => `~/.claude/workflow-state/${taskId}-${jobId}.md`;
 
 /** The start of the one line a scheduled run ends with when it found nothing for the person. */

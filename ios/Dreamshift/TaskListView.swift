@@ -254,6 +254,7 @@ struct TaskListView: View {
                     }
                     .tag(MainTab.bots)
             }
+            // COMPAT-UNTIL 2027-07-12: older servers without issues (plain To-dos list)
             // To-dos: one stable NavigationStack and tab tag so loading `store.issueList` never swaps tab controllers
             // under iPhone Duo's side strip (the root swaps between IssuesView and the plain list for older servers).
             if showTodosTab {
@@ -311,9 +312,10 @@ struct TaskListView: View {
                 }, later: { headsUp = nil }, reply: { text, askId in
                     guard let api = store.api else { return tr("Offline") }
                     do {
-                        try await api.reply(t.id, text: text, mode: "continue", askId: askId)
+                        let r = try await api.reply(t.id, text: text, mode: "continue", askId: askId)
                         headsUp = nil
-                        store.show(tr("Sent to {title}.", ["title": t.title]), icon: "checkmark")
+                        // Held for the owner's OK: its text shows from API.exchange instead.
+                        if Held.text(data: r) == nil { store.show(tr("Sent to {title}.", ["title": t.title]), icon: "checkmark") }
                         Task { await store.refresh() }
                         return nil
                     } catch {
@@ -1465,6 +1467,8 @@ struct TaskListView: View {
                 }
             }
         }
+        // `-demoWaitingDraft <text>`: a draft waits for New chat (as Undo or a failed start leaves one; NewChatDraftUITests).
+        if let w = d.string(forKey: "demoWaitingDraft") { store.waitingDrafts = [WaitingDraft(text: w, id: "0000d1af", projectId: nil)] }
         if d.bool(forKey: "demoNew") { showNew = true }
         // `-demoProject <id>` (with `-demoProjects 1` on the in-app demo): that project's page once the projects are in.
         if let pid = d.string(forKey: "demoProject") {

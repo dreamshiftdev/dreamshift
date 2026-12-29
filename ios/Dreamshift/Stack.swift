@@ -733,6 +733,7 @@ struct StackDockCard: View {
             defer { flushing = false }
             do {
                 try await flush()
+            } catch is Held.Waits {
             } catch {
                 Haptics.error()
                 self.error = error.localizedDescription
@@ -835,6 +836,10 @@ struct StackDockCard: View {
                 info = nil
             }
             return true
+        } catch is Held.Waits {
+            // Held for the owner's OK: taken, its text shows; nothing about the card changed yet.
+            if likelyDecides { pending.removeValue(forKey: askedId) }
+            return true
         } catch {
             Haptics.error()
             if likelyDecides { pending.removeValue(forKey: askedId) }
@@ -905,6 +910,8 @@ struct StackDockCard: View {
                     Haptics.error()
                     back(c, n, out, msg)
                 }
+            } catch is Held.Waits {
+                pending.removeValue(forKey: c.id)
             } catch {
                 Haptics.error()
                 pending.removeValue(forKey: c.id)
@@ -940,6 +947,8 @@ struct StackDockCard: View {
                 withAnimation(motion) { advanceTo(c.id) }
             }
             return kind
+        } catch is Held.Waits {
+            return nil
         } catch {
             Haptics.error()
             self.error = error.localizedDescription

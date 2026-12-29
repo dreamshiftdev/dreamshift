@@ -213,7 +213,7 @@ struct MemoryView: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(t.name).font(.subheadline)
-                                    Text(Date(timeIntervalSince1970: t.at / 1000).formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                                    Text(DateText.day(Date(timeIntervalSince1970: t.at / 1000), year: Calendar.current.component(.year, from: Date(timeIntervalSince1970: t.at / 1000)) != Calendar.current.component(.year, from: Date()))).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 Button(tr("Restore")) { Task { await restore(t.name) } }

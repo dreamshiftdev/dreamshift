@@ -12,6 +12,7 @@ import type { Reaction } from './reactions.ts';
 import type { ChatItem } from '../shared/contracts/chatitem.gen.ts';
 import type { DevServerList, DevServerStart } from './devservers.ts';
 import type { OptionDescriptor, Traits } from './modeloptions.ts';
+import { heldText } from './held.ts';
 import { serverText, t as tr } from './i18n.ts';
 import { clip, clipEnd } from '../shared/text/clip.ts';
 import { GATEWAY_GAP_MS, GATEWAY_WAIT_MS, gatewayDown } from './restartnotice.ts';
@@ -53,6 +54,7 @@ export type PeopleAdmin = {
 export type PersonRemoved = { id: string; name: string; rid?: string; stopped: number; paused: number; devices: number; note?: string };
 
 /** One of my devices on the Dreamshift network (server/mesh.ts). */
+// COMPAT-UNTIL 2027-07-12: older servers without MeshDevice.kind
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; /** the place id when the server found this device to be the person's computer running tasks (shown once, as that place) */ place?: string | null; /** phone app, desktop app's computer, or a server (older servers send none: a computer) */ kind?: 'phone' | 'computer' | 'server'; /** the device this request came from */ self?: boolean };
 /** A network-only share link for a local port on the server (server/meshshare.ts, #1240). */
 export type MeshShare = { id: string; port: number; label: string; owner: string; people: string[]; task?: string; createdAt: number; path: string; link: string };
@@ -107,7 +109,7 @@ export type Task = {
   rank?: number | null;
   /** Pinned per person (web/pins.ts): person id ('' in single-user mode) → when they pinned it. */
   pins?: Record<string, number> | null;
-  /** The older one-for-all pin, read as the owner's (pinnedAt). Remove after 2027-03-31. */
+  /** The older one-for-all pin, read as the owner's (pinnedAt). COMPAT-UNTIL 2027-07-12: servers before per-person pins. */
   pinned?: number | null;
   /** Unread per person (web/unread.ts). */
   seen?: Record<string, number> | null;
@@ -130,6 +132,7 @@ export type Task = {
   doneTodos?: { i: number; text: string; at: number }[];
   /** While the agent works: what it does right now (server/now.ts; `nowText` gives it in the person's language). */
   now?: NowInfo | null;
+  // COMPAT-UNTIL 2027-07-12: older servers without Task.plan
   /** The agent's step list in work order (server/store.ts syncPlan; null: none). Older servers send none. */
   plan?: PlanItem[] | null;
   /** The turn waits for room on the server or the person's computer (server/placement.ts). */
@@ -344,6 +347,7 @@ export type ProviderStatus = {
   engine: 'claude' | 'codex' | 'antigravity' | 'acp' | 'loop';
   /** Kind `acp`: the agent (the ACP registry's id: kiro, opencode, cursor, gemini, …; server/acpagents.ts). */
   agent?: string;
+  // COMPAT-UNTIL 2027-07-12: older servers without engine caps
   /** What its engine can do (server/engines.ts). Missing on an older server. */
   caps?: EngineCaps;
   /** Places where its agent cannot run now (place id → why, in words): the person's computer when it is not installed
@@ -444,6 +448,7 @@ export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider'
 /** One field of a card's form (ask_user `fields`). */
 export type CardField = { label: string; placeholder?: string; value?: string; kind?: 'long' | 'code' };
 
+// COMPAT-UNTIL 2027-07-12: older servers without ChatEvent.item
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' | 'replaced'; /** emoji reactions (reactions.ts) */ reactions?: Reaction[]; /** the event as a typed item (shared/items/chatitem.ts), sent next to the older fields; older servers send none */ item?: ChatItem } & (
   | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; explain?: boolean; /** a question on a card (server/cardqa.ts): the card shows it with its answer, the chat leaves the bubble out */ cardQ?: { card: string; stackCard?: string; q: string }; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** Dreamshift's note of a person's act that hands this task new work (a merge): moves on like the person's own message (dock.ts movesOn) */ handover?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef & Partial<NoteItem>)
   | { kind: 'assistant'; text: string }
@@ -677,11 +682,23 @@ export const keptRequest = (key: string): KeptRequest | null => keyedRequests.ge
 /** The message of this key settled or was taken back: its request is no longer needed. */
 export const forgetKept = (key: string) => void keyedRequests.delete(key);
 
+/** Who shows a held action's text (App.tsx: the toast). */
+const heldListeners = new Set<(text: string) => void>();
+/** Show the text of every action the server held for the chat owner's OK (held.ts). Returns the unsubscribe. */
+export function onHeld(fn: (text: string) => void): () => void {
+  heldListeners.add(fn);
+  return () => heldListeners.delete(fn);
+}
+
 async function change(method: string, url: string, body: unknown, timeoutMs: number | undefined, key: string | undefined): Promise<unknown> {
   if (key) keyedRequests.set(key, { method, url, body });
   try {
     const answer = await changeTries(method, url, body, timeoutMs, key);
     if (key) keyedRequests.delete(key);
+    // Held for the owner's OK (a teammate's action in a shared chat): its text shows instead of the caller's "Sent",
+    // for every action in one place. The callers' own words come before the answer, so this one stays.
+    const held = heldText(answer);
+    if (held) for (const fn of heldListeners) fn(held);
     return answer;
   } catch (e) {
     // Only a send without an answer stays (LostError): the service's own answer is final.
@@ -967,6 +984,7 @@ const rawApi = {
   changeProjectFiles: (id: string, change: { name: string; text: string } | { remove: string }) =>
     call<ProjectFile[]>('POST', `/api/projects/${encodeURIComponent(id)}/files`, change),
   projectTasks: (id: string) => call<Task[]>('GET', `/api/tasks?project=${encodeURIComponent(id)}`),
+  // COMPAT-UNTIL 2027-07-12: older servers that ignore counts=1
   // The limit keeps replies from older servers small. They have no scoped counts.
   archiveCounts: () => call<{ total?: number; mine?: number; chats?: number; myChats?: number }>('GET', '/api/tasks/archive?counts=1&limit=1'),
   /** One page of the archive, newest first: `before` is the last page's `next`, `q` a search. */
@@ -1131,8 +1149,14 @@ const rawApi = {
   codexLoginCallback: (id: string, flowId: string, url: string) => call<CodexLoginFlow>('POST', `/api/providers/${encodeURIComponent(id)}/codex-login/${encodeURIComponent(flowId)}/callback`, { url }),
   codexLoginCancel: (id: string, flowId: string) => call<CodexLoginFlow>('POST', `/api/providers/${encodeURIComponent(id)}/codex-login/${encodeURIComponent(flowId)}/cancel`, {}),
   use: (provider: string, model: string) => call<{ ok: boolean; use: Use; resumed: number }>('POST', '/api/use', { provider, model }),
-  /** `was`: the model (and options) before, for the undo step (web/undoapi.ts); Automatic is provider and model `auto`. */
-  setModel: (id: string, provider: string, model: string, _was: { provider: string; model: string; traits?: Traits }) => call('POST', `/api/tasks/${id}/model`, { provider, model }),
+  /** `was`: the model (and options) before, for the undo step (web/undoapi.ts); Automatic is provider and model `auto`.
+   *  `traits`: the pick's options, sent once the model is set (a refused model leaves them as they were), so the one
+   *  undo step of the pick waits for both. */
+  setModel: async (id: string, provider: string, model: string, _was: { provider: string; model: string; traits?: Traits }, traits?: Traits) => {
+    const r = await call('POST', `/api/tasks/${id}/model`, { provider, model });
+    if (traits) await call('POST', `/api/tasks/${id}/traits`, { traits });
+    return r;
+  },
   /** The task's context window (⇧K): `full` = the model's 1M (compacts only near it), `default` = 400k. From the next turn. */
   /** A side chat in the task (web/sidechats.ts, N): a tab with a session of its own; `brief` starts its agent at once.
    *  In a teammate's chat the request is held until the owner allows it (server/teammatemsg.ts): `text` says so. */
@@ -1648,8 +1672,6 @@ const rawApi = {
   teamAccounts: (refresh = false) => list<TeamAccount>(refresh ? '/api/accounts?refresh=1' : '/api/accounts', 'account list'),
   accountOrder: (order: string[]) => call<{ ok: boolean; order: string[] }>('POST', '/api/accounts/order', { order }),
   accountSharing: (id: string, change: { owner?: string; sharedWith?: string[] }) => call<{ ok: boolean; sharedWith: string[] }>('POST', `/api/accounts/${encodeURIComponent(id)}/sharing`, change),
-  /** Sign the account in again by itself (server/relogin.ts): a run in the person's "Claude account re-login" task. */
-  accountRelogin: (id: string) => call<{ ok: boolean; taskId: string }>('POST', `/api/accounts/${encodeURIComponent(id)}/relogin`, {}),
   accountRemove: (id: string) => call<{ ok: boolean }>('POST', `/api/accounts/${encodeURIComponent(id)}/delete`, {}),
   accountCap: (id: string, cap: UsageCap) => call<{ ok: boolean; cap: UsageCap | null; resumed: number }>('POST', `/api/accounts/${encodeURIComponent(id)}/cap`, cap),
   accountCheck: (id: string) => call<{ ok: boolean; resumed: number }>('POST', `/api/accounts/${encodeURIComponent(id)}/check`, {}),
@@ -1790,6 +1812,7 @@ export type UsagePlanList = { list: { id: string; name: string; monthly: number 
  *  `value`: its calls at API prices; `share`: of what was paid in total. */
 export type UsageProvider = { kind: string; label: string; paidAs: 'subscription' | 'perUse' | 'mixed' | 'local'; cost: number; perUse: number; subscriptions: number; share: number; calls: number; value: number };
 
+// COMPAT-UNTIL 2027-07-12: servers before byPerson/tokensByPerson in perDay
 export type UsageBreakdown = {
   perDay: { day: string; cost: number; byProvider: Record<string, number>; /** the same work per person (servers before 2026-12-14 send none) */ byPerson?: Record<string, number>; /** each person's tokens that day */ tokensByPerson?: Record<string, number> }[];
   perPerson: { id: string; label: string; cost: number; share: number; /** all their tokens in the period */ tokens?: number }[];
@@ -1801,6 +1824,7 @@ export type UsageBreakdown = {
 export type UsageSummary = UsageBreakdown & {
   from: number;
   to: number;
+  // COMPAT-UNTIL 2027-07-12: servers before `today` in GET /api/usage
   /** Today as the days are counted (the viewer's zone; servers before 2026-12-21 send none). */
   today?: string;
   days: number;

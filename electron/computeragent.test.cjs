@@ -609,3 +609,10 @@ test('a job task title cut at 200 keeps a whole emoji', () => {
   const a = require('./computeragent.cjs');
   assert.deepEqual(a.taskOf({ task: { id: 't1', title: `${'a'.repeat(199)}📅tail` } }), { id: 't1', title: 'a'.repeat(199) + '📅' });
 });
+
+test('a job from an older server without a task: the task id from its TASKDESK_TASK, else none', () => {
+  const a = require('./computeragent.cjs');
+  assert.deepEqual(a.taskOf({ t: 'run', command: 'ls', env: { TASKDESK_TASK: 't7' } }), { id: 't7', title: '' });
+  assert.deepEqual(a.taskOf({ t: 'run', command: 'ls' }), { id: '', title: '' });
+  assert.deepEqual(a.taskOf({ t: 'run', command: 'ls', task: 'not an object', env: null }), { id: '', title: '' });
+});

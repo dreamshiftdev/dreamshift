@@ -4,7 +4,8 @@ import { isGoalTrackingActive } from "./botlist.ts";
 import { metrics } from "../server/goaltypes.ts";
 import { I } from "./icons.tsx";
 import { Button, IconButton, Select } from "./ui.tsx";
-import { uiLocale, useT } from "./i18n.ts";
+import { uiLocale, useT, langLocale } from "./i18n.ts";
+import { dayText } from "./dayyear.ts";
 import { BentoBigChart, BentoSparkline, formatGoalTarget, formatGoalValue, goalLatest, goalOnTarget } from "./BentoCharts.tsx";
 
 type Goal = NonNullable<Bot["goal"]>;
@@ -22,7 +23,7 @@ const formatValue = (value: number, unit: string) => {
   return unit === "%" ? number + unit : [number, unit].filter(Boolean).join(" ");
 };
 
-const shortDate = (at: number) => new Date(at).toLocaleDateString(uiLocale(), { day: "numeric", month: "short" });
+const shortDate = (at: number) => dayText(at, false, langLocale());
 
 function Trend({ goal, compact = false }: { goal: Goal; compact?: boolean }) {
   const tr = useT();
