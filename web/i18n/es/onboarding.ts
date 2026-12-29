@@ -779,7 +779,7 @@ export const ES_ONBOARDING: Record<string, string> = {
   "Copied. Paste it into Claude Code, Codex or another AI agent.": "Copiado. Pégalo en Claude Code, Codex u otro agente de IA.",
   "Any of these works. The first one fits you best.": "Cualquiera de estos sirve. El primero es el que mejor encaja contigo.",
   "Which hosting company should run your server?": "¿Qué proveedor de hosting debe ejecutar tu servidor?",
-  "You rent the server there and pay them directly. Dreamshift does the setup.": "Alquilas el servidor allí y les pagas directamente. Dreamshift se encarga de la configuración.",
+  "You rent the server there and pay them directly, about $10 to $50 a month. Dreamshift does the setup.": "Alquilas el servidor allí y les pagas directamente, entre 10 y 50 $ al mes. Dreamshift se encarga de la configuración.",
   "Hosting company": "Proveedor de hosting",
   "Another hosting company": "Otro proveedor de hosting",
   "AWS, Hostinger, OVHcloud and more, or let an AI agent do it.": "AWS, Hostinger, OVHcloud y más, o deja que lo haga un agente de IA.",

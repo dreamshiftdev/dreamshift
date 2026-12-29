@@ -541,7 +541,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
     screen = {
       mascot: tr('Any of these works. The first one fits you best.'),
       title: tr('Which hosting company should run your server?'),
-      lede: tr('You rent the server there and pay them directly. Dreamshift does the setup.'),
+      lede: tr('You rent the server there and pay them directly, about $10 to $50 a month. Dreamshift does the setup.'),
       foot: {
         back: backFoot,
         primary: {
