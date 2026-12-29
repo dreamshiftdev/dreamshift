@@ -1,7 +1,7 @@
 // scripts/acp-pins.mjs: which version a pin moves to, and what it keeps.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareVersions, listedBefore, nextPin, npmTarballPackage } from './acp-pins.mjs';
+import { compareVersions, get, listedBefore, nextPin, npmTarballPackage } from './acp-pins.mjs';
 
 const TODAY = '2026-12-28';
 const sha = (c) => c.repeat(64);
@@ -78,4 +78,26 @@ test('a binary out of npm platform packages (Grok Build) moves with the wrapper\
   const r = await nextPin('grok-build', pin, listed, TODAY, look(npm));
   assert.deepEqual(r.next.binary, { 'linux-x86_64': { archive: url('x64', '1.0.121'), sha256: sha('a') }, 'linux-aarch64': { archive: url('arm64', '1.0.121'), sha256: sha('b') } });
   assert.equal(r.next.brotli, pin.brotli);
+});
+
+test('a busy answer or a dropped connection is tried again, a missing file is not', async () => {
+  const answers = (list) => {
+    const calls = [];
+    const fetchFn = async (url) => {
+      calls.push(url);
+      const a = list.shift();
+      if (a instanceof Error) throw a;
+      return { ok: a < 400, status: a };
+    };
+    return { calls, opts: { pause: async () => {}, fetchFn } };
+  };
+  const busy = answers([503, new Error('socket hang up'), 200]);
+  assert.equal((await get('https://x/a', {}, busy.opts)).status, 200);
+  assert.equal(busy.calls.length, 3);
+  const gone = answers([404]);
+  await assert.rejects(get('https://x/b', {}, gone.opts), /HTTP 404/);
+  assert.equal(gone.calls.length, 1);
+  const down = answers([503, 503, 503, 503]);
+  await assert.rejects(get('https://x/c', {}, down.opts), /HTTP 503/);
+  assert.equal(down.calls.length, 4);
 });

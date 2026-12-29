@@ -226,7 +226,7 @@ async function sessionOf(t: Pick<InboxThread, "id" | "task">): Promise<string> {
 }
 
 type Flash = (m: string, opts?: { undo?: boolean }) => void;
-/** Optimistically hidden threads (sent, archived, snoozed or trashed from the thread view): hidden on frame 0 until the
+/** Optimistically hidden threads (sent, archived, snoozed or trashed, in the list or the thread view): hidden until the
  *  server's update changes their state/timestamp, or Undo/error brings them back. */
 type HiddenMark = { state: string; snoozeUntil: number | null; updatedAt: number };
 const hiddenThreads = new Map<string, HiddenMark>();
@@ -420,31 +420,23 @@ export function InboxList(props: {
   const sources = data?.sources ?? [];
   // A channel that was removed since falls back to All.
   const src = source && sources.some((s) => s.id === source) ? source : null;
-  // Done and snooze act at once, like Superhuman: a row that leaves this view fades and folds up (`leaving`, 150 ms,
-  // css/inbox-split.css `.ib-row-wrap.leaving`), then stays hidden (`gone`) until the server's list catches up.
+  // Done and snooze act at once, like Superhuman: the row fades and folds up (`leaving`, 150 ms, css/inbox-split.css
+  // `.ib-row-wrap.leaving`), then stays hidden (`gone`) until the server's list no longer has it in this view; the
+  // cursor is on the next row from the first frame. A failed call brings the row back.
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
-  const [gone, setGone] = useState<ReadonlyMap<string, { key: string; state: InboxThread["state"]; snoozeUntil: number | null; updatedAt: number }>>(new Map());
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const hiddenVer = useHiddenVersion();
   const shownAll = useMemo(() => (view === "channels" || view === "scheduled" ? [] : view === "inbox" ? noReplyFirst(viewThreads(threads, "inbox", now, src), outbox?.followups ?? []) : viewThreads(threads, view, now, src)), [threads, view, now, src, outbox]);
-  const listStateRef = useRef<{ key: string; threads: ReadonlyMap<string, InboxThread> }>({ key: "", threads: new Map() });
-  const listKey = `${view}\0${src ?? ""}`;
-  listStateRef.current = { key: listKey, threads: new Map(shownAll.map((t): [string, InboxThread] => [t.id, t])) };
   useEffect(() => {
-    // The server caught up or changed the thread elsewhere: forget the hide so a restored thread shows again.
+    // The server caught up: forget hidden rows it no longer lists here (a thread that comes back shows again).
     setGone((g) => {
       if (!g.size) return g;
-      const byId = new Map(shownAll.map((t): [string, InboxThread] => [t.id, t]));
-      const next = new Map(
-        [...g].filter(([id, mark]) => {
-          if (mark.key !== listKey) return true;
-          const thread = byId.get(id);
-          return !!thread && thread.state === mark.state && (thread.snoozeUntil ?? null) === mark.snoozeUntil && thread.updatedAt === mark.updatedAt;
-        }),
-      );
+      const ids = new Set(shownAll.map((t) => t.id));
+      const next = new Set([...g].filter((id) => ids.has(id)));
       return next.size === g.size ? g : next;
     });
-  }, [shownAll, listKey]);
-  const list = useMemo(() => shownAll.filter((t) => gone.get(t.id)?.key !== listKey && !isThreadHidden(t)), [shownAll, gone, listKey, hiddenVer]);
+  }, [shownAll]);
+  const list = useMemo(() => shownAll.filter((t) => !gone.has(t.id) && !isThreadHidden(t)), [shownAll, gone, hiddenVer]);
   // Keys and the cursor skip rows on their way out.
   const live = useMemo(() => list.filter((t) => !leaving.has(t.id)), [list, leaving]);
   const byId = useMemo(() => new Map(sources.map((s) => [s.id, s])), [sources]);
@@ -464,7 +456,7 @@ export function InboxList(props: {
       // Z brings the row back at once, also before the server's list caught up.
       const back = () => {
         setGone((g) => {
-          const n = new Map(g);
+          const n = new Set(g);
           n.delete(t.id);
           return n;
         });
@@ -489,6 +481,7 @@ export function InboxList(props: {
       }
       setCursor(neighbour(live, t.id));
       setLeaving((l) => new Set(l).add(t.id));
+      hideThread(t); // before the call, so its answer or error always comes after
       const ms = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 150;
       let animationDone = false;
       let requestSucceeded = false;
@@ -499,7 +492,7 @@ export function InboxList(props: {
         setGone((g) => new Map(g).set(t.id, { key: listKey, state: thread.state, snoozeUntil: thread.snoozeUntil ?? null, updatedAt: thread.updatedAt }));
       };
       window.setTimeout(() => {
-        animationDone = true;
+        setGone((g) => new Set(g).add(t.id));
         setLeaving((l) => {
           const n = new Set(l);
           n.delete(t.id);
@@ -508,20 +501,14 @@ export function InboxList(props: {
         hideIfStillHere();
       }, ms);
       flash(ok, { undo: true });
-      call()
-        .then(() => {
-          requestSucceeded = true;
-          hideIfStillHere();
-        })
-        .catch((e: Error) => {
-          setGone((g) => {
-            if (g.get(t.id)?.key !== listKey) return g;
-            const n = new Map(g);
-            n.delete(t.id);
-            return n;
-          });
-          flash(e.message);
+      call().catch((e: Error) => {
+        setGone((g) => {
+          const n = new Set(g);
+          n.delete(t.id);
+          return n;
         });
+        flash(e.message);
+      });
     },
     [live, flash, view, now, src, listKey],
   );

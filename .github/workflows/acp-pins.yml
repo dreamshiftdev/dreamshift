@@ -65,5 +65,8 @@ jobs:
           if gh pr view bot/acp-pins --json state -q .state 2>/dev/null | grep -q OPEN; then
             gh pr edit bot/acp-pins --body-file "$RUNNER_TEMP/body.md"
           else
-            gh pr create --base master --head bot/acp-pins --title 'ACP agents: move the pins to versions listed for 3 days' --body-file "$RUNNER_TEMP/body.md"
+            gh pr create --base master --head bot/acp-pins --title 'ACP agents: move the pins to versions listed for 3 days' --body-file "$RUNNER_TEMP/body.md" || {
+              echo "::error::The pull request could not be opened. The release app needs the repository permission Pull requests (read and write), docs/RELEASING.md \"Release token\". The branch bot/acp-pins is pushed: open its pull request by hand."
+              exit 1
+            }
           fi

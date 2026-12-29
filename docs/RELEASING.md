@@ -135,7 +135,7 @@ The server uses these build numbers to report the phone's channel.
 
 | Channel | Service (Mac, server) | iPhone | Android | Desktop app (Mac, Windows, Linux) |
 | --- | --- | --- | --- | --- |
-| `edge` | every merge to `master` (iPhone and desktop: the newest merge, built once a night; Android: once an hour) | every build (`testflight.yml`, tag `ios-b<build>`) in the internal TestFlight group "Team" | every build (`android-release.yml`, tag `android-b<versionCode>`; `android-v<versionName>` before #1008) on Play internal testing | every build (`desktop-release.yml`, build tag `desktop-v<version>`; its files on the rolling pre-release `desktop-edge`) |
+| `edge` | every merge to `master` (the phone apps: the newest merge, built once an hour; desktop: once a night) | every build (`testflight.yml`, tag `ios-b<build>`) in the internal TestFlight group "Team" | every build (`android-release.yml`, tag `android-b<versionCode>`; `android-v<versionName>` before #1008) on Play internal testing | every build (`desktop-release.yml`, build tag `desktop-v<version>`; its files on the rolling pre-release `desktop-edge`) |
 | `beta` | tag `vX.Y.Z-beta.N` | the external TestFlight group "Public Beta" (public link https://testflight.apple.com/join/5MjGPRa6), after Apple's beta review | Play open testing, track `beta` (opt in: https://play.google.com/apps/testing/dev.dreamshift.mobile), after Google's review | the files on the beta's release `vX.Y.Z-beta.N` (and the fixed "Beta" links on `desktop-beta`) |
 | `stable` | tag `vX.Y.Z` | the App Store | Play production | the files on the release `vX.Y.Z`, the download links (release `desktop`) and the apt/dnf repositories |
 
@@ -296,7 +296,7 @@ file on its release and warns; a stable fails.
 
 ### Release token
 
-Tags on a commit whose workflow files differ from `master`'s need a token with the Workflows permission, which `GITHUB_TOKEN` never has. That token is the GitHub App **Dreamshift Release**: installed only on this repository, with the repository permissions Contents (read and write), Workflows (read and write) and Metadata (read), nothing else, no webhook. Releases, betas and build tags then show the app as their author, not a person. Every job that tags (`promote.yml` "Service", `testflight.yml`, `android-release.yml`, `desktop-release.yml` "Publish") makes a token for this repository only with `actions/create-github-app-token`, right before the step that tags (it is valid for an hour), and uses the first that exists:
+Tags on a commit whose workflow files differ from `master`'s need a token with the Workflows permission, which `GITHUB_TOKEN` never has. That token is the GitHub App **Dreamshift Release**: installed only on this repository, with the repository permissions Contents (read and write), Workflows (read and write), Pull requests (read and write; only `acp-pins.yml` uses it, for its weekly pull request, which then runs CI like one a person opens) and Metadata (read), nothing else, no webhook. Releases, betas and build tags then show the app as their author, not a person. Every job that tags (`promote.yml` "Service", `testflight.yml`, `android-release.yml`, `desktop-release.yml` "Publish") makes a token for this repository only with `actions/create-github-app-token`, right before the step that tags (it is valid for an hour), and uses the first that exists:
 
 1. the app's token, when the repository variable `RELEASE_APP_CLIENT_ID` is set. When it is set but no token could be made (a wrong ID or key, the app not installed), the tag still goes on with the next one below, and the step "Release app token failed" turns the run red, so a broken setup never goes on quietly with the fallback;
 2. the secret `RELEASE_TOKEN` (a maintainer's personal token with Contents and Workflows write; the old way, kept as the fallback until the app works);
@@ -304,7 +304,7 @@ Tags on a commit whose workflow files differ from `master`'s need a token with t
 
 Set it up (a repository admin, once):
 
-1. GitHub › the organization's Settings › Developer settings › GitHub Apps › New GitHub App: name "Dreamshift Release", any homepage URL, Webhook off, the three permissions above, "Only on this account". Create it.
+1. GitHub › the organization's Settings › Developer settings › GitHub Apps › New GitHub App: name "Dreamshift Release", any homepage URL, Webhook off, the four permissions above, "Only on this account". Create it.
 2. On its page: note the Client ID (`Iv23…`, not the numeric App ID; `actions/create-github-app-token` takes the Client ID), generate a private key (a `.pem` file is downloaded), then Install App › only select repositories › `taskdesk`.
 3. In a checkout of this repository:
 
@@ -620,7 +620,7 @@ Secrets the workflows need live in the environment `testflight` (deployments fro
 
 - From the maintainers: a branch of this repository, squash-merged when the required checks pass (`kit/hooks/merge-needs-green.mjs` guards agents' merges). Deploy right after (CLAUDE.md, "Develop").
 - From contributors (forks): review the diff, then squash-merge. Fork pull requests run CI on GitHub's runners without any secret.
-- iPhone app: the nightly run of `.github/workflows/testflight.yml` uploads the newest merged change to `ios/` to TestFlight (the `edge` channel; by hand it builds at once). Android: the hourly run of `.github/workflows/android-release.yml` releases a change to `android/` or `mesh/` to Play internal testing (also by hand at once).
+- iPhone app: the hourly run of `.github/workflows/testflight.yml` uploads the newest merged change to `ios/` to TestFlight (the `edge` channel; by hand it builds at once). Android: the hourly run of `.github/workflows/android-release.yml` releases a change to `android/` or `mesh/` to Play internal testing (also by hand at once).
 
 ## Licenses
 

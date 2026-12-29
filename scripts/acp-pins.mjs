@@ -110,10 +110,26 @@ const ghHeaders = () => {
   return { accept: 'application/vnd.github+json', 'user-agent': 'dreamshift-acp-pins', ...(token ? { authorization: `Bearer ${token}` } : {}) };
 };
 
+/** A GET that tries again on a busy answer (429, 5xx) or a dropped connection: raw.githubusercontent.com answers 503
+ *  now and then, and one such answer would hold an agent back for a week. */
+export async function get(url, headers = {}, { tries = 4, pause = (n) => new Promise((r) => setTimeout(r, 2000 * n)), fetchFn = fetch } = {}) {
+  for (let n = 1; ; n++) {
+    let r;
+    try {
+      r = await fetchFn(url, { headers: { 'user-agent': 'dreamshift-acp-pins', ...headers } });
+    } catch (e) {
+      if (n >= tries) throw new Error(`${url}: ${e.message}`);
+      await pause(n);
+      continue;
+    }
+    if (r.ok) return r;
+    if (n >= tries || !(r.status === 429 || r.status >= 500)) throw new Error(`${url}: HTTP ${r.status}`);
+    await pause(n);
+  }
+}
+
 async function json(url, headers = {}) {
-  const r = await fetch(url, { headers: { 'user-agent': 'dreamshift-acp-pins', ...headers } });
-  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-  return r.json();
+  return (await get(url, headers)).json();
 }
 
 /** The registry's versions of an agent, newest first: the commits of its agent.json and the file at each. */
@@ -141,8 +157,7 @@ const look = {
   },
   /** sha256 of the download; with `integrity` (npm's sha512) the download must match it first. */
   async sha256(url, integrity) {
-    const r = await fetch(url, { headers: { 'user-agent': 'dreamshift-acp-pins' } });
-    if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+    const r = await get(url);
     const buf = Buffer.from(await r.arrayBuffer());
     if (integrity) {
       const [alg, want] = integrity.split('-');
