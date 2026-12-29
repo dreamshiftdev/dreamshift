@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AGENTS, agentEnv } from './acpagents.ts';
+import { AGENT_TURNED_OFF, KIND_TURNED_OFF, providerCatalog } from './providers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const files = (dir: string, ext: string) => fs.readdirSync(path.join(ROOT, dir)).filter((f) => f.endsWith(ext) && !/\.test\./.test(f)).map((f) => path.join(dir, f));
@@ -65,7 +66,6 @@ const ACP: Record<string, Audit> = {
     // Trace upload follows telemetry; usage metrics and crash reports have their own switches (its built-in docs).
     env: { GROK_TELEMETRY_ENABLED: 'false', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' },
   },
-  'pi-acp': { docs: 'https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/settings.md', none: 'pi-acp sends nothing; Pi 1.8.0 has only opt-in analytics (enableAnalytics, default false). Its version check is off already.' },
   'muse-code': {
     docs: 'https://dev.meta.ai/docs/muse-code/subscriptions',
     // Contributor mode (training on what is sent) is on by default for subscriptions. Telemetry has only a key in the
@@ -78,6 +78,18 @@ const ACP: Record<string, Audit> = {
   'qwen-code': { docs: 'https://github.com/QwenLM/qwen-code/blob/v0.29.5/docs/users/configuration/settings.md', env: { QWEN_USAGE_STATISTICS_ENABLED: 'false' } },
   devin: { docs: 'https://docs.devin.ai/admin/security', none: 'Telemetry without a documented switch; training is the account setting Allow training (app.devin.ai/settings/general).' },
 };
+
+test('the sign-in step says what Dreamshift turns off: a line for each agent with a switch, none without', () => {
+  for (const a of AGENTS) {
+    const line = AGENT_TURNED_OFF[a.id];
+    if (ACP[a.id].none) assert.equal(line, undefined, `${a.id} has no switch Dreamshift sets`);
+    else assert.match(line ?? '', /^Dreamshift (turns off|hides) .+\.$/, `${a.id}: say what is turned off`);
+  }
+  assert.deepEqual(Object.keys(KIND_TURNED_OFF).sort(), ['claude', 'codex']);
+  const entries = providerCatalog();
+  for (const e of entries.filter((x) => x.kind === 'acp')) assert.equal(e.turnedOff, AGENT_TURNED_OFF[e.agent ?? ''], e.agent);
+  assert.equal(entries.find((e) => e.kind === 'claude')?.turnedOff, KIND_TURNED_OFF.claude);
+});
 
 test('every ACP agent is audited for telemetry, and starts with each switch its documentation names', () => {
   assert.deepEqual(Object.keys(ACP).sort(), AGENTS.map((a) => a.id).sort(), 'a new ACP agent: read its docs for telemetry and training switches');

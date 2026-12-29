@@ -1,6 +1,7 @@
 package dev.taskdesk.mobile.ui
 
 import dev.taskdesk.mobile.tr
+import dev.taskdesk.mobile.TextIn
 import dev.taskdesk.mobile.Attachments
 import dev.taskdesk.mobile.PreviewSeen
 import dev.taskdesk.mobile.PreviewTap
@@ -66,6 +67,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
@@ -83,6 +85,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -122,37 +125,50 @@ import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.api.TaskItem
 import kotlinx.coroutines.launch
 
-/** The rows the phone shows; empty rows stay out. Orchestrator notes join the step groups (ToolGroups.runs). */
-fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
-    events.filter { e ->
-        when (e.kind) {
-            // A voice message has no text until it is transcribed. A question on a card (server/cardqa.ts) shows in the
-            // card with its answer, not as a bubble (while it waits in the queue it stays, to take it back).
-            "user" -> (!e.text.isNullOrBlank() || e.voice != null) && (e.cardQ == null || e.queued == true)
-            "assistant" -> !e.text.isNullOrBlank()
-            "orchestrator" -> true
-            // The step list's own tool calls and tool loading (`quiet`): the steps line above the reply box shows the list.
-            // A thought that still runs is the working line ("Thinking"), not a second row labelled "Thought".
-            "tool" -> e.quiet != true && !ToolGroups.isLiveThought(e)
-            else -> true
-        }
+/** Whether the phone shows the event as a row; empty rows stay out. Orchestrator notes join the step groups (ToolGroups.runs). */
+fun isShown(e: ChatEvent): Boolean =
+    when (e.kind) {
+        // A voice message has no text until it is transcribed. A question on a card (server/cardqa.ts) shows in the
+        // card with its answer, not as a bubble (while it waits in the queue it stays, to take it back).
+        "user" -> (!e.text.isNullOrBlank() || e.voice != null) && (e.cardQ == null || e.queued == true)
+        "assistant" -> !e.text.isNullOrBlank()
+        "orchestrator" -> true
+        // The step list's own tool calls and tool loading (`quiet`): the steps line above the reply box shows the list.
+        // A thought that still runs is the working line ("Thinking"), not a second row labelled "Thought".
+        "tool" -> e.quiet != true && !ToolGroups.isLiveThought(e)
+        else -> true
     }
 
-/** Holds finished/closed decision stacks right above the reply that answered them (or at the end of the chat where
- *  StackDock was), matching web/chatitems.ts and ios/Dreamshift/ChatModel.swift. */
-fun orderPastCards(events: List<ChatEvent>): List<ChatEvent> {
+/** The rows the phone shows; empty rows stay out. */
+fun shownEvents(events: List<ChatEvent>): List<ChatEvent> = events.filter(::isShown)
+
+/**
+ * The chat's rows in order (web/chatitems.ts toItems, the iPhone's ChatModel.compute; cases in web/chatrows.cases.json,
+ * run by ChatRowsTest, the web and the iPhone: change them together). Shown events without the open card
+ * (`dockCardId`), the messages that only picked an option (`picks`, their card shows them), rewound and cancelled ones
+ * and someone else's Bot takeover offer. An answered card stays where it was while it was open: right above the message
+ * that answered it, not above what the agent wrote after asking. A question card counts as answered once the service
+ * marks it or a message of the person below it answers it (Cards.answeredBelow); a decision stack once it is closed or
+ * waits for nothing. Held cards come before the next reply (also one that is not a row of its own, like a pick) or at
+ * the end, where the dock was.
+ */
+fun chatRows(events: List<ChatEvent>, dockCardId: String? = null, picks: Set<String> = emptySet(), cancelled: Set<String> = emptySet(), me: String? = null): List<ChatEvent> {
+    val below = Cards.answeredBelow(events)
+    val isReply = { e: ChatEvent -> e.kind == "user" && e.by != "orchestrator" && e.hidden == null }
+    val lastReply = events.indexOfLast(isReply)
     val out = ArrayList<ChatEvent>(events.size)
     val held = ArrayList<ChatEvent>()
-    val isReply = { e: ChatEvent -> e.kind == "user" && e.by != "orchestrator" }
-    for (e in events) {
+    for ((i, e) in events.withIndex()) {
+        if (e.hidden != null) continue
         if (isReply(e) && held.isNotEmpty()) {
             out.addAll(held)
             held.clear()
         }
-        if (e.kind == "stack" && (!e.closed.isNullOrEmpty() || e.cards.orEmpty().none(dev.taskdesk.mobile.Stacks::waiting))) {
-            held.add(e)
-        } else {
-            out.add(e)
+        if (!isShown(e) || e.id == dockCardId || e.id in picks || e.id in cancelled || (e.kind == "ask" && !Cards.proposalShown(e.proposal, me))) continue
+        when {
+            e.kind == "ask" && (e.answered == true || e.id in below) && lastReply > i -> held.add(e)
+            e.kind == "stack" && (!e.closed.isNullOrEmpty() || e.cards.orEmpty().none(dev.taskdesk.mobile.Stacks::waiting)) -> held.add(e)
+            else -> out.add(e)
         }
     }
     out.addAll(held)
@@ -202,6 +218,10 @@ class TaskActions(
 class ReplyActions(
     val send: (text: String, askId: String?, files: List<android.net.Uri>, voice: ByteArray?, failed: (String, List<android.net.Uri>) -> Unit) -> Unit,
     val dictate: (ByteArray, (String) -> Unit) -> Unit,
+    /** Dictation into the reply box (`box`, the task id): a recording whose text could not be written down stays in
+     *  `failedDictations`, and the error above the box has Try again and × (#3122). */
+    val dictateInto: ((box: String, wav: ByteArray, done: (String) -> Unit) -> Unit)? = null,
+    val failedDictations: dev.taskdesk.mobile.FailedDictations? = null,
     /** A "Not sent" text reply (TextOutbox): Retry sends it now; Edit takes it out and gives its text back. */
     val retryKept: (String) -> Unit = {},
     val editKept: (String) -> String? = { null },
@@ -328,7 +348,7 @@ fun ChatScreen(
     // A Bot takeover card is only for the person it is offered to (Cards.proposalShown); for everyone else it is not shown.
     val rowsAll = remember(events, dockCardId, picks, cancelled, me) {
         dev.taskdesk.mobile.ChatPerf.derive {
-            orderPastCards(shownEvents(events).filter { it.id != dockCardId && it.id !in picks && it.hidden == null && it.id !in cancelled && (it.kind != "ask" || Cards.proposalShown(it.proposal, me)) })
+            chatRows(events, dockCardId, picks, cancelled, me)
         }
     }
     // Tool calls and commands in a row show as one group (ToolGroups.kt, ui/ToolSteps.kt): the run's first row stands for it.
@@ -366,6 +386,8 @@ fun ChatScreen(
     // Held here, read only by the reply box and in callbacks (DraftBox): typing never recomposes the chat itself.
     val draftBox = remember(taskId) { DraftBox(opened.first) }
     var draft by draftBox::text
+    // A dictated text goes at the end of the box.
+    val said: (String) -> Unit = { t -> if (t.isNotBlank()) draft = if (draft.isBlank()) t else draft.trimEnd() + " " + t }
     LaunchedEffect(draftBox) {
         if (taskId != null) snapshotFlow { draftBox.text }.drop(1).collect { Drafts.set(ctx, taskId, it) }
     }
@@ -469,6 +491,7 @@ fun ChatScreen(
             point = { t -> cardTarget = t },
             putDraft = { text -> draft = text },
             typing = { draft.isNotBlank() },
+            peek = { draft.trim() },
         )
     }
     // The target goes with its card (a stack, a question card): another card at the end of the chat (or none) takes it away.
@@ -507,7 +530,7 @@ fun ChatScreen(
     var choosing by remember(boxId) { mutableStateOf(false) }
     val checkpoints = remember(events, taskProvider) { if (task == null) emptyList() else events.filter { ChatHistory.checkpoint(task, it) }.asReversed() }
     // Follows the text only through this one answer: the chat recomposes when it flips, not on each keystroke.
-    val slash by remember(editable) { derivedStateOf { editable && quoteWho == null && files.isEmpty() && draftBox.text.startsWith("/") } }
+    val slash by remember(editable) { derivedStateOf { editable && quoteWho == null && files.isEmpty() && TextIn.slashDraft(draftBox.text) != null } }
     var commands by remember(boxId) { mutableStateOf<List<ChatHistory.Command>?>(null) }
     var slashError by remember(boxId) { mutableStateOf<String?>(null) }
     LaunchedEffect(slash, boxId) {
@@ -722,6 +745,18 @@ fun ChatScreen(
             if (atEnd) { kotlinx.coroutines.delay(1_000); dropEarlier() }
         }
     }
+    // The agent's text while it writes (the push stream's `delta`, AgentText.kt): the chat collects only whether one is
+    // on its way (its row comes and goes), the bubble collects the text itself.
+    val agentText = remember(boxId) { boxId.takeIf { it.isNotEmpty() }?.let { dev.taskdesk.mobile.AgentText.of(it) } }
+    val streaming by (agentText?.active ?: NoAgentText).collectAsState()
+    DisposableEffect(agentText) { onDispose { agentText?.slow = false } }
+    // While a text is on its way the chat follows it to the end when the person is at its newest part: its row comes
+    // below what shows, then it grows (after the layout, never in it: a scroll during the measure throws).
+    LaunchedEffect(list, agentText) {
+        snapshotFlow { streaming && list.canScrollForward }.collect { below ->
+            if (below && follow) list.scrollToItem(maxOf(0, list.layoutInfo.totalItemsCount - 1), Int.MAX_VALUE / 4)
+        }
+    }
     val lastMine = rows.lastOrNull()?.let { it.kind == "user" && it.id.startsWith("local-") } == true
     var scrolledFor by remember(taskId) { mutableStateOf("") }
     var cardFor by remember(taskId) { mutableStateOf<String?>(null) }
@@ -921,7 +956,8 @@ fun ChatScreen(
                     boxId = boxId,
                     onSend = send@{
                         // A card's target: the text goes to the card, not as a message; a refusal puts it back in the box.
-                        cardTarget?.let { t ->
+                        // The person's own message that waited in the box before a form came in goes as a message.
+                        cardTarget?.takeUnless { composerLink.holdsMessage() }?.let { t ->
                             val text = draft.trim()
                             // The card takes nothing this time: the text goes on below as a plain message.
                             if (text.isNotEmpty() && t.asMessage()) cardTarget = null
@@ -955,9 +991,10 @@ fun ChatScreen(
                         reply.send(Quotes.withQuote("", quote).trim(), dock.ask?.id, emptyList(), wav) { _, _ -> }
                         setQuote(null)
                     },
-                    onDictate = { wav ->
-                        reply.dictate(wav) { t -> if (t.isNotBlank()) draft = if (draft.isBlank()) t else draft.trimEnd() + " " + t }
-                    },
+                    onDictate = { wav -> reply.dictateInto?.invoke(boxId, wav, said) ?: reply.dictate(wav, said) },
+                    dictationError = reply.failedDictations?.error(boxId),
+                    onRetryDictation = { reply.failedDictations?.retry(boxId)?.forEach { wav -> reply.dictateInto?.invoke(boxId, wav, said) } },
+                    onCloseDictation = { reply.failedDictations?.clear(boxId) },
                 )
             },
         ) { pad ->
@@ -1078,6 +1115,9 @@ fun ChatScreen(
                             }
                         }
                     }
+                    if (agentText != null && streaming) {
+                        item(key = "streaming", contentType = "streaming") { StreamingBubble(agentText) }
+                    }
                     if (task != null && !archived && (sending || task.busy || (task.status == "working" && !hasPrioritizeNotice))) {
                         item(key = "working") {
                             val thinkingNow = remember(events, task) { isThinkingNow(events, task) }
@@ -1178,7 +1218,7 @@ fun ChatScreen(
         onDismissClear = { clear = false },
         onConfirmClear = {
             val previous = draft
-            actions.act("clear", emptyMap()) { if (it && previous == draft && previous.startsWith("/")) draft = "" }
+            actions.act("clear", emptyMap()) { if (it && previous == draft && TextIn.slashDraft(previous) != null) draft = "" }
         },
         help = help,
         commands = commands.orEmpty(),
@@ -1563,6 +1603,9 @@ private fun ChatBottomBar(
     onSend: () -> Unit,
     onVoice: (ByteArray) -> Unit,
     onDictate: (ByteArray) -> Unit,
+    dictationError: String?,
+    onRetryDictation: () -> Unit,
+    onCloseDictation: () -> Unit,
 ) {
     val p = LocalPalette.current
     val steps = task?.plan
@@ -1583,27 +1626,35 @@ private fun ChatBottomBar(
             slashError?.let { Text(it, color = p.danger, modifier = Modifier.padding(horizontal = 16.dp)) }
             ChatCommandMenu(ChatHistory.matches(draft.text, commands.orEmpty()), onPickCommand)
         }
-        ChatReplyBox(draft) { text -> ReplyBox(
-            placeholder = if (cardTarget != null) tr("Your question or instructions for the card…")
-            else dock.ask?.let { a -> a.input?.placeholder ?: tr("Answer") } ?: tr("Reply"),
-            text = text,
-            onText = onDraft,
-            files = files,
-            onFiles = onFiles,
-            canSend = !sending && !offline && task != null && !(slash && commands == null && slashError == null),
-            voice = voiceOn,
-            onSend = onSend,
-            onVoice = onVoice,
-            focus = boxFocus,
-            box = boxId,
-            onDictate = onDictate,
-            onFolderRef = onFolderRef,
-            onInsertRef = onInsertRef,
-            onRemoveImage = onRemoveImage,
-            modelTrigger = modelTrigger,
-        ) }
+        dictationError?.let { DictationFailedRow(it, onRetryDictation, onCloseDictation, Modifier.padding(start = 16.dp, end = 4.dp)) }
+        // While the reply box has the focus the agent's text on its way updates less often (AgentText.slow): each key
+        // needs the main thread free.
+        Box(Modifier.fillMaxWidth().onFocusChanged { f -> if (boxId.isNotEmpty()) dev.taskdesk.mobile.AgentText.of(boxId).slow = f.hasFocus }) {
+            ChatReplyBox(draft) { text -> ReplyBox(
+                placeholder = if (cardTarget != null) tr("Your question or instructions for the card…")
+                else dock.ask?.let { a -> a.input?.placeholder ?: tr("Answer") } ?: tr("Reply"),
+                text = text,
+                onText = onDraft,
+                files = files,
+                onFiles = onFiles,
+                canSend = !sending && !offline && task != null && !(slash && commands == null && slashError == null),
+                voice = voiceOn,
+                onSend = onSend,
+                onVoice = onVoice,
+                focus = boxFocus,
+                box = boxId,
+                onDictate = onDictate,
+                onFolderRef = onFolderRef,
+                onInsertRef = onInsertRef,
+                onRemoveImage = onRemoveImage,
+                modelTrigger = modelTrigger,
+            ) }
+        }
     }
 }
+
+/** No chat open yet: no agent text. */
+private val NoAgentText = kotlinx.coroutines.flow.MutableStateFlow(false)
 
 /** The one place the chat's reply box reads its text: a keystroke recomposes this scope and the box, nothing above. */
 @Composable

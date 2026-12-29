@@ -12,11 +12,12 @@
 // person's device). The key never goes into a log or a task event.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { byAgent, type Ctx } from './ctx.ts';
 import { isMultiplayer } from './people.ts';
 import { prettyHost } from '../web/device.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { LINK_SCHEME } from '../web/deeplink.ts';
 import { homeData } from './datahome.ts';
 
@@ -165,11 +166,7 @@ function rememberKey(id: string, note: KeyNote) {
   const keys = readKeys();
   for (const [k, v] of Object.entries(keys)) if (!(note.at - v.at < KEEP_MS)) delete keys[k];
   keys[id] = note;
-  const file = KEYS_FILE();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(keys, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(KEYS_FILE(), JSON.stringify(keys, null, 2), { mode: 0o600 });
 }
 
 /**
@@ -317,11 +314,7 @@ function readNames(): Record<string, string> {
   }
 }
 function writeNames(names: Record<string, string>) {
-  const file = NAMES_FILE();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(names, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(NAMES_FILE(), JSON.stringify(names, null, 2), { mode: 0o600 });
 }
 
 /** Custom name the person gave one of their mesh devices, or null if never renamed. */
@@ -335,7 +328,6 @@ export function customDeviceName(ctx: Ctx, id: string): string | null {
 /** Gives one of the person's own mesh devices a custom display name. */
 export async function renameDevice(ctx: Ctx, id: string, name: string): Promise<{ ok: true; name: string } | { ok: false; status: number; error: string }> {
   if (byAgent(ctx)) return { ok: false, status: 403, error: 'Only the person can rename a device.' };
-  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
   const clean = clip(name.trim(), 80);
   if (!clean) return { ok: false, status: 400, error: 'The name is empty.' };
   const user = userFor(ctx);

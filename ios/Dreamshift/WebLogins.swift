@@ -247,6 +247,7 @@ struct LoginGrantItem: Codable, Identifiable {
 /// `manager`: onepassword, bitwarden, keepassxc, or taskdesk (Dreamshift's own vaults, listed under Your vaults instead).
 struct LoginVaultInfo: Codable, Identifiable { var slug: String; var name: String; var account: String?; var tier: String; var items: Int?; var indexedAt: Double?; var sealedTo: String?; var manager: String?; var id: String { slug } }
 struct LoginKeyInfo: Codable { var publicKey: String; var code: String }
+/// COMPAT-UNTIL 2027-07-12: older servers without platform/presence (a Mac with Touch ID)
 /// A computer set up for passwords: `platform` mac, windows or linux and `presence` touchid, hello or dialog (how it
 /// asks; ComputerCheck in MacGuard.swift). Older servers send neither: a Mac with Touch ID.
 struct LoginMacInfo: Codable { var publicKey: String; var host: String; var label: String?; var code: String; var platform: String?; var presence: String? }
@@ -259,6 +260,7 @@ struct WebLoginsPage: Codable {
     var minutes: Int
     var key: LoginKeyInfo?
     var mac: LoginMacInfo?
+    /// COMPAT-UNTIL 2027-07-12: older servers that send only mac
     /// Every computer set up for passwords (several Macs, PCs, Linux desktops); older servers send only `mac`.
     var computers: [LoginMacInfo]?
     var macToAdd: LoginMacToAdd?
@@ -269,6 +271,9 @@ struct WebLoginsPage: Codable {
     /// This iPhone's keep copy of each Dreamshift vault the linked computer has none of yet: sealed to the computer here,
     /// so both devices show and open the same vaults (MacView.swift addMacLogins, server/pwstore.ts macKeepNeeds).
     var macKeep: [String: SealedToken?]?
+    /// The approvals whose opened connector sign-in this phone keeps for a refresh later (server connseal.ts
+    /// mintHolds): MintHolder drops everything else it holds. nil from a server before it sent the list.
+    var hold: [String]?
     var vaults: [LoginVaultInfo]
     var grants: [LoginGrantItem]
     var fills: [LoginFill]?

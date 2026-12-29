@@ -25,6 +25,16 @@ test('relative times, also written out (like Superhuman)', () => {
   assert.equal(suggestWhen('in a few days', NOW)[0]?.at, NOW + 72 * H);
 });
 
+test('as a Chinese or Japanese keyboard types it: full-width digits, signs and the ideographic space (textin.ts)', () => {
+  assert.equal(parseWhen('＋２ｈ', NOW), NOW + 2 * H);
+  assert.equal(parseWhen('３ｈ', NOW), NOW + 3 * H);
+  assert.equal(parseWhen('2 days　9am', NOW), d(2026, 11, 22, 9));
+  assert.equal(parseWhen('2 days ９：００', NOW), parseWhen('2 days 9:00', NOW));
+  assert.equal(parseWhen('2 days １７．３０', NOW), parseWhen('2 days 17.30', NOW));
+  assert.deepEqual(suggestWhen('tomorrow ３', NOW), suggestWhen('tomorrow 3', NOW));
+  assert.deepEqual(suggestWhen('tomorrow ３：３０', NOW), suggestWhen('tomorrow 3:30', NOW));
+});
+
 test('hours and minutes together, and half hours', () => {
   for (const s of ['1h 30m', 'in 1h30m', '1 hour 30 minutes', '1 hour and 30 minutes', '1 std 30 min', 'an hour and a half', 'in an hour and a half'])
     assert.equal(parseWhen(s, NOW), NOW + 1.5 * H, s);
@@ -463,4 +473,80 @@ test('"at 17h" and "um 17h" are the time 17:00, "17h" and "in 17h" stay a durati
   for (const s of ['at 17h', 'um 17h', 'At 17 h']) assert.equal(parseWhen(s, now), at17, s);
   assert.equal(parseWhen('at 17h tomorrow', now), new Date(2026, 6, 16, 17, 0).getTime());
   for (const s of ['17h', 'in 17h']) assert.equal(parseWhen(s, now), now + 17 * 3600_000, s);
+});
+
+test('a leading "the" and the German counterparts of the number and part-of-day words read like the English ones (#7148, #6098)', () => {
+  for (const [german, english] of [
+    ['the day after tomorrow 4pm', 'day after tomorrow 4pm'],
+    ['the weekend', 'weekend'],
+    ['the next monday', 'next monday'],
+    ['in einer stunde', 'in 1 hour'],
+    ['in einem monat', 'in 1 month'],
+    ['einen tag', '1 day'],
+    ['zwei wochen', 'two weeks'],
+    ['in ein paar tagen', 'in a couple of days'],
+    ['einige stunden', 'a few hours'],
+    ['dienstag früh', 'tuesday morning'],
+    ['morgen nachmittags', 'tomorrow afternoon'],
+    ['freitag nachts 9', 'friday night 9'],
+    ['feierabend', 'eod'],
+    ['eine stunde 30 minuten', '1 hour 30 minutes'],
+    ['twodays', '2 days'],
+  ]) {
+    assert.notEqual(parseWhen(english, NOW), null, english);
+    assert.equal(parseWhen(german, NOW), parseWhen(english, NOW), german);
+  }
+  // The rows offered while typing know the same number words.
+  for (const [typed, row] of [['in einer st', 'In 1 hour'], ['zwei w', 'In 2 weeks'], ['acht', 'In 8 hours'], ['a w', 'In a week']])
+    assert.equal(suggestWhen(typed, NOW)[0]?.label, row, typed);
+});
+
+test('the rows of a typed time are in the app\'s language and match its words (#6128)', async () => {
+  const { translate } = await import('./i18n.ts');
+  const de = (k: string, v?: Record<string, string | number>) => translate('de', k, v);
+  const rows = (typed: string) => suggestWhen(typed, NOW, 8, de, 'de-DE').map((s) => s.label);
+  assert.deepEqual(rows('morgen fr'), ['Morgen früh']);
+  assert.equal(rows('in 2 st')[0], 'In 2 Stunden');
+  assert.equal(rows('in einer st')[0], 'In 1 Stunde');
+  assert.equal(rows('nächsten di')[0], 'Nächsten Dienstag');
+  assert.equal(rows('nächsten mon')[0], 'Nächsten Monat');
+  assert.equal(rows('fr 3')[0], 'Freitag 15:00');
+  // Each row keeps the time of its English reading.
+  assert.equal(suggestWhen('morgen fr', NOW, 8, de, 'de-DE')[0].at, suggestWhen('tomorrow mo', NOW)[0].at);
+});
+
+test('a time with h minutes: "at 17h30" is on the clock, "1h30" is a duration', () => {
+  // With a day or "at"/"um" the h form is the clock time, as "17:30" and "17h" are.
+  for (const [query, time] of [
+    ['at 17h30', d(2026, 11, 20, 17, 30)],
+    ['um 17h30', d(2026, 11, 20, 17, 30)],
+    ['tomorrow 9h30', d(2026, 11, 21, 9, 30)],
+    ['morgen 9h30', d(2026, 11, 21, 9, 30)],
+    ['tomorrow at 9h30', d(2026, 11, 21, 9, 30)],
+    ['9h30 tomorrow', d(2026, 11, 21, 9, 30)],
+    ['fri 17h30', d(2026, 11, 27, 17, 30)],
+    ['9h30pm', d(2026, 11, 20, 21, 30)],
+  ] as const) {
+    assert.equal(parseWhen(query, NOW), time, query);
+    assert.equal(suggestWhen(query, NOW)[0]?.at, time, query);
+  }
+  // On its own or after "in" the compact form is a duration, like "1h 30m".
+  for (const [query, time] of [
+    ['1h30', NOW + 90 * 60_000],
+    ['in 1h30', NOW + 90 * 60_000],
+    ['2h45', NOW + (2 * 60 + 45) * 60_000],
+    ['17h30', NOW + (17 * 60 + 30) * 60_000],
+  ] as const) {
+    assert.equal(parseWhen(query, NOW), time, query);
+    assert.equal(suggestWhen(query, NOW)[0]?.at, time, query);
+  }
+  // The neighbors keep their meaning, and a clock time past its range is no time.
+  assert.equal(parseWhen('at 17h', NOW), d(2026, 11, 20, 17));
+  assert.equal(parseWhen('17h', NOW), NOW + 17 * H);
+  assert.equal(parseWhen('1h 30', NOW), null);
+  for (const query of ['at 25h30', 'tomorrow 25h30', 'at 17h60', '17h5']) assert.equal(parseWhen(query, NOW), null, query);
+  // "tomorrow 9h30" offers the afternoon row with a label that names its time.
+  const rows = suggestWhen('tomorrow 9h30', NOW);
+  assert.deepEqual(rows.map((r) => r.at), [d(2026, 11, 21, 9, 30), d(2026, 11, 21, 21, 30)]);
+  for (const row of rows) assert.equal(parseWhen(row.label, NOW), row.at, row.label);
 });

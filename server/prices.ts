@@ -5,6 +5,7 @@
 // A built-in table for the Claude models is the fallback while no list was fetched. Pure parts tested in
 // prices.test.ts.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 
 /** $ per million tokens: new input, output, cache read, cache write (5 min), cache write (1 h). */
@@ -98,18 +99,19 @@ const lookups = new WeakMap<object, Map<string, ModelPrice | null>>();
 
 function lookup(list: PriceList | null, model: string): ModelPrice | null {
   if (isFree(model)) return FREE;
-  for (const c of candidates(model)) {
+  const names = candidates(model);
+  for (const c of names) {
     const hit = list?.models[c];
     if (hit) return hit;
   }
-  const normalized = model.trim().toLowerCase().replace(/\[1m\]$/, '');
-  if (!isClaude(normalized)) {
+  // The model's own name, as candidates makes it (no [1m], no :variant).
+  const bare = names[0];
+  if (!isClaude(bare)) {
     // An OpenRouter id the list names under its vendor only (`kimi-k3.1-pro` for `moonshotai/kimi-k3.1-pro`).
-    const tail = normalized.replace(/:[\w-]+$/, '');
-    const key = list && !tail.includes('/') ? Object.keys(list.models).find((k) => k.endsWith(`/${tail}`)) : undefined;
+    const key = list && !bare.includes('/') ? Object.keys(list.models).find((k) => k.endsWith(`/${bare}`)) : undefined;
     return key ? list!.models[key] : null;
   }
-  return BUILTIN.find(([re]) => re.test(normalized))?.[1] ?? null;
+  return BUILTIN.find(([re]) => re.test(bare))?.[1] ?? null;
 }
 
 /** The price that applies to one call: the long-prompt price once the prompt reaches its threshold. */
@@ -151,12 +153,7 @@ export async function refreshPrices(fetcher: typeof fetch = fetch): Promise<void
       const list = parseOpenRouter(await r.json());
       if (Object.keys(list.models).length < 20) throw new Error('too few models');
       cached = list;
-      if (dataDir) {
-        fs.mkdirSync(path.dirname(fileOf(dataDir)), { recursive: true });
-        const tmp = `${fileOf(dataDir)}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(list));
-        fs.renameSync(tmp, fileOf(dataDir));
-      }
+      if (dataDir) writeFileAtomic(fileOf(dataDir), JSON.stringify(list));
     } catch (e) {
       console.error(`[prices] could not fetch the price list: ${(e as Error).message}`);
     } finally {

@@ -40,9 +40,11 @@ test('a text cut for the list never ends in half an emoji (the iPhone refuses th
 });
 
 test('phoneTask: leaves out what the phone never reads, keeps what its rows and chat use', () => {
-  const t = task('a', { sessionId: 's', lastUuid: 'u', account: 'acc', prs: [1], commands: [], workflow: { jobs: [] }, now: { text: 'x' }, busy: true });
+  const t = task('a', { sessionId: 's', lastUuid: 'u', account: 'acc', prs: ['acme/app#12'], commands: [], workflow: { jobs: [] }, now: { text: 'x' }, busy: true });
   const s = phoneTask(t) as Record<string, unknown>;
-  for (const k of ['sessionId', 'lastUuid', 'account', 'prs', 'commands']) assert.equal(k in s, false, k);
+  for (const k of ['sessionId', 'lastUuid', 'account', 'commands']) assert.equal(k in s, false, k);
+  // The phones' chat search finds a chat by its pull request (search.cases.json "pr").
+  assert.deepEqual(s.prs, ['acme/app#12']);
   assert.deepEqual(s.workflow, { jobs: [] });
   assert.deepEqual(s.now, { text: 'x' });
   assert.equal(s.busy, true);
@@ -121,6 +123,15 @@ test('archivePage: limits and search', () => {
   assert.deepEqual(archivePage(list, { q: 'login fix' }).tasks.map((t) => t.id), ['t7']);
   assert.equal(archivePage(list, { q: 'login nothing' }).tasks.length, 0);
   assert.equal(matches(task('ab12', { title: 'X' }), 'AB12'), true);
+});
+
+test('archivePage finds an archived chat by the pull request its chat named', () => {
+  const list = [task('pr-chat', { status: 'archived', archivedAt: 1, prs: ['acme/app#871'] }), task('other', { status: 'archived', archivedAt: 2, prs: ['acme/other#872'] })];
+  for (const q of ['871', '#871', 'app#871', 'Acme/App#871', 'https://github.com/acme/app/pull/871']) {
+    const page = archivePage(list, { q });
+    assert.deepEqual([page.tasks.map((t) => t.id), page.total], [['pr-chat'], 1], q);
+  }
+  assert.equal(archivePage(list, { q: 'other#871' }).total, 0);
 });
 
 test('parseCursor: only its own shape', () => {

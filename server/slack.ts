@@ -15,8 +15,9 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, firstSeen, unbold, inOrder, inbound, keyOf, linkCode, ownWords, pairSafe, personOfKey, registerChannel, runsLate, saveFile, say, store, type Channel } from './channels.ts';
-import { clip } from '../web/imagerefs.ts';
+import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, firstSeen, unbold, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, store, type Channel, type InMsg } from './channels.ts';
+import { clip } from '../shared/text/clip.ts';
+import { plainInput } from '../web/textin.ts';
 
 /** `names`: how each allowed user is called ("Ada Lovelace"), shown next to their id in Settings. */
 type DmCursor = { channel: string; lastTs?: string };
@@ -99,32 +100,6 @@ export function toSlack(md: string): string {
   ).trim();
 }
 
-/** Slack's Block Kit section text limit. */
-const SECTION_MAX = 3000;
-
-/** Split formatted mrkdwn into section-sized pieces without clipping or cutting an escape/link/emoji. */
-export function splitSection(text: string): string[] {
-  const out: string[] = [];
-  let rest = text;
-  while (rest.length > SECTION_MAX) {
-    let cut = rest.lastIndexOf('\n', SECTION_MAX);
-    if (cut < SECTION_MAX / 2) cut = rest.lastIndexOf(' ', SECTION_MAX);
-    if (cut < SECTION_MAX / 2) cut = pairSafe(rest, SECTION_MAX);
-    // Never split a Slack entity (&amp; etc.) or an angle-bracket link/mention.
-    const amp = rest.lastIndexOf('&', cut - 1);
-    if (amp >= 0 && rest.lastIndexOf(';', cut - 1) < amp) {
-      const end = rest.indexOf(';', amp);
-      if (end >= cut && end - amp <= 8) cut = amp;
-    }
-    const lt = rest.lastIndexOf('<', cut - 1);
-    if (lt > 0 && rest.lastIndexOf('>', cut - 1) < lt && rest.indexOf('>', lt) >= cut) cut = lt;
-    if (cut < 1) cut = pairSafe(rest, SECTION_MAX);
-    out.push(rest.slice(0, cut));
-    rest = rest.slice(cut);
-  }
-  if (rest) out.push(rest);
-  return out;
-}
 
 /** A message as Slack sends it, back to plain text: links and mentions readable, &amp; &lt; &gt; decoded. */
 export function fromSlack(t: string): string {
@@ -378,7 +353,11 @@ async function rememberName(person: string | null, token: string, user: string) 
 }
 
 /** "new", "stop", "help" as a plain message or from /taskdesk: the core's commands. */
-const asCommand = (t: string) => (/^\/?(new|neu|stop|help|start)$/i.test(t.trim()) ? `/${t.trim().replace(/^\//, '').toLowerCase()}` : t);
+const asCommand = (t: string) => {
+  // "／stop", "ｓｔｏｐ" from a Chinese or Japanese keyboard too (web/textin.ts).
+  const p = plainInput(t).trim();
+  return /^\/?(new|neu|stop|help|start)$/i.test(p) ? `/${p.replace(/^\//, '').toLowerCase()}` : t;
+};
 
 type HistoryRes = {
   messages?: Omit<MsgEvent, 'channel' | 'channel_type'>[];
@@ -487,10 +466,13 @@ async function handleMessageEvent(person: string | null, token: string, ev: MsgE
   let audio: Buffer | undefined;
   const got: string[] = [];
   // A file that cannot be loaded never takes the message and its text with it.
-  let lost = false;
+  let lost: InMsg['lostFile'] = false;
   for (const f of ev.files ?? []) {
+    if (overMaxFile(slackChannel, f.size)) {
+      lost = 'big';
+      continue;
+    }
     try {
-      if ((f.size ?? 0) > 100_000_000) throw new Error('over 100 MB');
       // The bot token goes only to Slack's own file host (an external file may point anywhere).
       if (!f.url_private_download || (!/^https:\/\/files\.slack\.com\//.test(f.url_private_download) && !process.env.TASKDESK_SLACK_API)) throw new Error("not on Slack's file host");
       const r = await fetch(f.url_private_download, { headers: { authorization: `Bearer ${token}` } });
@@ -502,7 +484,7 @@ async function handleMessageEvent(person: string | null, token: string, ev: MsgE
       else got.push(saveFile(buf, f.name ?? `slack-${f.id}`, 'sl', person));
     } catch (e) {
       console.error(`[slack] ${keyOf(person)}: a file did not load: ${(e as Error).message}`);
-      lost = true;
+      lost ||= 'failed';
     }
   }
   await inbound(person, 'slack', { text: asCommand(text), audio, files: got, native: { channel: ev.channel, ts: ev.ts }, lostFile: lost });
@@ -520,10 +502,13 @@ export const slackChannel: Channel = {
   live: (person) => conns.get(keyOf(person))?.state === 'connected' && isLinked(person) && !!files.read(person).chatId,
   linked: isLinked,
   format: toSlack,
-  // Below Slack's 3000 for a block: escaping (&amp; …) makes the text a little longer.
+  // Below Slack's 3000 for a block: escaping (&amp; …) makes the text a little longer; a part that grows past it is cut again.
   maxLen: 2800,
+  hardMax: 3000,
   commands: 'new (or /taskdesk new): start a fresh chat\nstop (or /taskdesk stop): stop what I am doing',
   buttons: true,
+  // Files up to 100 MB.
+  maxFile: 100_000_000,
   async send(person, msg) {
     const sec = files.secret(person);
     const chat = files.read(person).chatId;
@@ -533,7 +518,7 @@ export const slackChannel: Channel = {
       const body: Record<string, unknown> = { channel: chat, text: part, unfurl_links: false, unfurl_media: false };
       if (last && msg.choices?.length) {
         body.blocks = [
-          ...splitSection(part).map((text) => ({ type: 'section', text: { type: 'mrkdwn', text } })),
+          { type: 'section', text: { type: 'mrkdwn', text: part } },
           { type: 'actions', elements: msg.choices.slice(0, 25).map((c, n) => ({ type: 'button', action_id: `pick_${n + 1}`, value: msg.card ? `${msg.card}:${n + 1}` : String(n + 1), text: { type: 'plain_text', text: clip(`${n + 1}. ${c.label}`, 75), emoji: true } })) },
         ];
       }

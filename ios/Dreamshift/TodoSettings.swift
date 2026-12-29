@@ -49,6 +49,8 @@ struct TodoCsvPreview: Decodable, Equatable {
     var columns: [String: String]
     var rows: Int
     var open: Int
+    /// The to-dos here already whose status the file changes.
+    var updates: Int
     var groups: [String]
     var sample: [Sample]
 }
@@ -62,6 +64,8 @@ extension API {
         try JSONDecoder().decode(IssueGroup.self, from: await send("/api/issues/groups/\(id)", method: "POST", body: body, timeout: 15))
     }
     func deleteIssueGroup(_ id: String) async throws { _ = try await send("/api/issues/groups/\(id)", method: "DELETE", timeout: 15) }
+    /// Undo of Remove (also of a to-do group): the server puts the group back with its id and its to-dos in it.
+    func restoreIssueGroup(_ id: String) async throws { _ = try await send("/api/issues/restore", method: "POST", body: ["group": id], timeout: 15) }
     /// Settings › To-dos › Import to-dos.
     func todoImportStatus() async throws -> TodoImportStatus { try JSONDecoder().decode(TodoImportStatus.self, from: await send("/api/issues/import", timeout: 15)) }
     func linearTeams() async throws -> LinearTeamList { try JSONDecoder().decode(LinearTeamList.self, from: await send("/api/issues/import/linear", timeout: 30)) }
@@ -93,7 +97,7 @@ enum TodoImportWords {
         if name.hasPrefix("logo-") { Image(name).resizable().scaledToFit().frame(width: 22, height: 22).foregroundStyle(Palette.ink) } else { Image(systemName: name) }
     }
     /// The web's group colours (web/todos.ts GROUP_COLORS).
-    static let colors = ["#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#db2777", "#65a30d"] // i18n-ignore: colours
+    static let colors = IssueRules.groupColors
 
     /// What one run did, in one line (the toast).
     static func text(from: String, _ r: TodoImportResult) -> String {
@@ -352,9 +356,11 @@ struct TodoGroupView: View {
     private func save(_ fields: [String: Any]) async {
         guard let api = store.api else { return }
         error = nil
+        let known = fields["name"] as? String ?? group.name
         do {
             group = try await api.editIssueGroup(group.id, fields)
-            name = group.name
+            // A name typed but not saved yet stays when a colour is picked: Return or leaving the page saves it.
+            if name.trimmingCharacters(in: .whitespaces) == known { name = group.name }
             await store.loadIssues()
         } catch {
             self.error = error.localizedDescription
@@ -364,23 +370,11 @@ struct TodoGroupView: View {
     private func remove() async {
         guard let api = store.api else { return }
         let g = group
-        let members = (store.issueList?.issues ?? []).filter { $0.group == g.id }.map(\.id)
         do {
             try await api.deleteIssueGroup(g.id)
             await store.loadIssues()
             dismiss()
-            store.show(tr("Removed the group “{name}”", ["name": g.name]), undo: {
-                Task {
-                    guard let api = store.api else { return }
-                    do {
-                        let n = try await api.addIssueGroup(["name": g.name, "color": g.color, "shared": g.shared == true, "key": g.key])
-                        for id in members { try await api.editIssue(id, ["group": n.id]) }
-                    } catch {
-                        store.notice = error.localizedDescription
-                    }
-                    await store.loadIssues()
-                }
-            }, reopen: nil)
+            store.issueUndo(tr("Removed the group “{name}”", ["name": g.name])) { try await $0.restoreIssueGroup(g.id) }
         } catch {
             self.error = error.localizedDescription
         }
@@ -574,7 +568,7 @@ struct TodoImportSourceView: View {
                     } header: { Text(tr("First rows")) }
                 }
                 Section {
-                    runButton(busy ? tr("Importing…") : plural("Import {n} to-do", "Import {n} to-dos", p.open), disabled: p.open == 0) { await runCsv() }
+                    runButton(busy ? tr("Importing…") : p.open == 0 && p.updates > 0 ? tr("Import") : plural("Import {n} to-do", "Import {n} to-dos", p.open), disabled: p.open == 0 && p.updates == 0) { await runCsv() }
                 }
             } else {
                 Section { Text(tr("No title column found: the first row needs a header like Summary, Title, Name, Task name or Card name.")).foregroundStyle(.secondary) }
@@ -706,7 +700,7 @@ struct TodoImportSourceView: View {
         do {
             let data = try Data(contentsOf: url)
             if data.count > 8 * 1024 * 1024 { error = tr("The file is larger than 8 MB."); return }
-            let text = CsvText.decode(data)  // Excel on Windows saves Windows-1252, not UTF-8
+            let text = CsvText.decode(data)  // Excel on Windows saves Windows-1252 (or its region's code page), not UTF-8
             file = (url.lastPathComponent, text)
             preview = try await api.previewCsv(text, name: url.lastPathComponent)
         } catch {

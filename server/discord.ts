@@ -18,9 +18,10 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, chunks, claimCode, dropCodes, firstSeen, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, setAsideCode, store, unbold, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, MD_LINK, type Channel } from './channels.ts';
-import { serverTextIn } from '../web/i18n/server.ts';
-import { clip } from '../web/imagerefs.ts';
+import { botTaken, chunks, claimCode, dropCodes, firstSeen, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, setAsideCode, store, unbold, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, MD_LINK, type Channel, type InMsg } from './channels.ts';
+import { UI_LANGUAGES, serverTextIn } from '../web/i18n/server.ts';
+import { clip } from '../shared/text/clip.ts';
+import { plainInput } from '../web/textin.ts';
 
 /** `names`: how each allowed user is called ("Ada"), shown next to their id in Settings. `dms`: each allowed user's
  *  direct message and the last message handled there. */
@@ -150,8 +151,13 @@ export function discordStatus(person: string | null): DiscordStatus {
   };
 }
 
-/** Discord's locales for the app's other languages (Spanish has two: Spain and Latin America). */
-const LOCALES = { de: 'de', 'es-ES': 'es', 'es-419': 'es', fr: 'fr' } as const;
+/** The locales Discord knows (discord.com/developers/docs/reference#locales). */
+const DISCORD_LOCALES = ['id', 'da', 'de', 'en-GB', 'en-US', 'es-ES', 'es-419', 'fr', 'hr', 'it', 'lt', 'hu', 'nl', 'no', 'pl', 'pt-BR', 'ro', 'fi', 'sv-SE', 'vi', 'tr', 'cs', 'el', 'bg', 'ru', 'uk', 'hi', 'th', 'zh-CN', 'ja', 'zh-TW', 'ko'];
+/** Discord's locales for the app's other languages (shared/i18n/languages.json): the one of the same code, else each
+ *  of its regions (Spanish has two: Spain and Latin America). */
+const LOCALES = Object.fromEntries(
+  UI_LANGUAGES.filter((l) => l.code !== 'en').flatMap((l) => DISCORD_LOCALES.filter((d) => d === l.code || (!DISCORD_LOCALES.includes(l.code) && d.startsWith(`${l.code}-`))).map((d) => [d, l.code])),
+);
 
 /** The slash commands, for direct messages with the bot (context 1) of a bot added to a server (integration type 0). */
 const COMMANDS = [
@@ -415,7 +421,11 @@ function allowed(person: string | null, user: User | undefined, text: string): '
 }
 
 /** "new", "stop", "help" as a plain message: the core's commands. */
-const asCommand = (t: string) => (/^\/?(new|neu|stop|help|start)$/i.test(t.trim()) ? `/${t.trim().replace(/^\//, '').toLowerCase()}` : t);
+const asCommand = (t: string) => {
+  // "／stop", "ｓｔｏｐ" from a Chinese or Japanese keyboard too (web/textin.ts).
+  const p = plainInput(t).trim();
+  return /^\/?(new|neu|stop|help|start)$/i.test(p) ? `/${p.replace(/^\//, '').toLowerCase()}` : t;
+};
 
 /** An allowed person wrote to the bot in a server: the bot answers only in a DM, so it opens one and says so there. */
 async function pointToDm(person: string | null, token: string, user: User | undefined) {
@@ -449,10 +459,13 @@ async function onMessage(person: string | null, token: string, msg: Message) {
   let audio: Buffer | undefined;
   const got: string[] = [];
   // A file that cannot be loaded never takes the message and its text with it.
-  let lost = false;
+  let lost: InMsg['lostFile'] = false;
   for (const a of msg.attachments ?? []) {
+    if (overMaxFile(discordChannel, a.size)) {
+      lost = 'big';
+      continue;
+    }
     try {
-      if ((a.size ?? 0) > 100_000_000) throw new Error('over 100 MB');
       // Attachments are on Discord's CDN only; anything else is not fetched.
       if (!a.url || (!/^https:\/\/(cdn|media)\.discordapp\.(com|net)\//.test(a.url) && !process.env.TASKDESK_DISCORD_API)) throw new Error("not on Discord's CDN");
       const r = await fetch(a.url);
@@ -462,7 +475,7 @@ async function onMessage(person: string | null, token: string, msg: Message) {
       else got.push(saveFile(buf, a.filename ?? `discord-${a.id}`, 'dc', person));
     } catch (e) {
       console.error(`[discord] ${keyOf(person)}: a file did not load: ${(e as Error).message}`);
-      lost = true;
+      lost ||= 'failed';
     }
   }
   await inbound(person, 'discord', {
@@ -569,6 +582,8 @@ export const discordChannel: Channel = {
   // Below Discord's 2000: a table becomes a code block (a few characters more).
   maxLen: 1900,
   buttons: true,
+  // Files up to 100 MB.
+  maxFile: 100_000_000,
   async send(person, msg) {
     const sec = files.secret(person);
     const chat = files.read(person).chatId;

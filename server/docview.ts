@@ -20,7 +20,8 @@ import path from 'node:path';
 import { csvText } from '../web/csvtext.ts';
 import { child, find, findAll, isOn, kids, parseXml, rels, Zip, type XmlNode } from './officezip.ts';
 import { chartSvg, readChart } from './pptxchart.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { CONTENT_HREF, contentHref } from '../shared/links/contenthref.ts';
 
 export const LIB_SEGMENT = '_dreamshift/';
 
@@ -199,10 +200,10 @@ input.tab{position:absolute;opacity:0;pointer-events:none}.sheet{display:none;fl
 .cells thead th{position:sticky;top:0;background:#f2f2f5;color:#777;font-weight:500;z-index:2}
 .cells tbody th{position:sticky;left:0;background:#f2f2f5;color:#777;font-weight:500;text-align:right;z-index:1}
 .cells td.n{text-align:right;font-variant-numeric:tabular-nums}.cells td.c{text-align:center}.cells td.r{text-align:right}.cells td.l{text-align:left}
-.cells td.w{white-space:pre-wrap}
+.cells td.w{white-space:pre-wrap}.cells td a{color:inherit}
 @media (prefers-color-scheme:dark){.fx{background:#1c1c1e;border-color:#38383c}.tabs{background:#242426;border-color:#38383c}.tabs label{color:#aaa}.cells td,.cells th{border-color:#3a3a3e}.cells thead th,.cells tbody th{background:#2a2a2d;color:#999}}`;
 
-type Cell = { v: string; num?: boolean; style?: string; cls?: string; rs?: number; cs?: number; skip?: boolean; f?: string; loc?: boolean };
+type Cell = { v: string; num?: boolean; style?: string; cls?: string; rs?: number; cs?: number; skip?: boolean; f?: string; loc?: boolean; href?: string };
 
 const MAX_ROWS = 3000;
 const MAX_COLS = 200;
@@ -260,7 +261,7 @@ function tableHtml(rows: Map<number, Map<number, Cell>>, widths: Map<number, num
       const cls = [cell.num ? 'n' : '', cell.loc ? 'loc' : '', cell.cls ?? ''].filter(Boolean).join(' ');
       const rs = cell.rs && cell.rs > 1 ? shown(hidden.rows, r, cell.rs, shownRows) : 1;
       const cs = cell.cs && cell.cs > 1 ? shown(hidden.cols, c, cell.cs, cols) : 1;
-      h += `<td${at}${cls ? ` class="${cls}"` : ''}${rs > 1 ? ` rowspan="${rs}"` : ''}${cs > 1 ? ` colspan="${cs}"` : ''}${cell.style ? ` style="${esc(cell.style)}"` : ''}${cell.f ? ` data-f="${esc(cell.f)}"` : ''}>${esc(cell.v)}</td>`;
+      h += `<td${at}${cls ? ` class="${cls}"` : ''}${rs > 1 ? ` rowspan="${rs}"` : ''}${cs > 1 ? ` colspan="${cs}"` : ''}${cell.style ? ` style="${esc(cell.style)}"` : ''}${cell.f ? ` data-f="${esc(cell.f)}"` : ''}>${cell.href ? `<a href="${esc(cell.href)}" target="_blank" rel="noopener noreferrer">${esc(cell.v)}</a>` : esc(cell.v)}</td>`;
       if (cell.cs && cell.cs > 1) shifted = true;
     }
     h += '</tr>';
@@ -273,7 +274,7 @@ function tableHtml(rows: Map<number, Map<number, Cell>>, widths: Map<number, num
 /** The sheet page's script: click a cell (or move with the arrow keys) to see its place and value or formula in the
  *  bar above the grid; numbers use the viewer's decimal comma where the browser's language has one. */
 const SHEET_JS = `<script>(function(){
-if((1.5).toLocaleString().charAt(1)===",")for(const td of document.querySelectorAll("td.loc"))td.textContent=td.textContent.replace(/[.,]/g,(c)=>c==="."?",":".");
+if((1.5).toLocaleString().charAt(1)===",")for(const td of document.querySelectorAll("td.loc:not(:has(a)),td.loc a"))td.textContent=td.textContent.replace(/[.,]/g,(c)=>c==="."?",":".");
 const ref=document.getElementById("ref"),val=document.getElementById("val"),fn=document.getElementById("fn");let sel=null;
 function col(td){if(td.dataset.c)return +td.dataset.c;let c=0;for(let x=td.previousElementSibling;x&&x.tagName==="TD";x=x.previousElementSibling){if(x.dataset.c)return +x.dataset.c+(x.colSpan||1)+c;c+=x.colSpan||1;}return c;}
 function name(c){let s="";for(let n=c+1;n>0;n=Math.floor((n-1)/26))s=String.fromCharCode(65+((n-1)%26))+s;return s;}
@@ -617,6 +618,29 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     const fraction = fracDigits ? `.${pad(d.getUTCMilliseconds(), 3).slice(0, fracDigits)}` : '';
     const period = amPm ? amPm[1] + (hour < 12 ? 'AM' : 'PM') : '';
     const time = hours + minutes + seconds + fraction + period;
+    // A month or day by name, or a date without all its parts ("Jan-27", a calendar's "10"), shows as the format writes
+    // it: the whole date would name a day the sheet does not. All in numbers it stays year-month-day, the same everywhere.
+    const dateOnly = bare.replace(/AM\/PM/gi, '').replace(/(h[^a-z]*)m+/gi, '$1').replace(/m+(?=[^a-z]*s)/gi, '');
+    const whole = /y/i.test(dateOnly) && /m/i.test(dateOnly) && /d/i.test(dateOnly);
+    if (/[ymd]/i.test(dateOnly) && (!whole || /mmm|ddd/i.test(dateOnly)) && !/[a-z]/i.test(dateOnly.replace(/[dhmsy]/gi, ''))) {
+      const named = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
+      let last = '';
+      return pick.replace(/"([^"]*)"|\\(.)|\[[^\][]*\]|[_*].|AM\/PM|y+|m+|d+|h+|s+(?:\.0+)?/gi, (part: string, quoted: string | undefined, escaped: string | undefined, at: number) => {
+        if (quoted !== undefined || escaped !== undefined) return quoted ?? escaped!;
+        if (/^[[_*]/.test(part)) return '';
+        const n = part.length;
+        const before = last;
+        last = part[0]!.toLowerCase();
+        if (last === 'a') return hour < 12 ? 'AM' : 'PM';
+        if (last === 'y') return String(d.getUTCFullYear()).slice(n > 2 ? 0 : -2);
+        if (last === 'h') return pad(amPm ? hour % 12 || 12 : hour, n);
+        if (last === 's') return pad(d.getUTCSeconds(), 2) + fraction;
+        if (last === 'd') return n > 2 ? named({ weekday: n > 3 ? 'long' : 'short' }) : pad(d.getUTCDate(), n);
+        // After the hour or before the seconds, `m` is the minutes.
+        if (before === 'h' || /^[^a-z]*s/i.test(pick.slice(at + n))) return pad(d.getUTCMinutes(), n);
+        return n > 2 ? named({ month: n === 3 ? 'short' : n === 5 ? 'narrow' : 'long' }) : pad(d.getUTCMonth() + 1, n);
+      }).trim();
+    }
     return hasDate && hasTime ? `${date} ${time}` : hasTime ? time : date;
   }
   // A section without digits shows only its own text, and so does zero where every digit is optional (`?`):
@@ -806,7 +830,7 @@ export function xlsxPage(name: string, buf: Buffer, shim: string): string {
       sheets.push({ name: sheetName, html: '<div class="empty">This sheet is too big to preview. Download the file to open it.</div>' });
       continue;
     }
-    sheets.push({ name: sheetName, html: sheetHtml(parseXml(raw.toString('utf8')), shared, styles, date1904, room) });
+    sheets.push({ name: sheetName, html: sheetHtml(parseXml(raw.toString('utf8')), rels(zip, target!), shared, styles, date1904, room) });
   }
   return tabbed(name, sheets, shim);
 }
@@ -878,12 +902,18 @@ function movedFormula(parts: (string | FormulaRef)[], down: number, right: numbe
   return out;
 }
 
-function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: boolean, room: { left: number }): string {
+function sheetHtml(t: XmlNode, targets: ReturnType<typeof rels>, shared: string[], styles: XfStyle[], date1904: boolean, room: { left: number }): string {
   const rows = new Map<number, Map<number, Cell>>();
   const hidden: Hidden = { rows: new Set(), cols: new Set() };
   let nRows = 0;
   let nCols = 0;
   const data = find(t, 'sheetData');
+  // The sheet names the cell of a link (of a merge, its first one); the address is in the sheet's rels part.
+  const links = new Map<string, string>();
+  for (const l of findAll(find(t, 'hyperlinks'), 'hyperlink')) {
+    const target = targets.get(l.attrs.id ?? '')?.target ?? '';
+    if (contentHref(target) && !target.startsWith('#')) links.set((l.attrs.ref ?? '').split(':')[0]!, target + (l.attrs.location ? `#${l.attrs.location}` : ''));
+  }
   // Excel writes a filled-down formula out once, as a shared formula; the other cells only name it (`si`).
   const formulas = new Map<string, { parts: (string | FormulaRef)[]; row: number; col: number }>();
   let rowIdx = -1;
@@ -934,7 +964,7 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
       const cls = style?.align === 'center' || style?.align === 'centerContinuous' ? 'c' : style?.align === 'right' ? 'r' : style?.align === 'left' ? 'l' : '';
       const fmt = style?.fmt ?? '';
       const isDate = !!style?.date || (/[dmyhs]/i.test(fmt.replace(/"[^"]*"|\[[^\][]*\]/g, '')) && !/^[#0.,%\sE+-]*$/.test(fmt));
-      m.set(colIdx, { v: text, num: num && !cls, loc: num && !isDate, f: formula, style: style?.css || undefined, cls: [cls, style?.wrap ? 'w' : ''].filter(Boolean).join(' ') || undefined });
+      m.set(colIdx, { v: text, href: links.get(c.attrs.r ?? ''), num: num && !cls, loc: num && !isDate, f: formula, style: style?.css || undefined, cls: [cls, style?.wrap ? 'w' : ''].filter(Boolean).join(' ') || undefined });
     }
     if (m.size) rows.set(rowIdx, m);
   }
@@ -1001,7 +1031,7 @@ const DOCX_CSS = `body{background:#e9e9ee}#doc{transform-origin:0 0}#doc .docx-w
 
 /** Only links that leave nothing to run: http(s), mail, phone and anchors in the page. Pure. */
 export function safeLinks(html: string): string {
-  return html.replace(/\shref="([^"]*)"/gi, (m, href: string) => (/^(https?:|mailto:|tel:|#)/i.test(href.replace(/&amp;/g, '&').trim()) ? m : ''));
+  return html.replace(/\shref="([^"]*)"/gi, (m, href: string) => (contentHref(href.replace(/&amp;/g, '&')) ? m : ''));
 }
 
 /** The bullets Word and PowerPoint take from the Symbol and Wingdings fonts, as characters other fonts have: their own
@@ -1021,7 +1051,7 @@ const raw=new URL(location.href);raw.search="?raw=1";raw.hash="";
 const blob=await fetch(raw.href).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.blob()});
 const doc=$("doc");
 await window.docx.renderAsync(blob,doc,undefined,{className:"docx",inWrapper:true,breakPages:true,useBase64URL:true,renderComments:false,renderAltChunks:false,experimental:false});
-for(const a of doc.querySelectorAll("a[href]")){if(!/^(https?:|mailto:|tel:|#)/i.test(a.getAttribute("href").trim()))a.removeAttribute("href");else if(!/^#/.test(a.getAttribute("href")))a.target="_blank";}
+for(const a of doc.querySelectorAll("a[href]")){if(!${CONTENT_HREF}.test(a.getAttribute("href").trim()))a.removeAttribute("href");else if(!/^#/.test(a.getAttribute("href")))a.target="_blank";}
 for(const s of doc.querySelectorAll("script,iframe,object,embed"))s.remove();
 const PUA=${JSON.stringify(PUA)};
 for(const st of document.querySelectorAll("style"))if(/[\uf000-\uf0ff]/.test(st.textContent))st.textContent=st.textContent.replace(/[\uf000-\uf0ff]/g,(c)=>PUA[c]||"\u2022");
@@ -1039,7 +1069,7 @@ const SLIDE_CSS = `body{background:#e9e9ee}.slides{padding:14px;display:flex;fle
 .sw{position:relative;width:var(--sw,100%);flex:none}.slides{overflow-x:auto}
 .slide{position:relative;width:100%;background:#fff;color:#000;box-shadow:0 1px 4px rgba(0,0,0,.18);overflow:hidden;container-type:inline-size}
 .slide .sh{position:absolute;display:flex;flex-direction:column}.slide .sh.ctr{justify-content:center}.slide .sh.b{justify-content:flex-end}.slide .sh.tbl{overflow:visible}.slide .sh.nowrap p{white-space:pre}.slide .sh.nowrap p[style*="align:center"]{align-self:center}.slide .sh.nowrap p[style*="align:right"]{align-self:flex-end}
-.slide p{margin:0;line-height:1.15;white-space:pre-wrap;overflow-wrap:break-word}.slide .pic{position:absolute;background-size:100% 100%;background-repeat:no-repeat}
+.slide a{color:inherit}.slide p{margin:0;line-height:1.15;white-space:pre-wrap;overflow-wrap:break-word}.slide .pic{position:absolute;background-size:100% 100%;background-repeat:no-repeat}
 .slide .sh.chart svg{width:100%;height:100%;display:block}.slide .sh.chart .empty{font-size:1.2cqw;color:#777;padding:1cqw}
 .slide table{border-collapse:collapse;width:100%;height:100%}.slide table.grid{table-layout:fixed}.slide td{border:1px solid #bbb;padding:.3cqw .6cqw;vertical-align:top}
 .sw .num{position:absolute;right:8px;bottom:8px;font-size:11px;line-height:1;color:#fff;background:rgba(40,40,44,.78);border-radius:4px;padding:4px 7px;pointer-events:none}
@@ -1050,7 +1080,10 @@ const IMG_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/
 type Rels = ReturnType<typeof rels>;
 type Box = { x: number; y: number; w: number; h: number };
 type ShapeBox = Box & { rotation: number };
-type Ph = { box?: ShapeBox; size?: number; anchor?: string; algn?: string; color?: string };
+type Ph = { box?: ShapeBox; anchor?: string; list?: XmlNode };
+/** What a list style (a shape's `lstStyle`, the master's `txStyles`) gives one paragraph level: its size, alignment and
+ *  colour. */
+type LevelStyle = { size?: number; algn?: string; color?: string };
 
 function xfrmOf(n: XmlNode | undefined): ShapeBox | undefined {
   const x = n && (n.name === 'xfrm' ? n : child(child(n, 'spPr') ?? child(n, 'grpSpPr') ?? n, 'xfrm'));
@@ -1217,30 +1250,45 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   const major = child(find(themeTree, 'majorFont'), 'latin')?.attrs.typeface;
   const minor = child(find(themeTree, 'minorFont'), 'latin')?.attrs.typeface;
   const family = (f: string | undefined) => (f ? `font-family:${fontStack(f)}` : '');
-  // Placeholders of the layout and master: their place and default text size, by idx and by type.
+  // The one lookup per paragraph level for size, alignment and colour: the level's own `lvlNpPr` in the shape's list
+  // style, its placeholder's on the layout, the master's placeholder, then `fallback` (a table cell's size) and the
+  // master's text styles; the first that sets a property wins, and only then a list's `defPPr`. A text box that is no
+  // placeholder takes only the size from the master's otherStyle.
   const masterStyles = find(master?.tree, 'txStyles');
-  const defSize = (kind: string, lvl: number): number | undefined => {
-    const st = child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle');
-    const v = child(child(st, `lvl${lvl + 1}pPr`), 'defRPr')?.attrs.sz;
-    return v ? Number(v) : undefined;
+  const levels = (body: XmlNode | undefined, kind: string, lists: XmlNode[], fallback: LevelStyle = {}) => {
+    const own = [child(body, 'lstStyle'), ...lists].filter((l): l is XmlNode => !!l);
+    const txs = child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle');
+    const memo = new Map<number, LevelStyle>();
+    return (lvl: number): LevelStyle => {
+      const known = memo.get(lvl);
+      if (known) return known;
+      const s: LevelStyle = {};
+      const take = (pPr: XmlNode | undefined, sizeOnly = false) => {
+        if (!pPr) return;
+        const r = child(pPr, 'defRPr');
+        s.size ??= r?.attrs.sz ? Number(r.attrs.sz) : undefined;
+        if (sizeOnly) return;
+        s.algn ??= pPr.attrs.algn;
+        s.color ??= color(r);
+      };
+      const name = `lvl${lvl + 1}pPr`;
+      for (const l of own) take(child(l, name));
+      s.size ??= fallback.size;
+      take(child(txs, name), kind === 'other');
+      for (const l of own) take(child(l, 'defPPr'));
+      take(child(txs, 'defPPr'), kind === 'other');
+      memo.set(lvl, s);
+      return s;
+    };
   };
-  const defColor = (kind: string): string | undefined =>
-    color(child(child(child(masterStyles, kind === 'title' ? 'titleStyle' : 'bodyStyle'), 'lvl1pPr'), 'defRPr'));
-  const defAlgn = (kind: string, lvl: number): string | undefined =>
-    child(child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle'), `lvl${lvl + 1}pPr`)?.attrs.algn;
+  // Placeholders of the layout and master: their place, anchor and list style, by idx and by type.
   const phs = (tree: XmlNode | undefined) => {
     const byIdx = new Map<string, Ph>();
     const byType = new Map<string, Ph>();
     for (const sp of findAll(find(tree, 'spTree'), 'sp')) {
       const ph = find(child(sp, 'nvSpPr'), 'ph');
       if (!ph) continue;
-      const info: Ph = { box: xfrmOf(sp), anchor: find(child(sp, 'txBody'), 'bodyPr')?.attrs.anchor };
-      const s = find(find(child(sp, 'txBody'), 'lstStyle'), 'defRPr')?.attrs.sz;
-      if (s) info.size = Number(s);
-      const al = find(find(child(sp, 'txBody'), 'lstStyle'), 'lvl1pPr')?.attrs.algn;
-      if (al) info.algn = al;
-      const c = color(find(find(child(sp, 'txBody'), 'lstStyle'), 'defRPr'));
-      if (c) info.color = c;
+      const info: Ph = { box: xfrmOf(sp), anchor: find(child(sp, 'txBody'), 'bodyPr')?.attrs.anchor, list: child(child(sp, 'txBody'), 'lstStyle') };
       if (ph.attrs.idx) byIdx.set(ph.attrs.idx, info);
       byType.set(ph.attrs.type ?? 'body', info);
     }
@@ -1248,28 +1296,35 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   };
   const lay = phs(layout?.tree);
   const mas = phs(master?.tree);
-  const lookup = (ph: XmlNode): Ph => {
+  const lookup = (ph: XmlNode): { box?: ShapeBox; anchor?: string; lists: XmlNode[] } => {
     const type = ph.attrs.type ?? 'body';
     const alt = type === 'ctrTitle' ? 'title' : type === 'subTitle' ? 'body' : type;
-    const pick = (k: 'box' | 'size' | 'anchor' | 'algn' | 'color') =>
-      (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx)?.[k] : undefined) ?? lay.byType.get(type)?.[k] ?? lay.byType.get(alt)?.[k] ?? mas.byType.get(type)?.[k] ?? mas.byType.get(alt)?.[k];
-    return { box: pick('box') as ShapeBox | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, color: pick('color') as string | undefined };
+    // What its own placeholder on the layout leaves open comes from the master, never from another one of the layout: text
+    // under a subtitle would take the subtitle's colour, size and place.
+    const own = (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx) : undefined) ?? lay.byType.get(type) ?? lay.byType.get(alt);
+    const from = [own, mas.byType.get(type), alt === type ? undefined : mas.byType.get(alt)];
+    const box = from.find((x) => x?.box)?.box;
+    const anchor = from.find((x) => x?.anchor)?.anchor;
+    return { box, anchor, lists: from.map((x) => x?.list).filter((l): l is XmlNode => !!l) };
   };
   const fs = (hundredths: number) => `${((hundredths / 100) * 12700 * 100) / cx}cqw`;
   const pct = (b: Box) => `left:${(b.x / cx) * 100}%;top:${(b.y / cy) * 100}%;width:${(b.w / cx) * 100}%;height:${(b.h / cy) * 100}%`;
   const rotationCss = (box: ShapeBox) => box.rotation ? `;transform:rotate(${box.rotation}deg)` : '';
 
-  const paras = (body: XmlNode | undefined, kind: string, phSize: number | undefined, bullets: boolean, phAlgn?: string): string => {
+  // `at`: the paragraph levels' style (`levels`); `shapeColor`: the colour the shape's box has. A level with another colour
+  // sets its own on its paragraph, unless the shape's style fixes the colour (`fixed`, its fontRef).
+  const paras = (body: XmlNode | undefined, partRels: Rels, kind: string, at: (lvl: number) => LevelStyle, bullets: boolean, shapeColor?: string, fixed = false): string => {
     if (!body) return '';
     let h = '';
-    const listSize = find(child(body, 'lstStyle'), 'defRPr')?.attrs.sz;
     // Numbered lists: the running number of each level, and the kind of list it counts.
     const counts = new Map<number, { n: number; list: string }>();
     for (const p of kids(body, 'p')) {
       const pPr = child(p, 'pPr');
       const lvl = Math.min(8, Math.max(0, Math.floor(Number(pPr?.attrs.lvl)) || 0)); // PowerPoint has nine levels
-      const algn = pPr?.attrs.algn ?? find(child(body, 'lstStyle'), `lvl${lvl + 1}pPr`)?.attrs.algn ?? phAlgn ?? (kind === 'other' ? undefined : defAlgn(kind, lvl));
-      const base = Number(listSize ?? phSize ?? defSize(kind, lvl) ?? 1800);
+      const level = at(lvl);
+      const algn = pPr?.attrs.algn ?? level.algn;
+      const base = level.size ?? 1800;
+      const levelColor = !fixed && level.color && level.color !== shapeColor ? level.color : undefined;
       let inner = '';
       let first: number | undefined;
       for (const r of p.children) {
@@ -1281,17 +1336,23 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const rPr = child(r, 'rPr');
         const size = rPr?.attrs.sz ? Number(rPr.attrs.sz) : base;
         first ??= size;
+        // The run names its link; the address is in the slide's rels part. A jump to another slide stays text.
+        const click = child(rPr, 'hlinkClick');
+        const target = partRels.get(click?.attrs.id ?? '')?.target ?? '';
+        const href = contentHref(target) && !target.startsWith('#') ? target : '';
         const css: string[] = [];
         // <p> carries the first run's font-size (for bullets), so compare each run against `first`, not `base`.
         if (size !== first) css.push(`font-size:${fs(size)}`);
         if (isOn(rPr?.attrs.b)) css.push('font-weight:700');
         if (isOn(rPr?.attrs.i)) css.push('font-style:italic');
-        const lines = [rPr?.attrs.u && rPr.attrs.u !== 'none' ? 'underline' : '', /^(?:sng|dbl)Strike$/.test(rPr?.attrs.strike ?? '') ? 'line-through' : ''].filter(Boolean);
+        const lines = [href || (rPr?.attrs.u && rPr.attrs.u !== 'none') ? 'underline' : '', /^(?:sng|dbl)Strike$/.test(rPr?.attrs.strike ?? '') ? 'line-through' : ''].filter(Boolean);
         if (lines.length) css.push(`text-decoration:${lines.join(' ')}`);
-        const c = color(rPr);
+        // A link has the theme's link colour, unless the author chose to keep the text's own (`hlinkClr` "tx").
+        const c = href && find(click, 'hlinkClr')?.attrs.val !== 'tx' ? scheme.hlink : color(rPr);
         if (c) css.push(`color:${c}`);
         const text = esc(child(r, 't')?.text ?? '');
-        inner += css.length ? `<span style="${esc(css.join(';'))}">${text}</span>` : text;
+        if (href) inner += `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" style="${esc(css.join(';'))}">${text}</a>`;
+        else inner += css.length ? `<span style="${esc(css.join(';'))}">${text}</span>` : text;
       }
       const auto = child(pPr, 'buAutoNum');
       let bu = child(pPr, 'buChar')?.attrs.char;
@@ -1314,7 +1375,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
       }
       const hasBullet = inner.trim() && (bu || (bullets && !child(pPr, 'buNone') && kind !== 'title'));
       const end = child(p, 'endParaRPr')?.attrs.sz;
-      const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn === 'just' ? 'text-align:justify' : '', lvl || hasBullet ? `padding-left:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
+      const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, levelColor ? `color:${levelColor}` : '', algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn === 'just' ? 'text-align:justify' : '', lvl || hasBullet ? `padding-left:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
       h += `<p style="${esc(style)}">${hasBullet ? `${esc(bu ?? '•')} ` : ''}${inner || '&#8203;'}</p>`;
     }
     return h;
@@ -1327,7 +1388,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const ph = find(child(n, 'nvSpPr'), 'ph');
         // A layout's or master's placeholders are empty frames on the slide itself; only their other shapes show.
         if (!isSlide && ph) continue;
-        const info = ph ? lookup(ph) : {};
+        const info = ph ? lookup(ph) : { lists: [] };
         const box = xfrmOf(n) ?? info.box;
         const body = child(n, 'txBody');
         const spPr = child(n, 'spPr');
@@ -1340,10 +1401,12 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         if (!box || (!body && !fill)) continue;
         const kind = ph ? (/title/i.test(ph.attrs.type ?? '') ? 'title' : 'body') : 'other';
         const anchor = find(body, 'bodyPr')?.attrs.anchor ?? info.anchor ?? (kind === 'title' ? 'ctr' : 't');
-        const text = paras(body, kind, info.size, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? ''), info.algn);
+        const at = levels(body, kind, info.lists);
         // A shape's own text colour from its style (e.g. white on a filled shape).
         const fontRef = child(child(n, 'style'), 'fontRef');
-        const fontColor = (fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined) ?? info.color ?? (ph ? defColor(kind) : undefined);
+        const refColor = fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined;
+        const fontColor = refColor ?? at(0).color;
+        const text = paras(body, partRels, kind, at, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? ''), fontColor, !!refColor);
         if (!text.replace(/<[^>]+>|&#8203;/g, '').trim() && !fill) continue;
         // A text box made with one click and typing never breaks its lines: one longer than the box runs past it, on both
         // sides when it is centred and on the left when it is aligned right.
@@ -1396,7 +1459,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
             const n = (v: string | undefined) => Math.min(100, Math.max(1, Math.floor(Number(v)) || 1));
             const span = `${tc.attrs.gridSpan ? ` colspan="${n(tc.attrs.gridSpan)}"` : ''}${tc.attrs.rowSpan ? ` rowspan="${n(tc.attrs.rowSpan)}"` : ''}`;
             const bg = color(child(tc, 'tcPr'));
-            t += `<td${span}${bg ? ` style="background:${esc(bg)}"` : ''}>${paras(child(tc, 'txBody'), 'other', 1400, false)}</td>`;
+            t += `<td${span}${bg ? ` style="background:${esc(bg)}"` : ''}>${paras(child(tc, 'txBody'), partRels, 'other', levels(child(tc, 'txBody'), 'other', [], { size: 1400 }), false)}</td>`;
           }
           t += '</tr>';
         }
@@ -1446,18 +1509,19 @@ export function failedPage(name: string, why: string, shim: string): string {
 }
 
 /** The page for an Office or CSV file's bytes (PDF has its own, `pdfPage`). Never throws: a broken file gets a page that says so. */
-export async function documentPage(kind: string, name: string, buf: Buffer, shim: string): Promise<string> {
+export async function documentPage(kind: string, name: string, buf: Buffer, shim: string, languages: readonly string[] = []): Promise<string> {
   let html: string;
   try {
     if (kind === 'xlsx') html = xlsxPage(name, buf, shim);
     else if (kind === 'pptx') html = pptxPage(name, buf, shim);
     else if (kind === 'csv' || kind === 'tsv') {
-      // The encoding rule of the to-do import (csvText): a byte order mark, else UTF-8, else Windows-1252 as Excel on
-      // Windows saves "CSV (Comma delimited)". The separator guess reads only ASCII (separators, quotes, line ends),
+      // The encoding rule of the to-do import (csvText): a byte order mark, else UTF-8, else the code page of the
+      // viewer's language (`languages`, from the request's Accept-Language) or Windows-1252 as Excel on Windows saves
+      // "CSV (Comma delimited)". The separator guess reads only ASCII (separators, quotes, line ends),
       // which reads the same in all of them, so the sample may be decoded on its own.
       const sample = buf.subarray(0, 4096);
-      const sep = kind === 'tsv' ? '\t' : guessSep(csvText(sample), sample.length < buf.length);
-      html = delimitedPage(name, csvText(buf), sep, shim);
+      const sep = kind === 'tsv' ? '\t' : guessSep(csvText(sample, languages), sample.length < buf.length);
+      html = delimitedPage(name, csvText(buf, languages), sep, shim);
     } else html = legacyPage(name, shim);
   } catch (e) {
     html = failedPage(name, (e as Error).message || String(e), shim);

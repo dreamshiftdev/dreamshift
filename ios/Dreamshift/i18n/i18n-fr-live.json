@@ -102,7 +102,7 @@
   "Errors and limits": "Erreurs et limites",
   "Errors and logs": "Erreurs et journaux",
   "Performance": "Performances",
-  "Measured by this phone, at most once a day. Goes along with Errors and logs.": "Mesuré par ce téléphone, au maximum une fois par jour. Accompagne « Erreurs et journaux ».",
+  "Measured by this phone. Goes along with Errors and logs.": "Mesuré par ce téléphone. Accompagne « Erreurs et journaux ».",
   "Every change as it is merged, for the people who build Dreamshift": "Chaque modification dès sa fusion, pour celles et ceux qui développent Dreamshift",
   "Everyone of the server can update it now.": "Tous les membres du serveur peuvent désormais le mettre à jour.",
   "{biometry} requests: protected accounts, your computer, logins, cards, SMS codes, passkeys": "Demandes {biometry} : comptes protégés, votre ordinateur, identifiants, cartes, codes SMS, clés d’accès",

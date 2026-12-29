@@ -38,7 +38,24 @@ object Cards {
         for (e in events.asReversed()) {
             if (e.hidden != null) continue
             if (movesOn(e)) return null
-            if (e.kind == "done") return if (e.chosen == null && e.chosenMany.isNullOrEmpty() && e.closed == null) e else null
+            if (e.kind == "done") return if (e.chosen == null && e.chosenMany.isNullOrEmpty() && e.closed == null && e.deciding != true) e else null
+        }
+        return null
+    }
+
+    /** A done card that stands: not rewound, not one the orchestrator still decides on (`deciding`) nor one it turned
+     *  back (`turnedBack`, "Not done yet"). Only such a card is the done report: it closes a bug-report offer before it
+     *  and ends a decision stack's watch. `doneStands` in shared/items/chatitem.ts. */
+    fun doneStands(e: ChatEvent): Boolean = e.kind == "done" && e.hidden == null && e.deciding != true && e.turnedBack != true
+
+    /** The question card the priority banner's quick answer takes: the newest open one (`askIsOpen`), unless the done
+     *  report or an error came after it (rewound events, a question still deciding and a done card that does not stand
+     *  are passed over; web/dock.ts `peekEventOf`, the "peek" cases of web/dock.cases.json). */
+    fun peekAsk(events: List<ChatEvent>): ChatEvent? {
+        for (e in events.asReversed()) {
+            if (e.hidden != null) continue
+            if (askIsOpen(e)) return e
+            if (doneStands(e) || e.kind == "error") return null
         }
         return null
     }
@@ -55,8 +72,8 @@ object Cards {
         return (0 until maxOf(last, 0)).map { events[it] }.filter { askIsOpen(it) && it.proposal == null }.map { it.id }.toSet()
     }
 
-    /** Open bug-report offer cards (`proposal.kind == "bug"`) superseded by a later `done` card or by a person's direct
-     *  message while no plain question card consumed that message (web/dock.ts `supersededBugOffers`). */
+    /** Open bug-report offer cards (`proposal.kind == "bug"`) superseded by a later done report (`doneStands`) or by a
+     *  person's direct message while no plain question card consumed that message (web/dock.ts `supersededBugOffers`). */
     fun supersededBugOffers(events: List<ChatEvent>): Set<String> {
         val out = mutableSetOf<String>()
         var waitingPlain = mutableListOf<ChatEvent>()
@@ -77,7 +94,7 @@ object Cards {
                     else if (e.proposal?.kind == "bug" && askIsOpen(e)) openBugs += e.id
                 }
                 e.kind == "activity" && e.act == "remind" -> waitingPlain.removeAll { it.answered == true }
-                e.kind == "done" -> {
+                doneStands(e) -> {
                     out += openBugs
                     openBugs.clear()
                     waitingPlain.clear()
@@ -199,7 +216,7 @@ object Cards {
     private val NOT_ASKING = Regex("```[\\s\\S]*?```|`[^`]*`|https?://\\S+")
 
     /** A question mark outside code and links: the message asks something (web/dock.ts `asksSomething`). */
-    fun asksSomething(text: String): Boolean = NOT_ASKING.replace(text, "").contains('?')
+    fun asksSomething(text: String): Boolean = TextIn.plain(NOT_ASKING.replace(text, "")).any { it == '?' || it == '\u061F' }
 
     /**
      * A side question while a choice card is open (web/dock.ts `sideQuestion`): it asks something, picks none of the
@@ -363,25 +380,29 @@ object Cards {
 
     private val CODE = Regex("`[^`\n]*`")
 
-    /** Without `*`, backticks and `_`/`__` emphasis, and a link as its text (web/headline.ts `noMarks`, the cases of
-     *  web/headline.cases.json). Inline code keeps every sign it holds, only its backticks go: `__init__.py` stays
-     *  "__init__.py". */
+    /** Without `*`/`_` emphasis, a list's mark (`*`, `-`, `+`), lone backticks, and a link as its text (web/headline.ts `noMarks`, the
+     *  cases of web/headline.cases.json). A `*` without its pair (`*.tmp`) stays, and inline code keeps every sign it
+     *  holds, only its backticks go: `__init__.py` stays "__init__.py". */
     internal fun unmark(raw: String): String {
         // A code span stays as it is; a link (or an image) becomes its text, which may hold code: [`user_id`](url).
-        val text = raw.replace(LINK_OR_CODE, "$1$2")
-        val out = StringBuilder()
-        var at = 0
-        for (m in CODE.findAll(text)) {
-            out.append(text.substring(at, m.range.first).replace(EMPHASIS, "$1$3").replace(MARKS, ""))
-            out.append(m.value, 1, m.value.length - 1)
-            at = m.range.last + 1
-        }
-        out.append(text.substring(at).replace(EMPHASIS, "$1$3").replace(MARKS, ""))
-        return out.toString()
+        // Code spans stand in as \u0000<n>\u0000 while the pairs go, so a pair around code ("**`npm test`**") goes too.
+        val code = mutableListOf<String>()
+        val held = raw.replace(LIST_STAR, "").replace(LINK_OR_CODE, "$1$2")
+            .replace(CODE) { m -> code.add(m.value.substring(1, m.value.length - 1)); "\u0000${code.size - 1}\u0000" }
+        return STARS.fold(unpair(held, EMPHASIS)) { s, re -> unpair(s, re) }.replace("`", "")
+            .replace(HELD) { m -> code.getOrNull(m.groupValues[1].toInt()) ?: m.value }
+    }
+
+    private tailrec fun unpair(s: String, re: Regex): String {
+        val t = s.replace(re, "$1$3")
+        return if (t == s) s else unpair(t, re)
     }
 
     private val LINK_OR_CODE = Regex("""(`[^`\n]*`)|!?\[((?:[^\[\]`\n]|`[^`\n]*`)*)\]\((?:[^()\n]|\([^()\n]*\))*\)""")
     private val EMPHASIS = Regex("""(^|[^\p{L}\p{N}_])(__?)(?=\S)(.+?)(?<=\S)\2(?![\p{L}\p{N}_])""")
-    private val MARKS = Regex("[*`]")
+    /** `*`/`**`/`***` pairs, inside a word too, longest first (web/headline.ts STARS). */
+    private val STARS = listOf(3, 2, 1).map { n -> Regex("""(^|[^*])(\*{$n})(?=[^\s*])(.+?)(?<=[^\s*])\*{$n}""") }
+    private val HELD = Regex("\u0000(\\d+)\u0000")
+    private val LIST_STAR = Regex("""(?m)^[ \t]*[*+-][ \t]+""")
     private val LINE_MARK = Regex("""^\s*(?:>\s*|#{1,6}(?:\s+|$))*""")
 }

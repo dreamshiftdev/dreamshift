@@ -14,7 +14,8 @@ import { Badge, Button, Empty, Highlight, InfoTip, Notice, Progress, SearchEmpty
 import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type SwitchMode, type Task, type Use, type UsageWindow } from './api.ts';
 import { record } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
-import { AUTO_PICK, isAutoPick, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
+import { isAutoPick, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
+import { taskPick } from './defaultModel.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
@@ -29,9 +30,9 @@ import { SecretLink } from './secretlink.tsx';
 import { ProviderCard, type KeyHint } from './ProviderCard.tsx';
 import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
-import { serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
+import { serverText, uiLocale, t, useT, whenAt, plural } from './i18n.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
-import { inOverlay } from './typing.ts';
+import { inOverlay, escUsed } from './typing.ts';
 import { accountLabel, agentIdOf, capHit, statusLoader } from './provideraccount.ts';
 import { inUseFromStatuses, rowInUse, type InUse } from './inuse.ts';
 import { roomOf } from './suborder.ts';
@@ -400,7 +401,7 @@ export function AccountSwitch({
     onClose();
     (first ? first() : Promise.resolve())
       .then(() => api.useForNew(agent, account))
-      .then((r) => (setPreferred({ agent, account }), setUse(r.use), load(), void refreshModels(), onSwitched(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}` : ''}`)))
+      .then((r) => (setPreferred({ agent, account }), setUse(r.use), load(), void refreshModels(), onSwitched(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${plural('{n} chat goes on.', '{n} chats go on.', r.resumed)}` : ''}`)))
       .catch((e) => (load(), void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
   };
   const pickAccount = (a: Account) => {
@@ -537,7 +538,7 @@ export function AccountSwitch({
     onClose();
     api
       .use(p.id, model)
-      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}`)))
+      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${plural('{n} chat goes on.', '{n} chats go on.', r.resumed)}`)))
       .catch((e) => (void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
   };
 
@@ -550,7 +551,16 @@ export function AccountSwitch({
   };
 
   useEffect(() => {
-    if (googleLogin.dialog || codexLogin.dialog || emailFor || choose || adding || keyFor || newEmail !== null) return;
+    if (googleLogin.dialog || codexLogin.dialog || emailFor || adding || keyFor || newEmail !== null) return;
+    if (choose) {
+      const onEsc = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || keyAway() || inOverlay(e)) return;
+        escUsed(e);
+        setChoose(null);
+      };
+      window.addEventListener('keydown', onEsc, true);
+      return () => window.removeEventListener('keydown', onEsc, true);
+    }
     const onKey = (e: KeyboardEvent) => {
       if (keyAway() || rowMenuOpen() || inOverlay(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -707,8 +717,7 @@ export function AccountSwitch({
             onChange={(e) => setNewEmail(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
+                escUsed(e);
                 setNewEmail(null);
               }
             }}
@@ -867,17 +876,11 @@ export function AccountSwitch({
         title="AI providers" // i18n-ignore: SetTitle translates it
         sub={
           noModel && noModel === waiting
-            ? waiting > 1
-              ? tr('No AI model is connected yet, so {n} chats wait. Connect one below, then reply to go on.', { n: waiting })
-              : tr('No AI model is connected yet, so 1 chat waits. Connect one below, then reply to go on.')
+            ? plural('No AI model is connected yet, so 1 chat waits. Connect one below, then reply to go on.', 'No AI model is connected yet, so {n} chats wait. Connect one below, then reply to go on.', waiting)
             : loginExpired && loginExpired === waiting
-              ? waiting > 1
-                ? tr('The Claude login expired, so {n} chats wait. Sign in again (S on the account) or pick another account, then reply to go on.', { n: waiting })
-                : tr('The Claude login expired, so 1 chat waits. Sign in again (S on the account) or pick another account, then reply to go on.')
+              ? plural('The Claude login expired, so 1 chat waits. Sign in again (S on the account) or pick another account, then reply to go on.', 'The Claude login expired, so {n} chats wait. Sign in again (S on the account) or pick another account, then reply to go on.', waiting)
               : waiting
-                ? waiting > 1
-                  ? tr('{n} chats wait for a usage limit. Pick an account or a model and they go on.', { n: waiting })
-                  : tr('{n} chat waits for a usage limit. Pick an account or a model and it goes on.', { n: waiting })
+                ? plural('{n} chat waits for a usage limit. Pick an account or a model and it goes on.', '{n} chats wait for a usage limit. Pick an account or a model and they go on.', waiting)
                 : providersOnly
                   ? tr('Google Antigravity, OpenAI Codex, OpenRouter, local models or a custom endpoint. Pick one and new chats run on it.')
                   : tr('New chats run on the account or provider you pick.')
@@ -932,7 +935,7 @@ export function AccountSwitch({
             onChange={(e) => setKeyValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') (e.preventDefault(), saveKey());
-              else if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), setKeyFor(null));
+              else if (e.key === 'Escape') (escUsed(e), setKeyFor(null));
             }}
             placeholder={tr('Your {name} key ({key})', { name: keyFor.name, key: keyFor.key ?? '' })}
             autoComplete="off"
@@ -972,7 +975,7 @@ export function AccountSwitch({
         <CloseButton onClose={() => !busy && onClose()} />
       </div>
         {choose && (
-          <div className="acct-models">
+          <div className="acct-models" onMouseDown={(e) => e.target === e.currentTarget && setChoose(null)}>
             <ModelPicker
               className="pick"
               models={models}
@@ -1004,14 +1007,12 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
             incognito={task.incognito}
             place={task.place}
             auto
-            current={task.route ? AUTO_PICK : { provider: task.provider ?? 'claude', model: task.model }}
+            current={taskPick(task)}
             onClose={onClose}
             onPick={(m) => {
               // Instant: closes and says so at once; a failure is flashed.
               onDone(tr('Model: {model}.', { model: modelName(models, providers, m) }));
-              const was = task.route ? { provider: 'auto', model: 'auto' } : { provider: task.provider ?? 'claude', model: task.model };
-              record(tr('Model {model} for “{title}”', { model: modelName(models, providers, m), title: task.title.slice(0, 40) }), () => api.setModel(task.id, was.provider, was.model));
-              api.setModel(task.id, m.provider, m.model).catch((e) => onDone(tr('Could not change the model: {error}', { error: (e as Error).message })));
+              api.setModel(task.id, m.provider, m.model, taskPick(task)).catch((e) => onDone(tr('Could not change the model: {error}', { error: (e as Error).message })));
             }}
           />
         </div>
@@ -1175,7 +1176,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   const inputRef = useRef<HTMLInputElement>(null);
   const q = custom.trim().toLowerCase();
   // Autocomplete: "2d" → In 2 days; an unclear "2" or "fri 3" lists every reading, each with its time.
-  const typed = useMemo(() => (q ? suggestWhen(q, now) : []), [q, now]);
+  const typed = useMemo(() => (q ? suggestWhen(q, now, 8, tr, uiLocale()) : []), [q, now, tr]);
   type Row = { key: string; label: string; hint: string; run: () => void };
   const rows = useMemo(() => {
     const out: Row[] = typed.map((t, i) => ({ key: `typed-${i}`, label: t.label, hint: whenAt(t.at, now), run: () => onPick(t.at) }));
@@ -1204,6 +1205,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
       // ⌘ (Ctrl outside the Mac) keys belong to the app; Ctrl+N/P/J/K move the pick only on the Mac, where Ctrl is free.
       if (modKey(e) || e.altKey) return;
       if (e.key === 'Escape') {
+        escUsed(e);
         if (custom) setCustom('');
         else onClose();
       } else if (e.key === 'ArrowDown' || (e.ctrlKey && (e.key === 'n' || e.key === 'j')) || (e.key === 'Tab' && !e.shiftKey))

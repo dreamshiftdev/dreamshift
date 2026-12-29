@@ -13,9 +13,9 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, ITALIC_UNDER, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, unbold, type Channel } from './channels.ts';
-import { serverTextIn } from '../web/i18n/server.ts';
-import { clip } from '../web/imagerefs.ts';
+import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, ITALIC_UNDER, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, unbold, type Channel, type InMsg } from './channels.ts';
+import { UI_LANGUAGES, serverTextIn } from '../web/i18n/server.ts';
+import { clip } from '../shared/text/clip.ts';
 
 /** The bot's command menu (setMyCommands); the app's other languages come from web/i18n/<language>/server.ts. */
 const TG_COMMANDS = [
@@ -202,9 +202,10 @@ async function connect(person: string | null) {
         // Long polling and a webhook exclude each other: a webhook left from elsewhere would block getUpdates.
         await call(sec.token, 'deleteWebhook', {});
         await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS }).catch(() => {});
-        // Telegram shows the menu in the language of the person's Telegram app: each of the app's languages gets its own.
-        for (const lang of ['de', 'es', 'fr'] as const) {
-          await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn(lang, c.description) })), language_code: lang }).catch(() => {});
+        // Telegram shows the menu in the language of the person's Telegram app: each of the app's languages gets its own
+        // (shared/i18n/languages.json; Telegram takes the two-letter code without a region).
+        for (const { code } of UI_LANGUAGES.filter((l) => l.code !== 'en')) {
+          await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn(code, c.description) })), language_code: code.split('-')[0] }).catch(() => {});
         }
         conn.state = 'connected';
         conn.error = undefined;
@@ -238,7 +239,6 @@ async function connect(person: string | null) {
 }
 
 async function download(token: string, f: TgFile): Promise<Buffer> {
-  if ((f.file_size ?? 0) > 20_000_000) throw new Error('file too big for a bot (20 MB)');
   const info = await call<{ file_path: string }>(token, 'getFile', { file_id: f.file_id });
   const r = await fetch(`${API()}/file/bot${token}/${info.file_path}`);
   if (!r.ok) throw new Error(`Telegram file: ${r.status}`);
@@ -287,14 +287,16 @@ async function update(person: string | null, token: string, u: TgUpdate) {
   if (who === 'joined') return say(person, ownWords(person, 'Linked. This chat is your Dreamshift agent now. Write or send a voice note to start. /help shows the commands.'), [], { via: telegramChannel });
   let audio: Buffer | undefined;
   const got: string[] = [];
-  // A file that cannot be loaded (over 20 MB) never takes the message and its caption with it.
-  let lost = false;
-  const load = (file: TgFile) =>
-    download(token, file).catch((e) => {
+  // A file that cannot be loaded (over the bot's 20 MB) never takes the message and its caption with it.
+  let lost: InMsg['lostFile'] = false;
+  const load = async (file: TgFile) => {
+    if (overMaxFile(telegramChannel, file.file_size)) return void (lost = 'big');
+    return download(token, file).catch((e) => {
       console.error(`[telegram] ${key}: ${(e as Error).message}`);
-      lost = true;
+      lost ||= 'failed';
       return undefined;
     });
+  };
   const voice = m.voice ?? m.audio;
   if (voice) audio = await load(voice);
   const photo = m.photo?.length ? m.photo[m.photo.length - 1] : undefined;
@@ -323,7 +325,8 @@ export const telegramChannel: Channel = {
   format: toTelegram,
   maxLen: 3800,
   buttons: true,
-  lostFileNote: '⚠️ Dreamshift could not load a file from your message (a bot gets files up to 20 MB).',
+  // A bot gets files up to 20 MB from Telegram.
+  maxFile: 20_000_000,
   async send(person, msg) {
     const sec = files.secret(person);
     const chat = files.read(person).chatId;

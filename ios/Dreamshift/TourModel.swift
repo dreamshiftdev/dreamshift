@@ -13,7 +13,7 @@ enum TourModel {
     /// Who makes each ACP agent (web/vendors.ts `AGENT_VENDOR`); an unknown agent counts as open source.
     static let agentVendor: [String: String] = [
         "kiro": "amazon", "opencode": "open", "cursor": "cursor", "gemini": "google", "github-copilot-cli": "github", // i18n-ignore: ids
-        "pi-acp": "open", "muse-code": "meta", "goose": "open", "qwen-code": "alibaba", "grok-build": "xai", "devin": "cognition", // i18n-ignore: ids
+        "muse-code": "meta", "goose": "open", "qwen-code": "alibaba", "grok-build": "xai", "devin": "cognition", // i18n-ignore: ids
     ]
     /// The vendors in web/vendors.ts `VENDORS` order, with their labels (brand names; "Open source" is translated where shown).
     static let vendors: [(id: String, label: String)] = [
@@ -40,6 +40,7 @@ enum TourModel {
     /// The name key of web/vendors.ts `nameKey`: lower case, no spaces.
     static func nameKey(_ s: String) -> String { s.lowercased().filter { !$0.isWhitespace } }
 
+    /// COMPAT-UNTIL 2027-07-12: older servers without installable (offer it)
     /// An agent the tour may offer: on this machine, or one Dreamshift can install (an older server says nothing: offer it).
     static func offered(_ e: CatalogEntry) -> Bool { e.installed == true || e.installable != false }
 

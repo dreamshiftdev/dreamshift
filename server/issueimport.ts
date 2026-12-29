@@ -8,11 +8,12 @@
 // the server's key, which reads the whole workspace (then only an admin imports); GitHub with the person's own `gh`
 // login, run as them; a CSV file is what the person uploads. People are matched by email, GitHub login or name.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { linearKeyFor } from './linear.ts';
-import { importIssues, importedCount, openImported, personByRef, type ImportedIssue } from './issues.ts';
+import { importIssues, importUpdates, importedCount, openImported, personByRef, type ImportedIssue } from './issues.ts';
 import { DATA_DIR } from './store.ts';
 import { getPerson, isMultiplayer, listPeople, type Person } from './people.ts';
 import { githubLogin, githubLoginNow } from './github.ts';
@@ -22,8 +23,9 @@ import { cleanEnv } from './env.ts';
 import type { IssueStatus } from '../web/issues.ts';
 import { personZone } from './cronzone.ts';
 import { wallOf } from '../web/wallclock.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { csvSeparator } from './csvsep.ts';
+import { plainInput } from '../web/textin.ts';
 
 export type ImportResult = { added: number; updated: number; skipped: number; groups: string[] };
 
@@ -73,7 +75,6 @@ export function statusOf(state: { name: string; type: string }): IssueStatus {
 export function fromLinear(n: LinearNode, personOf: (email: string) => string | null): ImportedIssue {
   const labelColors: Record<string, string> = {};
   const labels = n.labels.nodes.map((l) => {
-    // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
     const name = clip(l.parent?.name ? `${l.parent.name}: ${l.name}` : l.name, 30);
     if (l.color) labelColors[name] = l.color;
     return name;
@@ -207,7 +208,7 @@ export function priorityFromLabels(labels: string[]): number {
 /** One GitHub issue of `repo` ("owner/name") as ours. */
 export function fromGithub(repo: string, g: GithubIssue, personOf: (login: string) => string | null): ImportedIssue {
   const name = repo.split('/')[1] ?? repo;
-  // clip, not slice (the color is keyed by the same cut name): no label name ends in half an emoji.
+  // The color is keyed by the same cut name.
   const labels = g.labels.map((l) => clip(l.name, 30));
   const labelColors = Object.fromEntries(g.labels.filter((l) => l.color).map((l) => [clip(l.name, 30), l.color!]));
   const assignee = g.assignees.map(personOf).find((p) => p) ?? null;
@@ -367,7 +368,7 @@ const HEADERS: Record<CsvField, string[]> = {
   notes: ['description', 'notes', 'card description', 'task content', 'content', 'body', 'details'],
   created: ['created', 'created at', 'created date', 'date created', 'created on'],
   group: ['project', 'team', 'board name', 'board', 'project name', 'projects', 'space'],
-  completed: ['completed at', 'completed', 'done', 'closed', 'resolved', 'date done', 'archived'],
+  completed: ['completed at', 'completed', 'done', 'closed', 'resolved', 'date done', 'due complete', 'archived'],
   url: ['url', 'link', 'card url', 'task url', 'issue url'],
 };
 
@@ -409,7 +410,8 @@ export function csvColumns(header: string[]): Partial<Record<CsvField, number[]>
 }
 
 /** A status or priority cell as the tables below write it: lower case, straight apostrophe, `_` and `-` as spaces. */
-const cellKey = (s: string) => s.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/[\s_-]+/g, ' ');
+// Full-width letters and digits from a Chinese or Japanese spreadsheet read as ASCII (web/textin.ts).
+const cellKey = (s: string) => plainInput(s).trim().toLowerCase().replace(/[’‘]/g, "'").replace(/[\s_-]+/g, ' ');
 
 /** The standard statuses Jira, Linear, Asana, ClickUp, Trello, Notion and GitHub Projects export → ours. A team's own
  *  status names are not guessed: anything else is To do. */
@@ -426,6 +428,16 @@ const STATUSES: Record<string, IssueStatus> = {
 export function csvStatus(s: string): IssueStatus {
   const v = cellKey(s);
   return Object.hasOwn(STATUSES, v) ? STATUSES[v] : 'todo';
+}
+
+/** A ticked box in a checkbox column: Yes (Notion), TRUE (Excel, Google Sheets), checked (Airtable), 1 (against 0). */
+const TICKS = new Set(['yes', 'true', 'checked', '1']);
+
+/** A completion cell (Completed At, Resolved, Done): done when it is a date, reads as done in STATUSES or is a tick.
+ *  Anything else stays open: Jira's "Unresolved", a "-", "No", an unticked box. */
+function csvDone(s: string): boolean {
+  const v = s.trim();
+  return !!v && (TICKS.has(cellKey(v)) || csvStatus(v) === 'done' || csvDate(v) !== null || csvDate(v, true) !== null);
 }
 
 /** The standard priorities of the same tools → 1 urgent … 4 low (Linear's scale); 0 none for anything else. */
@@ -459,7 +471,7 @@ const NUMERIC_DATE = /^(\d{1,2})([/-])(\d{1,2})\2(\d{2,4})/;
 export function dayFirstDates(cells: string[]): boolean {
   let dayFirst = false;
   for (const cell of cells) {
-    const match = NUMERIC_DATE.exec(cell.trim());
+    const match = NUMERIC_DATE.exec(plainInput(cell).trim());
     if (!match) continue;
     const [first, second, year] = [match[1], match[3], match[4]].map(Number);
     // Only a real date can decide the order. A valid US date still wins in a mixed column.
@@ -504,7 +516,8 @@ function writtenDay(v: string, dayFirst: boolean): string | null {
  *  "Dec 16, 2026 11:30 PM EST") and a Unix time in ms or s (ClickUp's Due Date and Date Created) give the day that
  *  instant is in `tz` (the person's zone, personZone; the service's own without one). Null for anything else. */
 export function csvDate(s: string, dayFirst = false, tz?: string | null): string | null {
-  const v = s.trim();
+  // "２０２６－１２－１６" from a Chinese or Japanese spreadsheet reads like its ASCII form (web/textin.ts).
+  const v = plainInput(s).trim();
   if (/^\d{10}(?:\d{3})?$/.test(v)) {
     // ClickUp keeps a day without a time at 4:00 where the person set it: in UTC that is still the day before for
     // anyone more than 4 hours east, so a server reads the day in the person's zone (#4696).
@@ -551,6 +564,10 @@ export const listCell = (cell: string): string => {
   return c.startsWith('[') && c.endsWith(']') ? c.slice(1, -1) : c;
 };
 
+// Trello writes a label's colour behind its name: "Bug (red)", "Later (yellow_dark)". Only its own colours go, so
+// "Docs (internal)" stays.
+const TRELLO_COLOR = / \((?:green|yellow|orange|red|purple|blue|sky|lime|pink|black)(?:_(?:light|dark))?\)$/;
+
 /** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project; `tz`: the
  *  person's time zone, for Unix times (csvDate). */
 export function fromCsv(rows: string[][], name: string, personOf: (cell: string) => string | null = personByCell(), tz?: string | null): { items: ImportedIssue[]; columns: Partial<Record<CsvField, string>> } {
@@ -580,16 +597,13 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
       if (group) break;
     }
     const groupName = clip(group, 60) || fileGroup;
-    const completed = (col.completed ?? []).some((i) => {
-      const v = (r[i] ?? '').trim();
-      return !!v && !/^(false|no|n|off|unchecked|0)$/i.test(v);
-    });
+    const completed = (col.completed ?? []).some((i) => csvDone(r[i] ?? ''));
     let status = csvStatus(cell(r, 'status'));
     if (completed && status !== 'canceled') status = 'done';
     const email = col.assignee?.[1];
     const assignee = personOf(listCell(cell(r, 'assignee'))) ?? (email === undefined ? null : personOf(listCell(r[email] ?? '')));
     if (status === 'todo' && !assignee) status = 'backlog';
-    const labels = [...new Set((col.labels ?? []).flatMap((i) => listCell(r[i] ?? '').split(/[,;|]/).map((l) => clip(l.trim(), 30)).filter(Boolean)))];
+    const labels = [...new Set((col.labels ?? []).flatMap((i) => listCell(r[i] ?? '').split(/[,;|]/).map((l) => clip(l.trim().replace(TRELLO_COLOR, ''), 30)).filter(Boolean)))];
     const due = csvDate(cell(r, 'due'), dueDayFirst, tz);
     const created = csvDate(cell(r, 'created'), createdDayFirst, tz);
     const notes = cell(r, 'notes');
@@ -621,7 +635,7 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
   return { items, columns };
 }
 
-export type CsvPreview = { columns: Partial<Record<CsvField, string>>; rows: number; open: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
+export type CsvPreview = { columns: Partial<Record<CsvField, string>>; rows: number; open: number; /** to-dos here already whose status the file changes */ updates: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
 
 /** What a CSV file would bring, without importing (the dialog shows it first). */
 export function previewCsv(text: string, name: string, person: string | null = null): CsvPreview {
@@ -631,6 +645,7 @@ export function previewCsv(text: string, name: string, person: string | null = n
     columns,
     rows: items.length,
     open: open.length,
+    updates: importUpdates(person, items),
     groups: [...new Set(open.map((x) => x.group.name))],
     sample: open.slice(0, 5).map((x) => ({ key: x.key, text: x.text, status: x.status, priority: x.priority, labels: x.labels, ...(x.due ? { due: x.due } : {}), assigned: !!x.assignee })),
   };
@@ -664,9 +679,7 @@ export function recordRun(person: string | null, source: ImportSource, what: str
   const all = readRuns();
   const k = person ?? '';
   all[k] = [{ source, at: Date.now(), what: what.slice(0, 20), ...r }, ...(all[k] ?? [])].slice(0, KEEP);
-  const tmp = `${RUNS()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(all), { mode: 0o600 });
-  fs.renameSync(tmp, RUNS());
+  writeFileAtomic(RUNS(), JSON.stringify(all), { mode: 0o600 });
   return r;
 }
 

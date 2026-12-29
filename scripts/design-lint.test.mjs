@@ -313,14 +313,17 @@ test('loading-static: empty Suspense fallbacks and static loading text are findi
     '<li className="fv-wait">{tr("Searching…")}</li>',
     '<SetRow label={tr("Loading…")} />',
     '<Badge>{tr("Checking…")}</Badge>',
+    '<span className="muted">…</span>',
   ].join('\n')
-  assert.deepEqual(rules('web/x.tsx', bad), ['loading-static', 'loading-static', 'loading-static', 'loading-static', 'loading-static', 'loading-static'])
+  assert.deepEqual(rules('web/x.tsx', bad), ['loading-static', 'loading-static', 'loading-static', 'loading-static', 'loading-static', 'loading-static', 'loading-static'])
   const good = [
     '<Suspense fallback={<PageSkeleton />}><Page /></Suspense>',
     '<p className="muted"><Shimmer>{tr("Loading…")}</Shimmer></p>',
     '<span className="td-shimmer-text">{tr("Loading…")}</span>',
     '<Badge><Shimmer>{tr("Checking…")}</Shimmer></Badge>',
     '<SkeletonRows rows={3} label={tr("Loading…")} />',
+    '<Skeleton shape="block" className="sk-badge" />',
+    '<span className="muted">{name}…</span>',
   ].join('\n')
   assert.deepEqual(rules('web/x.tsx', good), [])
 })

@@ -130,12 +130,13 @@ Chats can also run on other models than Claude, with all of Dreamshift (question
 
 | Provider | Runs on | What the person needs |
 | --- | --- | --- |
-| OpenRouter | Claude Code (Anthropic-compatible API) | a key from openrouter.ai/keys, typed with `taskdesk secret set OPENROUTER_API_KEY` |
+| OpenRouter | Claude Code (Anthropic-compatible API), or Dreamshift's own agent loop | a key from openrouter.ai/keys, typed with `taskdesk secret set OPENROUTER_API_KEY` |
 | OpenAI Codex | the Codex CLI that comes with `@openai/codex-sdk` | sign in with ChatGPT (`S` in `⇧A`), or an OpenAI key (`OPENAI_API_KEY`). On a server the sign-in is a device code: allow it once in ChatGPT › Settings › Security › "Enable device code sign-in for Codex", else ChatGPT stops at the code |
-| Ollama | Claude Code | Ollama 0.14 or newer running (`ollama serve`) and a model pulled (`ollama pull qwen3-coder:30b`) |
-| LM Studio | Claude Code | LM Studio 0.4.1 or newer with the server on (port 1234) |
+| Ollama | Claude Code, or Dreamshift's own agent loop | Ollama 0.14 or newer running (`ollama serve`) and a model pulled (`ollama pull qwen3-coder:30b`) |
+| LM Studio | Claude Code, or Dreamshift's own agent loop | LM Studio 0.4.1 or newer with the server on (port 1234) |
 | Custom endpoint | Claude Code | any Anthropic-compatible address (LiteLLM, a gateway); key optional |
 
+- You can use OpenRouter, Ollama and LM Studio without Claude Code: Dreamshift then runs them on its own agent loop. If Claude Code is installed, it is used instead, unless you set `TASKDESK_OWN_LOOP=1`. The loop does not run on a shared server.
 - Keys stay in the macOS Keychain (service `taskdesk`). Dreamshift only stores the key's name in `~/.taskdesk/providers.json`; Claude Code reads the key through `apiKeyHelper`, so it is never in the agent's environment. **Person:** types the key in the terminal that `Y` (in `⇧A`) opens. Never type it into a chat or a file.
 - Pick a provider row in `⇧A` (number or `↵`), then a model: new chats run on it, and chats stopped by a usage limit move to it and go on. The footer shows "Chats: <model>". Picking the Claude account goes back to Claude.
 - One chat to another model: `⌘⇧M` (or `⌘K` → "Model…", or click the model in the panel). The new provider gets a handover of the chat.
@@ -206,9 +207,11 @@ newest stable release that is out for 3 days (`electron/cuadriver.cjs`: the rele
 against the release's `SHA256SUMS` and GitHub's digests, used only when every program in it is signed by Cua AI, Inc.;
 no script of trycua runs). A driver you installed with trycua's own installer is used too. When you turn on "Run on my computer without
 asking" (Settings › Your computer), your agents get `cua_pc`: they use the apps on this PC in the background, never your
-mouse, keyboard focus or window order. `TASKDESK_CUA=0` turns it off, `TASKDESK_CUA_UPDATE=0` only the updates. On a
-Linux desktop nothing is installed; a `cua-driver` you installed yourself (on the PATH or in `~/.local/bin`) is offered
-the same way.
+mouse, keyboard focus or window order. `TASKDESK_CUA=0` turns it off, `TASKDESK_CUA_UPDATE=0` only the updates. The
+Linux app does the same after your yes to computer use, with the release's Linux tarball (checked against `SHA256SUMS`
+and GitHub's digests) into `~/.local/share/dreamshift/cua-driver`; a `cua-driver` you installed yourself (on the PATH or
+in `~/.local/bin`) is used instead and never touched. On a Wayland desktop Cua Driver sees and uses only apps that run
+under X11 (XWayland).
 
 **Build it yourself** on a Windows PC with Node 22.18+ and pnpm:
 
@@ -378,7 +381,7 @@ Warning: on macOS and Linux, with the lid closed the computer keeps running, als
 open ~/Applications/Taskdesk.app
 ```
 
-The welcome tour starts on the first open, the same on every computer: in the desktop app first "Your agents need a computer that never sleeps" (set up a server or connect to one with its invite link; Windows shows this before any server is set; its "Try the demo" (D), like the start page's, opens the app with sample chats, answered on this computer alone, and ⇧⌘L leaves it). Then a one-minute keyboard demo in the app's own layout with the demo's sample chats (the same as the desktop app's and the phone apps' "Try the demo", `web/demo.json`), until nothing needs you (S skips it). Then it asks for the person's name (agents use it) and how they use Dreamshift (everyday work or software development; this sets the Developer tools switch in Settings › App), installs what Dreamshift needs (on a computer, not on a server), connects a model account (required on a server; on a computer "Connect later" leaves it on the checklist), asks whether agents may use apps on this computer (computer use: on a Mac, and in the desktop app on Windows or Linux once it is on a server; a Mac then shows its two permissions, Windows installs Cua Driver only after a yes) and ends with a launch screen whose main button starts the setup chat. Then the app opens the setup chat with its checklist (⇧S). **Person:** go through it (about 3 minutes).
+The welcome tour starts on the first open, the same on every computer: in the desktop app first "Your agents need a computer that never sleeps" (set up a server or connect to one with its invite link; Windows shows this before any server is set; its "Try the demo" (D), like the start page's, opens the app with sample chats, answered on this computer alone, and ⇧⌘L leaves it). Then a one-minute keyboard demo in the app's own layout with the demo's sample chats (the same as the desktop app's and the phone apps' "Try the demo", `web/demo.json`), until nothing needs you (S skips it). Then it asks for the person's name (agents use it) and how they use Dreamshift (everyday work or software development; this sets the Developer tools switch in Settings › App), installs what Dreamshift needs (on a computer, not on a server), connects a model account (required on a server; on a computer "Connect later" leaves it on the checklist), asks whether agents may use apps on this computer (computer use: on a Mac, and in the desktop app on Windows or Linux once it is on a server; a Mac then shows its two permissions, Windows and Linux install Cua Driver only after a yes) and ends with a launch screen whose main button starts the setup chat. Then the app opens the setup chat with its checklist (⇧S). **Person:** go through it (about 3 minutes).
 
 Check: the tour's agent connection screen says "Your agents can think." Then start one small chat (for example "Tell me which git repos are in ~/Source") and see that it ends with a done card.
 

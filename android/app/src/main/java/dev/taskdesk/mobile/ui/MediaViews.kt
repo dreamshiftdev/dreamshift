@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import dev.taskdesk.mobile.Attachments
 import androidx.compose.ui.window.DialogProperties
 import dev.taskdesk.mobile.Media
+import dev.taskdesk.mobile.WholeFile
 import dev.taskdesk.mobile.api.Api
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -132,18 +133,12 @@ class MediaLoader(private val api: Api?, private val cacheDir: File) {
     }
 
     companion object {
-        /** Writes a download to `target` through a temp file of its own, so two loads of the same media at once never
-         *  write into one file (#5619), and moves it into place only once it is whole. A failed or empty download
-         *  leaves nothing behind. Null when nothing landed. */
+        /** Writes a download to `target` whole (WholeFile: a temp file of its own, so two loads of the same media at
+         *  once never write into one file, #5619). A failed or empty download leaves nothing behind. Null when nothing
+         *  landed; a load that lost the race to another whole one gets that one. */
         fun saveDownload(target: File, write: (java.io.OutputStream) -> Unit): File? {
-            val tmp = File.createTempFile("${target.nameWithoutExtension}.", ".part", target.parentFile)
-            try {
-                tmp.outputStream().use(write)
-                if (tmp.length() == 0L) return null
-                return if (tmp.renameTo(target) || (target.exists() && target.length() > 0)) target else null
-            } finally {
-                tmp.delete()
-            }
+            val landed = WholeFile.write(target) { out -> write(out); out.channel.position() > 0 }
+            return if (landed || (target.exists() && target.length() > 0)) target else null
         }
     }
 }
