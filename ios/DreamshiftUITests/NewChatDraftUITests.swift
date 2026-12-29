@@ -37,11 +37,13 @@ final class NewChatDraftUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Send or clear this draft, then reopen New chat to recover the previous one."].exists)
 
         cancel.tap()
-        let newChat = app.buttons["New chat"].firstMatch
+        // The list's own button in its bar: the first "New chat" button in the tree is the hidden key command (⌘N).
+        let newChat = app.navigationBars.buttons["New chat"].firstMatch
         XCTAssertTrue(newChat.waitForExistence(timeout: 10), "the list's New chat. Screen: \(app.debugDescription)")
+        for _ in 0 ..< 20 where cancel.exists || !newChat.isHittable { usleep(250_000) }
         newChat.tap()
 
-        XCTAssertTrue(box.waitForExistence(timeout: 15), "the draft came back")
+        XCTAssertTrue(box.waitForExistence(timeout: 15), "the draft came back. Screen: \(app.debugDescription)")
         // Only the Runs on row names a place on the form: its value (or label, by iOS version) is the picked one.
         let picked = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Build server' OR value CONTAINS 'Build server'")).firstMatch
         _ = runsOn.waitForExistence(timeout: 15)
