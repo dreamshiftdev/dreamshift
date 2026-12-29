@@ -16,9 +16,8 @@ import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
-import os from 'node:os';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { internalAddress } from './netaddr.ts';
+import { blockedAddress } from './netaddr.ts';
 
 export const MAIL_IMG = '/mailimg/';
 export const MAX_BYTES = 8 * 1024 * 1024;
@@ -52,35 +51,6 @@ export function checkPath(person: string | null, path: string): string | null {
   const want = Buffer.from(sig(person, address));
   const got = Buffer.from(m[1]);
   return got.length === want.length && crypto.timingSafeEqual(got, want) ? address : null;
-}
-
-// Every special-purpose range (IANA registries) and this machine's own addresses: never a place to fetch from.
-// Two lists: a BlockList checks an IPv4 address against IPv6 rules too (as ::ffff:a.b.c.d, inside ::/8).
-const RESERVED = new net.BlockList();
-const RESERVED6 = new net.BlockList();
-for (const [a, n] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4]] as const) RESERVED.addSubnet(a, n, 'ipv4'); // private-scan: allow IANA special-purpose ranges, not hosts
-for (const [a, n] of [['::', 8], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['100::', 64], ['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]] as const) RESERVED6.addSubnet(a, n, 'ipv6');
-let own = { at: 0, set: new Set<string>() };
-/** This machine's own addresses (also public ones: a connection to them stays on this machine, past the firewall). */
-function ownAddresses(): Set<string> {
-  if (Date.now() - own.at > 60_000) {
-    const set = new Set<string>();
-    for (const list of Object.values(os.networkInterfaces())) for (const i of list ?? []) set.add(i.address.toLowerCase().replace(/%.*$/, ''));
-    own = { at: Date.now(), set };
-  }
-  return own.set;
-}
-
-/** Whether an address must not be fetched: a special-purpose range (also inside an IPv4-mapped IPv6 address) or this
- *  machine's own. */
-export function blocked(ip: string): boolean {
-  const x = ip.toLowerCase().replace(/^\[|\]$/g, '');
-  if (internalAddress(x) || ownAddresses().has(x)) return true;
-  if (net.isIPv4(x)) return RESERVED.check(x, 'ipv4');
-  if (!net.isIPv6(x)) return true;
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(x);
-  if (mapped) return true;
-  return RESERVED6.check(x, 'ipv6');
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', '#38': '&', '#x26': '&', '#39': "'", '#34': '"' };
@@ -132,7 +102,7 @@ export function fetchable(address: string): URL | null {
   }
   if (!/^https?:$/.test(u.protocol) || u.username || u.password || !PORTS.has(u.port)) return null;
   const host = u.hostname.replace(/^\[|\]$/g, '');
-  if (net.isIP(host) && blocked(host)) return null;
+  if (net.isIP(host) && blockedAddress(host)) return null;
   if (/^(localhost|.*\.localhost|.*\.local|.*\.internal)$/i.test(host)) return null;
   return u;
 }
@@ -141,7 +111,7 @@ export function fetchable(address: string): URL | null {
 export const safeLookup: net.LookupFunction = (host, opts, cb) => {
   dns.lookup(host, { all: true }, (err, all) => {
     if (err) return (cb as (e: Error) => void)(err);
-    if (!all.length || all.some((a) => blocked(a.address))) return (cb as (e: Error) => void)(Object.assign(new Error('internal address'), { code: 'EINTERNAL' }));
+    if (!all.length || all.some((a) => blockedAddress(a.address))) return (cb as (e: Error) => void)(Object.assign(new Error('internal address'), { code: 'EINTERNAL' }));
     if ((opts as dns.LookupOptions).all) return (cb as unknown as (e: null, a: dns.LookupAddress[]) => void)(null, all);
     cb(null, all[0].address, all[0].family);
   });

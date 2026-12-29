@@ -5,6 +5,7 @@
 // The Inbox's pure rules (docs/inbox.md), shared by the service (server/inbox.ts) and the page (web/InboxPage.tsx).
 // Not web/inbox.ts: that one is the "Up next" rule of the task list.
 import { emojify } from "./slackview.ts";
+import { clip } from "../shared/text/clip.ts";
 import { decodeEntities, tidyText } from "../kit/lib/mailtext.mjs";
 
 export type ThreadState = "needs" | "draft" | "handled" | "fyi" | "done";
@@ -137,7 +138,7 @@ export type InboxData = { /** 2: conversations from before the Inbox manager are
 
 /** The cheaper model of a provider for drafts: Sonnet on Claude, a mini/flash/haiku-class model elsewhere, else the
  *  provider's first model. `cheapOpen` is OpenRouter's current cheap open model (openmodels.ts). */
-export function cheapModelOf(kind: string, models: string[], cheapOpen?: string): string | null {
+export function draftModelOf(kind: string, models: string[], cheapOpen?: string): string | null {
   if (kind === "claude") return "sonnet";
   if (kind === "openrouter" && cheapOpen) return cheapOpen;
   const pick = models.find((m) => /(^|[-_./])(mini|flash|haiku|small|lite|nano)([-_./]|$)/i.test(m));
@@ -406,9 +407,9 @@ export function styleStudyPrompt(s: Pick<InboxSource, "id" | "channel" | "accoun
   ].join("\n");
 }
 
-/** One line of a message for a list row. `emoji` (a Slack channel): its :shortcodes: as emoji, before the cut, so no name
- *  is left in half. Pure. */
-export const previewText = (text: string, emoji: Record<string, string> | null = null, max = 200): string => emojify(readable(text), emoji).replace(/\s+/g, " ").slice(0, max);
+/** One line of a message for a list row, cut to `max` UTF-16 units, never through an emoji (`clip`). `emoji` (a Slack
+ *  channel): its :shortcodes: as emoji, before the cut, so no name is left in half. Pure. */
+export const previewText = (text: string, emoji: Record<string, string> | null = null, max = 200): string => clip(emojify(readable(text), emoji).replace(/\s+/g, " "), max);
 
 /** Text as a person reads it: character references decoded (every HTML name), invisible filler (mail preheaders)
  * gone, no runs of blank lines or layout indentation. The sync stores mail this way; the same rules

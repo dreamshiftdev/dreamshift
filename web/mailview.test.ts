@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fileSize, firstName, formatAddr, isProse, linkify, matchLabels, proxyCss, parseAddrs, recipientsLine, replyRecipients, styledHtml, trimText } from "./mailview.ts";
+import { firstName, formatAddr, isProse, linkify, matchLabels, proxyCss, parseAddrs, recipientsLine, replyRecipients, styledHtml, trimText } from "./mailview.ts";
 
 test("parseAddrs keeps quoted commas and bare addresses", () => {
   assert.deepEqual(parseAddrs('"Stecher, Stefanie - LBV" <s@example.com>, jakob@example.com'), [
@@ -48,6 +48,10 @@ test("isProse: a sentence ends with any script's full stop, a colon ends none", 
   assert.equal(isProse("Bitte bis Freitag!"), true);
   assert.equal(isProse("Kontakt: Jane Doe:"), false);
   assert.equal(isProse("Jane Doe, Head of Sales"), false);
+  // A lower-case word ends with the same stops: "dir。" and "du؟" are words, as "dir." and "du?" are.
+  assert.equal(isProse("Danke dir。"), true);
+  assert.equal(isProse("Und du؟"), true);
+  assert.equal(isProse("Ich melde mich…"), true, "an ellipsis ends it too");
 });
 
 test("trimText folds the tail after the sign-off and drops cid lines", () => {
@@ -241,15 +245,6 @@ test("trimText keeps follow-up questions in scripts without letter case after a 
     const body = `Updated the quote.\nThanks!\n${line}`;
     assert.deepEqual(trimText(body), { body, rest: "" });
   }
-});
-
-test("fileSize: an attachment just under 1 MB reads 1.0 MB, not 1024 KB", () => {
-  assert.equal(fileSize(0), "");
-  assert.equal(fileSize(512), "512 B");
-  assert.equal(fileSize(1023 * 1024), "1023 KB");
-  assert.equal(fileSize(1023.5 * 1024), "1.0 MB");
-  assert.equal(fileSize(1024 * 1024 - 1), "1.0 MB");
-  assert.equal(fileSize(1.5 * 1024 * 1024), "1.5 MB");
 });
 
 test("linkify: an address with an accented letter links whole, Chinese or Hindi right before one stays text", () => {

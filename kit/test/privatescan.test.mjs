@@ -157,6 +157,19 @@ test('published() reads the parts a command publishes', () => {
   assert.deepEqual(p.branches, ['feat-x', 'b1', 'b2'])
 })
 
+test('published() follows a subshell cd and an env prefix (kit/lib/shellwords.mjs)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ps-sub-'))
+  try {
+    fs.mkdirSync(path.join(dir, 'sub'))
+    fs.writeFileSync(path.join(dir, 'sub', 'msg.txt'), 'from the file')
+    const p = published('(cd sub && GIT_EDITOR=true git commit -F msg.txt)', dir)
+    assert.deepEqual(p.texts.map(t => t.text), ['from the file'])
+    assert.equal(p.dir, path.join(dir, 'sub'))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('CLI: staged diff, commit message and deny-add', () => {
   const dir = repo()
   const dl = path.join(dir, 'deny.txt')

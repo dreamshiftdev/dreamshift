@@ -75,6 +75,9 @@ and its caps, so the UI hides what the engine cannot do.
   (`handleMcp`, `handleEngineMcp`), no HTTP. Function names `mcp__<server>__<tool>` (made valid and at most 64
   characters, `loopFunctionName`; two that come out the same get `_2`, `_3`). All connector tools while the total stays under 80, else only `connectors.call_tool`
   (lists and calls every tool). Dreamshift tool calls get no chat row (like Codex).
+- A connector's result as text (`server/toolresult.ts`): an embedded resource gives its URI and text (GitHub's
+  `get_file_contents` returns the file that way), a resource link its name, URI and type, binary data its URI and type,
+  audio only `[audio]`.
 - A failed tool (an error, invalid JSON arguments, an unknown tool) goes back to the model as `Error: …`; the turn goes
   on. Invalid JSON arguments stay in the session as `{}`: strict servers (vLLM, llama.cpp) parse them again with every
   later request. Stop ends a connector or Dreamshift tool call that hangs (the call races the abort).
@@ -139,9 +142,11 @@ a cut file says so and names the file to read for the rest.
 
 - The window: `TASKDESK_LOOP_CONTEXT`, else OpenRouter's model list (`context_length`), else for Ollama the `num_ctx` the
   loop asks it for (`ollamaWindow`: at least 32k, `OLLAMA_LOOP_WINDOW`, more when the Modelfile's `num_ctx` in
-  `/api/show` says more, never above the trained length), else 32k for LM Studio and 128k for others. A chat's own
-  smaller window (`Task.contextWindow`) wins, also as Ollama's `num_ctx`. A looked-up window is kept 12 h; a fallback after a failed lookup (no answer, an error answer) only a
-  minute.
+  `/api/show` says more, never above the trained length), else for LM Studio the context the model is
+  loaded with (`lmStudioWindow`: `loaded_instances` in its `/api/v1/models`, asked every turn, since the person can load
+  it again with another one; 32k while it is not loaded), else 128k for others. A chat's own
+  smaller window (`Task.contextWindow`) wins, also as Ollama's `num_ctx`. A looked-up window is kept 12 h (LM Studio's
+  not at all); a fallback after a failed lookup (no answer, an error answer) only a minute.
 - A new turn starts from the size the API counted for the last call (`counted` in the session file) plus an estimate of
   the messages since. 4 characters a token alone is far too low for Chinese, Hindi or Urdu text and for lockfiles, and
   such a chat passed its window without a compaction. Without a count (a server that sends no usage, a fork cut before

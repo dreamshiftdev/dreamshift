@@ -28,6 +28,16 @@ class IssueRulesTest {
         Issue(id = key, key = key, text = text, status = status, assignee = assignee, priority = priority, order = order, at = at, due = due,
             doneAt = doneAt, updatedAt = updatedAt, labels = labels, notes = notes, group = group, creator = creator)
 
+    /** web/issues.test.ts: the new to-do page closes only once the add went through; a failed add (a 503) keeps it
+     *  open with the typed title. */
+    @Test fun addThenCloseKeepsThePageWhenAddingFails() {
+        var closed = false
+        assertFalse(IssueRules.addThenClose("503 Service Unavailable") { closed = true })
+        assertFalse("a failed add keeps the page and its title", closed)
+        assertTrue(IssueRules.addThenClose(null) { closed = true })
+        assertTrue(closed)
+    }
+
     @Test fun lanes() {
         // server/issues.test.ts
         assertEquals(IssueRules.Lane.BACKLOG, IssueRules.laneOf("backlog", null))

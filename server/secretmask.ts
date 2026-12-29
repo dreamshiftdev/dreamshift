@@ -1,19 +1,24 @@
 // The one mask for keys, tokens and passwords in a text before it is stored, logged or sent: tool call arguments
 // (toolcalls.ts), handover transcripts and read_history (sessionhandover.ts), a process's stderr tail (stderrtail.ts),
 // the sign-in log (authevents.ts) and bug reports (bugreport.ts, which also hides people, emails, IPs and phones). A
-// key format or command-line flag added here is hidden everywhere. Tested in secretmask.test.ts and bugreport.test.ts.
+// command-line flag added here, or a key format added to kit/lib/keyformats.mjs, is hidden everywhere. Also the one
+// home-folder mask (bug reports, the usage classifier's folder). Tested in secretmask.test.ts and bugreport.test.ts.
 
-/** Keys and tokens by their known prefix (Anthropic, OpenRouter, OpenAI, GitHub, Slack, Google API keys and OAuth
- *  tokens, JWTs). */
-const PREFIX_KEYS = /\b(?:sk-ant-[\w-]+|sk-or-[\w-]+|sk-[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[baprs]-[\w-]+|AIza[0-9A-Za-z_-]{30,}|ya29\.[\w.-]{10,}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)|(?<![\w/])1\/\/[\w.-]{10,}/g;
+import { keyPattern } from '../kit/lib/keyformats.mjs';
+
+/** Keys and tokens by their known prefix, the one list in kit/lib/keyformats.mjs (also cut short: `any`). */
+const PREFIX_KEYS = keyPattern('any');
 // A value already masked (`[secret]` in bug reports, `[hidden]` elsewhere) is not masked again.
 // The scheme starts at a word's edge and is short: from every letter of a long run it would scan the run again.
 const URL_PASSWORD = /((?<![a-zA-Z0-9+.-])[a-zA-Z][a-zA-Z0-9+.-]{0,31}:\/\/[^:\s/@"']*:)(?!\[(?:secret|hidden)\])([^\s/@"']+)@/g;
 const AUTH_SCHEME = /\b((?:[Bb]earer|Basic)\s+)(?!\[(?:secret|hidden)\])([^\s"',;]{8,})/g;
 // A quoted value, here and below, ends at the quote it began with, backslashes included: \"…\" is JSON in JSON. A line
 // that was cut may have none. A name that ends in _PWD / -PWD (MYSQL_PWD) is a password; a plain PWD or OLDPWD is the
-// shell's folder.
-const KEY_VALUE = /\b([A-Za-z0-9_-]*?(?:api[_-]?key|secret[_-]?(?:access[_-]?)?key|private[_-]?key|passphrase|token|secret|password|passwd|pass|[_-]pwd|authorization|cookie|session)(?:\\*["'])?\s*[:=]\s*(?:[^\s\w"',;]*(?:Bearer|Basic|Token|Digest|ApiKey|Api-Key|Negotiate|NTLM)\s+)?)(?:(\\*["'])(?!\2).+?(?:(?<!\\)\2|$)|(?!\\+["'])[^\s"',;]{6,})/gim;
+// shell's folder. The name starts where no name character is before it: from every word of a long run of words with
+// hyphens ("eyJ-eyJ-…") the lazy name would scan the rest of the run again. The one difference to a `\b` start: a
+// name may begin with its hyphen after a space, quote or other non-word character, so a flag " -pwd=…", " --pwd=…" or
+// a key "-pwd": … is hidden too (`\b` cannot start before that hyphen, and "pwd" alone is the folder).
+const KEY_VALUE = /(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*?(?:api[_-]?key|secret[_-]?(?:access[_-]?)?key|private[_-]?key|passphrase|token|secret|password|passwd|pass|[_-]pwd|authorization|cookie|session)(?:\\*["'])?\s*[:=]\s*(?:[^\s\w"',;]*(?:Bearer|Basic|Token|Digest|ApiKey|Api-Key|Negotiate|NTLM)\s+)?)(?:(\\*["'])(?!\2).+?(?:(?<!\\)\2|$)|(?!\\+["'])[^\s"',;]{6,})/gim;
 // A secret flag with a space before its value, as command lines write it ("--password hunter2"; the `=` form is
 // KEY_VALUE's). The flag's name ends in the secret word ("--admin-password", "--github-token"), so "--max-tokens 4096"
 // and "--token-count 5" stay; a next flag is no value. keytool writes one dash ("-storepass", "-srckeypass").
@@ -59,3 +64,19 @@ export function maskSecrets(text: string, label = '[hidden]'): string {
 
 /** maskSecrets with `[hidden]`, as tool calls, handover texts and stderr tails show it. */
 export const scrubSecrets = (text: string): string => maskSecrets(text);
+
+/** A word in any case, for the Windows part of HOME_DIRS (Windows folders are case-insensitive, Unix ones are not). */
+const anyCase = (word: string) => word.replace(/[a-z]/gi, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`);
+/** A home folder anywhere in a text: /Users/<name>, /home/<name> (as written, not inside a web address, and not
+ *  macOS's /Users/Shared), a Windows one in any case (C:\Users\<name>, d:/users/<name>, or JSON-escaped with doubled
+ *  backslashes) or a WSL home seen from Windows (\\wsl.localhost\<distro>\home\<name>, \\wsl$\…), with the drive or
+ *  share: replaced by ~, it leaves no name (bug reports, a folder that goes to a model). A Windows name may have spaces
+ *  (a local account made with a full name, "Alice Smith") when a folder follows it. */
+export const HOME_DIRS = new RegExp(
+  [
+    `\\b[A-Za-z]:[\\\\/]+(?:${anyCase('Users')}|${anyCase('Documents and Settings')})[\\\\/]+(?:[^\\\\/\\s'"]+(?: [^\\\\/\\s'":]+){1,3}(?=[\\\\/])|[^\\\\/\\s'"]+)`,
+    `\\\\{2,}${anyCase('wsl')}(?:\\.${anyCase('localhost')}|\\$)\\\\+[^\\\\\\s'"]+\\\\+${anyCase('home')}\\\\+[^\\\\\\s'"]+`,
+    `(?<![\\w.-])\\/(?:home|Users)\\/(?!Shared(?:[/\\s'"]|$))[^/\\s'"]+`,
+  ].join('|'),
+  'g',
+);

@@ -28,10 +28,9 @@ object SearchMatch {
     /** The combining accents NFD splits off Latin, Greek and Cyrillic letters; only these are dropped. */
     private fun isAccent(u: Int) = u in 0x300..0x36F
 
-    /** Whitespace, the same list on every platform (Kotlin's isWhitespace leaves out the no-break spaces). */
-    fun isSpace(u: Int): Boolean =
-        u == 0x20 || u in 0x09..0x0D || u == 0x85 || u == 0xA0 || u == 0x1680 || u in 0x2000..0x200A ||
-            u == 0x2028 || u == 0x2029 || u == 0x202F || u == 0x205F || u == 0x3000 || u == 0xFEFF
+    /** Whitespace for search, the same list on every platform (kit/lib/fold.mjs isSpace): JavaScript's `\s` (JsSpace)
+     *  and the next-line sign U+0085, which fold.mjs folds too. */
+    fun isSpace(u: Int): Boolean = JsSpace.isSpace(u) || u == 0x85
 
     /** Quote marks that make a phrase: " and the ones a phone keyboard types (“ ” „). */
     private fun isQuote(c: Char) = c == '"' || c == '“' || c == '”' || c == '„'

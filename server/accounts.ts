@@ -6,8 +6,9 @@
 // /etc/taskdesk/env; each new Claude session gets the active one (serveraccounts.ts picks it and switches at a limit).
 // Multiplayer (server mode with people.json): the accounts are in a registry with owners (serveraccounts.ts), their
 // tokens in the token store (tokenstore.ts); loginFor(person, task) picks one per turn. See the end of this file.
+import { isEmail } from '../kit/lib/mailaddr.mjs';
 import { getSettings, saveSettings } from './settings.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { recordAuthEvent, recordSignIn } from './authevents.ts';
 import { actingPerson, can } from './authz.ts';
 import fs from 'node:fs';
@@ -77,6 +78,7 @@ import {
   syncFromEnv,
   writePersonOrder,
 } from './serveraccounts.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 const LIVE = 'Claude Code-credentials';
 const SAVED = 'taskdesk-accounts';
@@ -173,9 +175,7 @@ async function writeItem(service: string, account: string, value: Record<string,
   const text = JSON.stringify(value);
   if (!caps.keychain) {
     if (service !== LIVE) throw new Error('No Keychain in server mode.');
-    fs.mkdirSync(path.dirname(CRED_FILE), { recursive: true });
-    fs.writeFileSync(`${CRED_FILE}.tmp`, text, { mode: 0o600 });
-    fs.renameSync(`${CRED_FILE}.tmp`, CRED_FILE);
+    writeFileAtomic(CRED_FILE, text, { mode: 0o600 });
     return;
   }
   execFileSync('security', ['add-generic-password', '-U', '-s', service, '-a', account, '-X', Buffer.from(text, 'utf8').toString('hex')], { stdio: 'ignore' });
@@ -765,9 +765,7 @@ function localIndex(): LocalIndex {
   return { active, accounts };
 }
 function saveLocalIndex(idx: LocalIndex) {
-  fs.mkdirSync(path.dirname(localFile()), { recursive: true });
-  fs.writeFileSync(`${localFile()}.tmp`, JSON.stringify(idx, null, 2), { mode: 0o600 });
-  fs.renameSync(`${localFile()}.tmp`, localFile());
+  writeFileAtomic(localFile(), JSON.stringify(idx, null, 2), { mode: 0o600 });
 }
 function readLocalToken(email: string): string | null {
   try {
@@ -806,7 +804,6 @@ async function withLocal(base: Account[]): Promise<Account[]> {
   return out;
 }
 
-const LOCAL_EMAIL = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
 const LOCAL_STARTER = 'local';
 
 /**
@@ -817,7 +814,7 @@ export async function startAddAccountLocal(body: { account?: unknown; email?: un
   if (isServer()) throw new Error('Not on a server.');
   const again = body.account !== undefined;
   const email = String(again ? body.account : (body.email ?? '')).trim().toLowerCase();
-  if (!LOCAL_EMAIL.test(email)) throw new Error('Enter the email address of the Claude account.');
+  if (!isEmail(email)) throw new Error('Enter the email address of the Claude account.');
   const known = () => localIndex().accounts.some((a) => a.email === email);
   if (again && !known()) throw new Error('No such account.');
   if (!again) {
@@ -1528,8 +1525,6 @@ export function removeAccountMp(ctx: Ctx, key: string) {
   regSave();
 }
 
-const EMAIL = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
-
 /**
  * Adds a Claude account, or signs an existing one in again (`account`): runs `claude setup-token` for the app (the
  * person opens the link and pastes the code), the token goes straight into the store. Accounts have no name: the app
@@ -1567,7 +1562,7 @@ export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email
     });
   }
   const email = str(body.email).toLowerCase();
-  if (!EMAIL.test(email)) throw new Error('Enter the email address of the Claude account.');
+  if (!isEmail(email)) throw new Error('Enter the email address of the Claude account.');
   const id = accountIdOf(email);
   const label = id.toUpperCase().replace(/-/g, '_');
   const known = (r: ReturnType<typeof registry>) => r.accounts.find((a) => a.id === id || a.email.toLowerCase() === email);
@@ -1622,10 +1617,10 @@ async function startConnectorsLogin(p: Person, body: { account?: unknown; email?
     if (!a.full && a.sharedWith.length) throw new Error('This account is shared, so it cannot bring your claude.ai connectors. Add it again with "Bring my claude.ai connectors" on: that makes an account for you alone next to it.');
     id = a.id;
     email = a.email.toLowerCase();
-    if (!EMAIL.test(email)) throw new Error('This account has no email address here. Add it again with its email.');
+    if (!isEmail(email)) throw new Error('This account has no email address here. Add it again with its email.');
   } else {
     email = str(body.email).toLowerCase();
-    if (!EMAIL.test(email)) throw new Error('Enter the email address of your Claude account.');
+    if (!isEmail(email)) throw new Error('Enter the email address of your Claude account.');
     const base = accountIdOf(email);
     const r = registry();
     const mine = r.accounts.find((a) => a.email.toLowerCase() === email && a.owner === p.id && (a.full || !a.sharedWith.length));
@@ -1708,7 +1703,7 @@ async function tokenEmail(token: string): Promise<string | null> {
 export async function adoptMovedAccount(personId: string, a: { email: string; plan?: string; token: string }, how = 'moved'): Promise<'added' | 'known' | 'invalid' | 'mismatch'> {
   if (!mp() || !getPerson(personId)) return 'invalid';
   const email = String(a.email ?? '').trim().toLowerCase();
-  if (!EMAIL.test(email) || !isClaudeToken(String(a.token ?? '').trim())) return 'invalid';
+  if (!isEmail(email) || !isClaudeToken(String(a.token ?? '').trim())) return 'invalid';
   const id = accountIdOf(email);
   if (registry().accounts.some((x) => x.id === id || x.email.toLowerCase() === email)) return 'known';
   const named = await tokenEmail(a.token.trim());
@@ -1716,7 +1711,6 @@ export async function adoptMovedAccount(personId: string, a: { email: string; pl
   const r = registry();
   if (r.accounts.some((x) => x.id === id || x.email.toLowerCase() === email || tokenOf(x)?.trim() === a.token.trim())) return 'known';
   writeToken(id, a.token.trim());
-  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
   r.accounts.push({ id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: clip(String(a.plan ?? ''), 40), org: '', owner: personId, sharedWith: [] });
   if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
   regSave();
@@ -1735,7 +1729,7 @@ export async function adoptComputerAccount(personId: string, a: { email: string 
   const token = String(a.token ?? '').trim();
   if (!isClaudeToken(token)) throw new Error('That is not a Claude key.');
   const email = String(a.email ?? '').trim().toLowerCase() || (await tokenEmail(token)) || '';
-  if (!EMAIL.test(email)) throw new Error('Could not tell which Claude account this is. Sign in with Claude here instead.');
+  if (!isEmail(email)) throw new Error('Could not tell which Claude account this is. Sign in with Claude here instead.');
   const id = accountIdOf(email);
   const had = registry().accounts.find((x) => x.id === id || x.email.toLowerCase() === email);
   if (had) {
@@ -1781,6 +1775,7 @@ export function accountByKeyMp(key: string): RegAccount | null {
 }
 
 /** Legacy endpoint (older mobile clients): automatic agent-driven re-login was replaced by one-click browser sign-in. */
+// COMPAT-UNTIL 2027-07-05: phone builds before the Claude sign-in form call POST /api/accounts/:id/relogin
 export function reloginNow(ctx: Ctx, key: string): string {
   const p = me(ctx);
   const a = accountByKey(key);

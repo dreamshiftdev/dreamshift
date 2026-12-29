@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Router } from './router.ts';
-import { DEMO, json, readBody, route } from './router.ts';
+import { DEMO, json, readBody, readOptionalBody, route } from './router.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { canAttachTerminal, ctxPerson, personHome, trackTerminal } from '../authz.ts';
 import { githubDeviceOf } from '../ghdevice.ts';
@@ -39,7 +39,8 @@ import { channelStates } from './channels.ts';
 import { vaultsOf } from '../sitelogins.ts';
 import { accountsOf } from '../vault.ts';
 import { isMultiplayer } from '../people.ts';
-import { NAME_RULE, getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
+import { getSettings, saveSettings, userName } from '../settings.ts';
+import { saveOwnName } from './settings.ts';
 import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured, forgetGhToken } from '../accounts.ts';
@@ -50,7 +51,7 @@ import { INSTALL_IDS, demoStatus, installStatus, startInstall, type InstallId } 
 import { claudeBin } from '../runner.ts';
 import { isAdmin } from '../authz.ts';
 import { featuresOf } from '../../web/features.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 import { picksReady } from '../connectorpicks.ts';
 import { setupAgentPrompt } from '../setupPrompt.ts';
 import { origin } from './tasks.ts';
@@ -143,8 +144,8 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     // Computer use on the person's computer (a yes in the tour comes back here as an open item the agent installs).
     // A Mac reports Cua Driver and its two switches (info.cua); a ready one counts first.
     const cuaMacs = mac.macs.flatMap((m) => (m.online && m.info?.cua ? [m.info.cua] : []));
-    const windows = mac.macs.find((m) => m.online && m.info?.cuaFailed)?.info?.cuaFailed ?? null;
-    out.cua = serverCuaState({ windows, allowed: getSettings(ctx.person ?? null).features.computerUse === true, computer: mac.macs.length > 0, cua: mac.macs.some((m) => m.online && !!m.info?.caps.includes('cua')), mac: cuaMacs.find((c) => c.accessibility && c.screenRecording) ?? cuaMacs[0] ?? null });
+    const failed = mac.macs.find((m) => m.online && m.info?.cuaFailed)?.info?.cuaFailed ?? null;
+    out.cua = serverCuaState({ failed, allowed: getSettings(ctx.person ?? null).features.computerUse === true, computer: mac.macs.length > 0, cua: mac.macs.some((m) => m.online && !!m.info?.caps.includes('cua')), mac: cuaMacs.find((c) => c.accessibility && c.screenRecording) ?? cuaMacs[0] ?? null });
   } else {
     out.chrome = s.chrome ? (s.connections.some((c) => /chrome-devtools/i.test(c)) ? { ok: true, detail: 'Chrome and its connector' } : { ok: false, detail: 'Connector not added (Settings › Connectors: Chrome DevTools)' }) : { ok: false, detail: 'Google Chrome is not installed' };
     // Cua Driver is not touched before the person's yes to computer use: running it (even its read-only status) makes
@@ -230,7 +231,7 @@ async function startSetupNow(ctx: Ctx, want: string[] | null): Promise<{ task: T
   // The brief lists the most used services once: wait briefly for their popularity (never by stars alone).
   if (todo.some((i) => i.id === 'connectors')) await picksReady(8_000);
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want, language: getSettings(ctx.person ?? null).language }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want, language: getSettings(ctx.person ?? null).language, shared: isMultiplayer() }),
     cwd: homeOf(ctx), provider, model, place: 'mac',
     title: todo.length === 1 ? `Set up ${todo[0].title.toLowerCase()}` : 'Set up Dreamshift',
     ...origin(ctx),
@@ -256,7 +257,7 @@ export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string
   const name = ctxPerson(ctx)?.name ?? userName();
   if (todo.some((i) => i.id === 'connectors')) await picksReady(8_000);
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, later, name, language: getSettings(ctx.person ?? null).language }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, language: getSettings(ctx.person ?? null).language, shared: isMultiplayer() }),
     cwd: homeOf(ctx), provider: use.provider, model, place: 'mac',
     title: o.title,
     ...origin(ctx),
@@ -305,14 +306,10 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       if (action !== 'done' || value === undefined) return value;
       const name = typeof value === 'string' ? clip(value.trim(), 40) : '';
       if (!name) throw new Refused('value: the first name, a non-empty string.', 400);
-      // On a shared server a name is how people see each other: only the person gives their own, never an agent (it may
-      // mark the step done without a value). A single computer has one person: an outside agent may set it there.
-      if (isMultiplayer() && (byAgent(ctx))) throw new Refused('Only the person gives their name: mark the step done without a value, or ask them.', 403);
-      // As POST /api/settings: each person's own name (on a shared server in people.json), shown at once everywhere.
-      if (isMultiplayer() ? !!ctxPerson(ctx) : isAdmin(ctx)) {
-        if (!setOwnName(name, ctx.person)) throw new Refused(NAME_RULE, 400);
-        broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
-      }
+      // The same rule and save as POST /api/settings {name} (saveOwnName): on a shared server only the person, never an
+      // agent (it marks the step done without a value instead); on a computer of one person its agent too.
+      const r = saveOwnName(name, ctx);
+      if (r.status !== 200) throw new Refused((r.body as { error: string }).error, r.status);
       return name;
     }
     case 'use': {
@@ -477,7 +474,7 @@ export function register(router: Router) {
     const who = isMultiplayer() ? (me ?? undefined) : undefined;
     // `star`: the "Star Dreamshift on GitHub" tickbox next to the button (ticked by default, the person can untick it):
     // once the sign-in worked, that new login stars the repository, like the star prompt's own button.
-    const star = (await readBody(req).catch(() => ({} as Record<string, unknown>))).star === true;
+    const star = (await readOptionalBody(req)).star === true;
     const person = ctx.person ?? null;
     forgetGithubLogin(who);
     const id = openTerminal({ cwd: homeOf(ctx), command: ghLoginCommand(), person: !byAgent(ctx), onExit: (code) => {
@@ -566,7 +563,7 @@ export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'setup' || parts[2] !== 'create-server' || parts.length !== 3 || method !== 'POST') return false;
-    const body = await readBody(req).catch(() => ({} as Record<string, unknown>));
+    const body = await readOptionalBody(req);
     const preset = createServerPreset(body);
     const person = ctx.person ?? null;
     if (!desktopOpen(person)) return json(res, 409, { error: NO_DESKTOP, fallback: 'docs/deploy.md' });

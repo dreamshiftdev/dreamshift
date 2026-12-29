@@ -32,7 +32,8 @@
 //                   ProgressView, CircularProgressIndicator or LinearProgressIndicator): waiting is a shimmer
 //                   (web: Skeleton, Shimmer, <Button busy> in web/css/motion.css; iPhone: Loading.swift; Android: Loading.kt)
 //   loading-static  an un-animated loading state: <Suspense> with fallback={null}/false/empty element, or static
-//                   "Loading…" / "Checking…" / "Connecting…" / "Searching…" / "Starting…" text without Shimmer/Skeleton
+//                   "Loading…" / "Checking…" / "Connecting…" / "Searching…" / "Starting…" text (or a bare "…") without
+//                   Shimmer/Skeleton
 //                   (on the phones a Text(tr("Loading…")) without ShimmerText / .shimmer())
 //   skeleton-legacy a legacy hand-rolled shimmer class (.skeleton-rows, .skeleton-lines, .skeleton-line,
 //                   .skeleton-drawer, .skel-line, .skel-bar) instead of <Skeleton> / web/skeletons.tsx
@@ -262,6 +263,8 @@ export function lintText(file, text, defined = null) {
       if (/<Suspense\b/.test(l) && (/fallback=\{\s*(?:null|false|<\s*><\/\s*>)\s*\}/.test(l) || (/fallback=\{\s*<(?:div|span)\b[^>]*\/>\s*\}/.test(l) && !/td-shimmer/.test(l)))) hit('loading-static', i)
       if (/<(p|li|span|div|small|b)\b[^>]*>\s*\{(?:tr|t)\(\s*["'`](?:Loading|Searching|Checking|Connecting|Starting|Fetching)[^"'`]*…["'`]\s*\)\s*\}\s*<\/\1>/.test(l) && !/td-shimmer/.test(l)) hit('loading-static', i)
       if (/<SetRow\b[^>]*label=\{\s*(?:tr|t)\(\s*["'`]Loading[^"'`]*["'`]\s*\)\s*\}/.test(l)) hit('loading-static', i)
+      // A bare "…" as the whole content is a wait too (Settings' Web Push row showed one while it looked the subscription up).
+      if (/<(p|li|span|div|small|b)\b[^>]*>\s*(?:…|\{\s*["'`]…["'`]\s*\})\s*<\/\1>/.test(l) && !/td-shimmer/.test(l)) hit('loading-static', i)
       if (/<Badge\b[^>]*>\s*\{(?:tr|t)\(\s*["'`](?:Checking|Connecting|Loading|Starting)[^"'`]*…["'`]\s*\)\s*\}\s*<\/Badge>/.test(l)) hit('loading-static', i)
       // File pickers, sliders, colour wells and hidden fields have no shadcn part: they may stay native.
       if (/<(?:textarea|select|details)[\s>]/.test(l) || (/<input\b/.test(l) && !/type=["'](?:file|range|color|hidden)["']/.test(l)) || /className=["'`]scrim[\s"'`]/.test(l)) hit('control-raw', i)

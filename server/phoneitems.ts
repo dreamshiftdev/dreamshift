@@ -1,7 +1,7 @@
 // The chat page for a phone app that reads the typed item (`?item=1` on the phone's events route, server/mobile.ts):
 // each event goes as its `item` plus the event fields the item does not carry, with no field twice. An app without
-// the flag (every build before it) keeps the older shape, the event's fields with the item next to them
-// (slimEvents). The phone apps fill the older fields they still read from the item when the event leaves them out
+// the flag (every build before iPhone 2579 and Android 574) keeps the older shape, the event's fields with the item
+// next to them (slimEvents), until issue #8671 removes it (the marker at the route in server/mobile.ts). The phone apps fill the older fields they still read from the item when the event leaves them out
 // (iOS ItemFields.swift, Android ItemFields.kt), so both shapes draw the same rows; shared/items/itemonly.cases.json
 // holds both shapes of every kind of row, and all three run it.
 //

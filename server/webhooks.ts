@@ -15,9 +15,10 @@ import type http from 'node:http';
 import path from 'node:path';
 import { DATA_DIR, getTask, lastEventAt, linksIn, producedLinks, tasksFor, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import { metrics } from './goaltypes.ts';
-import { jobLabel } from './straycron.ts';
+import { jobLabel } from '../shared/items/originsummary.ts';
 
 export const WEBHOOK_PREFIX = '/webhook/';
 export const WEBHOOK_BODY_LIMIT = 64 * 1024;
@@ -115,22 +116,7 @@ function loadRecords(): WebhookRecord[] {
 }
 
 function saveRecords(records: WebhookRecord[]): void {
-  const file = storePath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  const fd = fs.openSync(tmp, 'wx', 0o600);
-  try {
-    fs.writeSync(fd, JSON.stringify(records, null, 2) + '\n');
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  try {
-    fs.chmodSync(tmp, 0o600);
-  } catch {
-    // ignore on filesystems without POSIX modes
-  }
-  fs.renameSync(tmp, file);
+  writeFileAtomic(storePath(), JSON.stringify(records, null, 2) + '\n', { mode: 0o600 });
 }
 
 export function hasAnyWebhooks(): boolean {
@@ -496,7 +482,7 @@ export function webhookRoutines(person: string | null): WebhookRoutine[] {
     .flatMap((t) =>
       (t.workflow?.jobs ?? [])
         .filter((j) => !metrics(t.bot).some((g) => g.id === j.id))
-        .map((j) => ({ taskId: t.id, jobId: j.id, bot: t.bot!.name, routine: jobLabel(j) })),
+        .map((j) => ({ taskId: t.id, jobId: j.id, bot: t.bot!.name, routine: jobLabel(j) || j.cron })),
     );
 }
 

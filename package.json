@@ -15,7 +15,7 @@
   "packageManager": "pnpm@10.34.9",
   "dependencies": {
     "@1password/sdk": "0.6.0",
-    "@anthropic-ai/claude-agent-sdk": "^0.3.356",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.358",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@openai/codex-sdk": "^0.179.0",
     "baileys": "7.3.0",
@@ -80,7 +80,7 @@
     "watch": "vite build --watch",
     "restart": "./scripts/restart.sh",
     "dev": "vite",
-    "typecheck": "tsc -p . && node scripts/js-names.mjs",
+    "typecheck": "tsc -p . && node scripts/js-names.mjs && node scripts/compat-until.mjs --warn",
     "app": "electron electron/main.cjs",
     "prepare": "./scripts/git-hooks.sh",
     "postinstall": "chmod +x node_modules/.pnpm/node-pty@*/node_modules/node-pty/prebuilds/*/spawn-helper || true",

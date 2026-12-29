@@ -81,7 +81,7 @@ test('own to-dos and groups: add, find a group by name, edit, remove a group', (
   assert.equal(u.due, undefined);
   assert.equal(u.done, true);
   assert.ok(u.doneAt);
-  todos.removeGroup(null, p.id);
+  todos.removeGroup({ person: null }, p.id);
   assert.equal(todos.listTodos(null).todos.find((x) => x.id === t.id)?.group, undefined);
   todos.resetTodosCache();
   assert.equal(todos.listTodos(null).groups.length, 1, 'saved to the file');
@@ -102,6 +102,22 @@ test('the timer: a reminder that is due goes out once, with the group in the tex
   todos.checkTodoReminders((n) => sent.push(`${n.title}|${n.body}`), later);
   todos.checkTodoReminders((n) => sent.push(`${n.title}|${n.body}`), later + 60_000);
   assert.deepEqual(sent, ['To-do due now|Cloudflare-Kosten prüfen · Examplecorp']);
+});
+
+test('a reminder that goes out late (the computer slept) names the time that is really left', () => {
+  const due = '2099-03-10T15:00';
+  const titleAt = (minutesBefore: number) => {
+    const t = todos.addTodo(null, { text: 'Call the bank', due, remind: [180, 7200] });
+    const sent: string[] = [];
+    todos.checkTodoReminders((n) => n.ref.todo === t.id && sent.push(n.title), rules.dueAt(due) - minutesBefore * 60_000);
+    todos.removeTodo(null, t.id);
+    return sent;
+  };
+  assert.deepEqual(titleAt(180), ['To-do due in 3 hours'], 'on time: the step the person picked');
+  assert.deepEqual(titleAt(6), ['To-do due in 6 min']);
+  assert.deepEqual(titleAt(60), ['To-do due in 1 hour']);
+  assert.deepEqual(titleAt(130), ['To-do due in 2 hours']);
+  assert.deepEqual(titleAt(6700), ['To-do due in 5 days']);
 });
 
 test("due dates are the person's wall clock: in their zone on a server in UTC, across daylight saving time too", () => {
@@ -203,6 +219,17 @@ test('a to-do handed to an agent: marked with its task, the prompt says how to t
   const { openTodosOf } = await import('./now.ts');
   const ev = { id: 'e1', at: 1, kind: 'done', summary: '', links: [], todos: [{ text: 'x', agentTask: 'abcd1234' }, { text: 'y', done: true }] } as unknown as import('./store.ts').ChatEvent;
   assert.deepEqual(openTodosOf([ev]), [{ i: 0, text: 'x', agentTask: 'abcd1234' }]);
+});
+
+test('a to-do imported from GitHub goes to the agent with its link, above the notes', async () => {
+  const { fromGithub } = await import('./issueimport.ts');
+  const { importIssues, listIssues } = await import('./issues.ts');
+  const url = 'https://github.com/acme/webshop/issues/412';
+  importIssues(null, [fromGithub('acme/webshop', { number: 412, title: 'Checkout crashes', body: 'Steps: open /checkout', state: 'open', labels: [], assignees: [], url, created: '2026-12-01T10:00:00Z' }, () => 'me')]);
+  const { id } = listIssues(null).issues.find((i) => i.ext?.url === url)!;
+  const r = await callApi(LOCAL_CTX, 'POST', '/api/tasks', { todo: { id } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.ok(store.getTask((r.body as { id: string }).id)!.prompt.includes(`\nLink: ${url}\nNotes: `));
 });
 
 test('reminder titles have German for every step, also steps the editors do not offer', async () => {

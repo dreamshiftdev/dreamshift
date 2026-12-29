@@ -19,8 +19,8 @@ import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { botTaken, chunks, claimCode, dropCodes, firstSeen, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, runsLate, saveFile, say, setAsideCode, store, unbold, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, MD_LINK, type Channel, type InMsg } from './channels.ts';
-import { serverTextIn } from '../web/i18n/server.ts';
-import { clip } from '../web/imagerefs.ts';
+import { UI_LANGUAGES, serverTextIn } from '../web/i18n/server.ts';
+import { clip } from '../shared/text/clip.ts';
 import { plainInput } from '../web/textin.ts';
 
 /** `names`: how each allowed user is called ("Ada"), shown next to their id in Settings. `dms`: each allowed user's
@@ -151,8 +151,13 @@ export function discordStatus(person: string | null): DiscordStatus {
   };
 }
 
-/** Discord's locales for the app's other languages (Spanish has two: Spain and Latin America). */
-const LOCALES = { de: 'de', 'es-ES': 'es', 'es-419': 'es', fr: 'fr' } as const;
+/** The locales Discord knows (discord.com/developers/docs/reference#locales). */
+const DISCORD_LOCALES = ['id', 'da', 'de', 'en-GB', 'en-US', 'es-ES', 'es-419', 'fr', 'hr', 'it', 'lt', 'hu', 'nl', 'no', 'pl', 'pt-BR', 'ro', 'fi', 'sv-SE', 'vi', 'tr', 'cs', 'el', 'bg', 'ru', 'uk', 'hi', 'th', 'zh-CN', 'ja', 'zh-TW', 'ko'];
+/** Discord's locales for the app's other languages (shared/i18n/languages.json): the one of the same code, else each
+ *  of its regions (Spanish has two: Spain and Latin America). */
+const LOCALES = Object.fromEntries(
+  UI_LANGUAGES.filter((l) => l.code !== 'en').flatMap((l) => DISCORD_LOCALES.filter((d) => d === l.code || (!DISCORD_LOCALES.includes(l.code) && d.startsWith(`${l.code}-`))).map((d) => [d, l.code])),
+);
 
 /** The slash commands, for direct messages with the bot (context 1) of a bot added to a server (integration type 0). */
 const COMMANDS = [

@@ -56,8 +56,8 @@ import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { useRetrySrc } from "./mediaretry.ts";
 import { useModels } from "./Models.tsx";
 import { providerOf } from "./provideraccount.ts";
-import { creditBalance, isCreditOffer, limitOffers } from "./defaultModel.ts";
-import { Md, StreamMd, ago, duration, kTok, tildify } from "./md.tsx";
+import { creditBalance, isCreditOffer, limitOffers, taskPick } from "./defaultModel.ts";
+import { Md, StreamMd, ago, duration, tildify } from "./md.tsx";
 import { dayMonth } from "./ago.ts";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { HANDOVER_EVENT, handoverShown, proposalShown } from "./takeover.ts";
@@ -79,11 +79,11 @@ import { OPEN_FIND } from "./find.ts";
 import { FolderRefPicker } from "./FolderRef.tsx";
 import { atTrigger, insertFolder } from "./folderrefs.ts";
 import { QUICK_EMOJI, reactionChips, toggleReaction, type Reaction } from "./reactions.ts";
-import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt } from "./i18n.ts";
+import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt, plural } from "./i18n.ts";
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
 import { commandText, isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
-import { cardTarget, clearCardTarget, registerDraft, useCardTarget } from "./cardtarget.ts";
+import { cardTarget, clearCardTarget, holdsMessage, registerDraft, useCardTarget } from "./cardtarget.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, isQuotable, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
@@ -942,18 +942,6 @@ export function remindTip(at: string, reply?: string): string {
   return reply?.trim() ? translate(getLang(), "Puts this chat in Later until {when}; then the agent goes on by itself", { when: whenAt(until) }) : translate(getLang(), "Puts this chat in Later until {when}; then it comes back to Needs you", { when: whenAt(until) });
 }
 
-/** The time of an agent's remind button, with a bell. `bare`: inside a next step's kind tag. */
-export function RemindTag({ at, bare }: { at: string; bare?: boolean }) {
-  const tr = useT();
-  const until = remindAtOf(at);
-  const body = (
-    <>
-      <I.bell /> {until === null ? tr("Passed") : whenAt(until)}
-    </>
-  );
-  return bare ? body : <span className="step-kind kind-remind">{body}</span>;
-}
-
 /** The icon of each name the server gives an activity row (web/activityitem.ts ActIcon). */
 const ACT_ICON: Record<ActIcon, () => ReactNode> = {
   globe: I.globe,
@@ -1567,9 +1555,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
     ? tr("Checking the files…")
     : files?.canRewind
       ? files.filesChanged?.length
-        ? files.filesChanged.length === 1
-          ? tr("1 file changed since then")
-          : tr("{n} files changed since then", { n: files.filesChanged.length })
+        ? plural("1 file changed since then", "{n} files changed since then", files.filesChanged.length)
         : tr("No file changes since then")
       : tr("Code: {error}", { error: files?.error ?? tr("cannot restore") });
 
@@ -1623,9 +1609,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
               {preview && (
                 <div>
                   {preview.conversation.ok
-                    ? preview.conversation.later === 1
-                      ? tr("1 later item leave the chat")
-                      : tr("{n} later items leave the chat", { n: preview.conversation.later })
+                    ? plural("1 later item leave the chat", "{n} later items leave the chat", preview.conversation.later)
                     : tr("Conversation: {error}", { error: preview.conversation.error ?? tr("cannot rewind") })}
                 </div>
               )}
@@ -1890,8 +1874,10 @@ export const Chat = memo(function Chat(props: {
   const restoreMessageRef = useRef<(raw: string) => void>(() => {});
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent).detail as { taskId: string; text: string; message?: boolean };
-      if (d?.taskId !== task.id || !d.text) return;
+      const d = (e as CustomEvent).detail as { taskId: string; text: string; message?: boolean; stored?: string };
+      if (d?.taskId !== task.id) return;
+      if (d.stored !== undefined) return setDraft(d.stored); // dictation wrote the saved draft itself
+      if (!d.text) return;
       if (d.message) {
         restoreMessageRef.current(d.text);
         return;
@@ -2269,10 +2255,6 @@ export const Chat = memo(function Chat(props: {
     requestAnimationFrame(() => scrollToEvent(j.id, j.mark));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [count]);
-  const lastDone = useMemo(
-    () => [...(events ?? [])].reverse().find((e) => e.kind === "done")?.id,
-    [events],
-  );
   // The step list as the server keeps it (Task.plan, server/store.ts syncPlan).
   const steps = task.plan ?? null;
   // The agent's steps as a tab on top of the reply box (open or folded; Steps.tsx).
@@ -2587,8 +2569,9 @@ export const Chat = memo(function Chat(props: {
     const take = takeWorking(task.id);
     if (take) return sendDictated(take);
     if (!canSend) return;
-    // A card's target (cardtarget.ts): the text goes to the card, not as a message. A refusal keeps it in the box.
-    if (target && draft.trim()) {
+    // A card's target (cardtarget.ts): the text goes to the card, not as a message. A refusal keeps it in the box. The
+    // person's own message that waited in the box before a form came in is no field's value: it goes as a message.
+    if (target && draft.trim() && !holdsMessage(task.id)) {
       const text = draft.trim();
       setDraft("");
       // A card may point the box somewhere new while it takes the text (a form moves on to its next field): keep that one.
@@ -2995,7 +2978,7 @@ export const Chat = memo(function Chat(props: {
         <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => stable.react(ev.id, e, on)} />
         {replies[ev.id] && (
           <UiButton type="button" variant="link" size="sm" className="msg-replies" onClick={() => stable.scrollToEvent(replies[ev.id][0])} data-tip={tr("Show the agent's answer")}>
-            {replies[ev.id].length === 1 ? tr("1 reply") : tr("{n} replies", { n: replies[ev.id].length })}
+            {plural("1 reply", "{n} replies", replies[ev.id].length)}
           </UiButton>
         )}
         {ev.local && ev.sendState === "failed" && (
@@ -3409,7 +3392,7 @@ export const Chat = memo(function Chat(props: {
               {(hiddenRows > 0 || older > 0) && (
                 <div className="chat-earlier">
                   <Button size="sm" variant="ghost" busy={olderBusy || findOlderBusy} onClick={showEarlier} data-tip={tr("Scrolling up shows them too")}>
-                    {hiddenRows === 0 ? tr("Show earlier items") : hiddenRows === 1 ? tr("Show 1 earlier item") : tr("Show {n} earlier items", { n: Math.min(hiddenRows, MORE) })}
+                    {hiddenRows === 0 ? tr("Show earlier items") : plural("Show 1 earlier item", "Show {n} earlier items", Math.min(hiddenRows, MORE))}
                   </Button>
                 </div>
               )}
@@ -3505,9 +3488,7 @@ export const Chat = memo(function Chat(props: {
                       disabled={switchingTo !== null}
                       onClick={() => {
                         setSwitchingTo(p.id);
-                        const was = { provider: task.provider ?? "claude", model: task.model ?? "" };
-                        record(tr("Switched to {name}", { name: p.name ?? p.id }), () => api.setModel(task.id, was.provider, was.model));
-                        void api.setModel(task.id, p.id, "").catch((e) => {
+                        void api.setModel(task.id, p.id, "", taskPick(task)).catch((e) => {
                           setSwitchingTo(null);
                           flashNote((e as Error).message);
                         });
@@ -3802,7 +3783,6 @@ export function stepText(s: { description?: string; kind: string; reply?: string
   if (s.description?.trim()) return s.description.trim();
   const text = (s.kind === 'new' ? s.prompt : s.reply)?.trim() ?? '';
   if (!text || text === s.label) return '';
-  // clip, not slice: the line under a step never ends in half an emoji.
   return clipDots(text, 220);
 }
 

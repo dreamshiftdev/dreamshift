@@ -12,6 +12,9 @@ import kotlinx.serialization.json.longOrNull
 
 private typealias Obj = MutableMap<String, Any?>
 
+/** A removed group kept for Undo in the demo (server/issues.ts removedGroups). */
+private class RemovedGroup(val group: Obj, val index: Int, val members: List<String>, val todo: Boolean)
+
 /**
  * The demo: "Try the demo" on the pairing screen. A phone listener inside the app with sample tasks, so the app can be
  * tried (and reviewed in the store) without a Dreamshift of one's own. `Api` answers every call of a demo pairing from
@@ -107,6 +110,9 @@ object Demo {
         val issueGroups = mutableListOf<Obj>()
         val issueLabels = mutableListOf<Obj>()
         val removedIssues = mutableMapOf<String, Obj>()
+        /** Removed groups kept for Undo (server/issues.ts removedGroups): the group, the ids of its to-dos, and whether it
+         *  was a to-do group (the To-dos page) or an issue group (Settings › To-dos). */
+        val removedGroups = mutableMapOf<String, RemovedGroup>()
         /** The next number per issue key prefix (the highest key of the samples, then counted up). */
         val issueSeq = mutableMapOf("I" to 0)
         val groups = mutableListOf<Obj>()
@@ -387,7 +393,6 @@ object Demo {
             url == "/api/settings/language" -> { s.me["language"] = I18n.langOf(b["language"] as? String).code; return encode(mapOf("language" to s.me["language"])) }
             // Accounts and connectors: the switch and a key change work here; a sign-in page needs a real Dreamshift.
             url == "/api/accounts/switch" -> { s.active = if (b["account"] == "a2") "a2" else "a1"; return OK }
-            url.startsWith("/api/accounts/") && url.endsWith("/relogin") -> return OK
             url == "/api/logins/login" -> throw dev.taskdesk.mobile.api.ApiException(400, tr("Signing in again needs a real Dreamshift, not the demo."))
             // Connect from the catalog: a key or a value it needs comes back as missing (the form marks it), else it is
             // connected at once (no sign-in page in the demo).
@@ -434,7 +439,15 @@ object Demo {
             url.startsWith("/api/upload") -> return encode(mapOf("path" to "/home/alice/.taskdesk/uploads/" + (path.substringAfter("name=", "file")), "name" to "file", "size" to 0))
             url.startsWith("/api/voice") || url.startsWith("/api/dictate") -> throw dev.taskdesk.mobile.api.ApiException(400, tr("Voice is off in the demo."))
             p.getOrNull(1) == "todos" && p.getOrNull(2) == "groups" -> {
-                if (method == "DELETE") { s.groups.removeAll { it["id"] == p.getOrNull(3) }; s.todos.filter { it["group"] == p.getOrNull(3) }.forEach { it["group"] = null }; return OK }
+                if (method == "DELETE") {
+                    val id = p.getOrNull(3).orEmpty()
+                    val index = s.groups.indexOfFirst { it["id"] == id }
+                    if (index < 0) return OK
+                    val g = s.groups.removeAt(index)
+                    val members = s.todos.filter { it["group"] == id }.onEach { it["group"] = null }.mapNotNull { it["id"] as? String }
+                    s.removedGroups[id] = RemovedGroup(g, index, members, todo = true)
+                    return OK
+                }
                 val g: Obj = mutableMapOf("id" to "g${++s.n}", "name" to IssueRules.cleanName(b["name"] as? String, 40).orEmpty(), "color" to "#9f7aea") // i18n-ignore
                 s.groups.add(g)
                 return encode(g)
@@ -518,9 +531,20 @@ object Demo {
                 return encode(g)
             }
             url.startsWith("/api/issues/groups/") && method == "DELETE" -> {
-                s.issueGroups.removeAll { it["id"] == p.getOrNull(3) }
-                s.issues.filter { it["group"] == p.getOrNull(3) }.forEach { it["group"] = null }
+                val id = p.getOrNull(3).orEmpty()
+                val index = s.issueGroups.indexOfFirst { it["id"] == id }
+                if (index < 0) return OK
+                val g = s.issueGroups.removeAt(index)
+                val members = s.issues.filter { it["group"] == id }.onEach { it["group"] = null }.mapNotNull { it["id"] as? String }
+                s.removedGroups[id] = RemovedGroup(g, index, members, todo = false)
                 return OK
+            }
+            url == "/api/issues/restore" && b["group"] is String -> {
+                val kept = s.removedGroups.remove(b["group"] as String) ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("Not in the demo"))
+                val list = if (kept.todo) s.groups else s.issueGroups
+                list.add(minOf(kept.index, list.size), kept.group)
+                (if (kept.todo) s.todos else s.issues).filter { it["group"] == null && it["id"] in kept.members }.forEach { it["group"] = kept.group["id"] }
+                return encode(kept.group)
             }
             url == "/api/issues/restore" -> {
                 val id = ((b["issue"] as? Map<*, *>)?.get("id") ?: b["id"]) as? String
@@ -664,6 +688,10 @@ object Demo {
             }
             "archive" -> t.putAll(mapOf("status" to "archived", "pending" to null, "busy" to false, "archivedAt" to now))
             "unarchive" -> t.putAll(mapOf("status" to "input", "pending" to "done", "archivedAt" to null))
+            "restore" -> { // Undo of Archive (Store.undoArchive): the state from before
+                t.putAll(mapOf("status" to b["status"], "pending" to b["pending"], "remindAt" to b["remindAt"], "remindThen" to b["remindThen"], "archivedAt" to null))
+                if (b["resume"] == true) work()
+            }
             "remind" -> t["remindAt"] = (b["until"] as? Number)?.toLong() ?: (now + 86_400_000)
             "unremind" -> t["remindAt"] = null
             "rename" -> t["title"] = b["title"]

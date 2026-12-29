@@ -45,7 +45,8 @@ import { hasDevice } from '../pwstore.ts';
 import { NO_DEVICE, sealConnector } from '../connseal.ts';
 import { kitCommandLine } from '../kitcmd.ts';
 import { accountName as foldAccount } from '../../kit/lib/letters.mjs';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
+import { isEmail } from '../../kit/lib/mailaddr.mjs';
 
 /** Where the server's own team manifests are (admins write them; every person's kit reads them, so on a server not in
  *  the data folder, which a person's Linux user cannot read). */
@@ -132,7 +133,6 @@ let demoCatalog: Catalog | null = null;
 
 const PRINTABLE_BAD = /[\p{Cc}\p{Cs}\u2028\u2029]/u;
 const ACCOUNT = /^[a-z0-9][a-z0-9-]{0,39}$/;
-const EMAIL = /^[^\s@]{1,100}@[^\s@]{1,100}\.[^\s@]{1,50}$/;
 const VAR_NAME = /^[A-Z][A-Z0-9_]{0,99}$/;
 const LEVELS = new Set(['free', 'approval', 'never']);
 
@@ -207,7 +207,7 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   const account = body.account === undefined || body.account === null || body.account === '' ? undefined : accountName(String(body.account).slice(0, 200));
   if (account !== undefined && !ACCOUNT.test(account)) throw new Bad('An account name has lower-case letters, digits and dashes (up to 40).');
   const email = body.email === undefined || body.email === null || body.email === '' ? undefined : String(body.email);
-  if (email !== undefined && !EMAIL.test(email)) throw new Bad('That is not an email address.');
+  if (email !== undefined && !isEmail(email)) throw new Bad('That is not an email address.');
   const vars = nameMap(body.vars, 'values');
   for (const [k, v] of Object.entries(vars)) {
     if (!VAR_NAME.test(k)) throw new Bad(`${k.slice(0, 100)} is not a value name.`);

@@ -20,7 +20,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { openDoneAt } from '../shared/items/chatitem.ts';
 import type { Ctx } from './ctx.ts';
+import { pagesOf } from '../web/multiask.ts';
 import { routeLink, shareLink } from '../web/netlinks.ts';
 import { publicHosts } from './mode.ts';
 import { meshName } from './routes/router.ts';
@@ -35,7 +37,7 @@ import { archivedSecretOf } from './pwstore.ts';
 import { readJson, writeJson } from './jsonfile.ts';
 import { getSettings, type Language } from './settings.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
-import { clipDots } from '../shared/text/clip.ts';
+import { clip, clipDots } from '../shared/text/clip.ts';
 import { urlChar, urlEnd } from '../web/urlfind.ts';
 import { plainInput } from '../web/textin.ts';
 
@@ -266,12 +268,24 @@ export function botTaken<C>(st: { people(): string[]; read(p: string | null): C 
   return st.people().some((k) => k !== keyOf(person) && same(st.read(personOfKey(k))));
 }
 
-/** The person a code in this text links on this messenger (and forgets the code), else null. */
-export function claimCode(id: ChannelId, owner: string | null, text: string, now = Date.now()): boolean {
+/** Whether the person has a link code open on this messenger right now (a mail from a stranger may hold it). */
+export function codeOpen(id: ChannelId, owner: string | null, now = Date.now()): boolean {
+  for (const c of codes.values()) if (c.channel === id && c.person === owner && c.until >= now) return true;
+  return false;
+}
+
+/** The person's open link code on this messenger in this text, else null (the code stays open). */
+export function codeIn(id: ChannelId, owner: string | null, text: string, now = Date.now()): string | null {
   const code = /\bTD-[0-9A-F]{8}\b/i.exec(plainInput(text))?.[0]?.toUpperCase();
   const c = code ? codes.get(code) : undefined;
-  if (!c || c.channel !== id || c.until < now || c.person !== owner) return false;
-  codes.delete(code!);
+  return c && c.channel === id && c.until >= now && c.person === owner ? code! : null;
+}
+
+/** The person a code in this text links on this messenger (and forgets the code), else null. */
+export function claimCode(id: ChannelId, owner: string | null, text: string, now = Date.now()): boolean {
+  const code = codeIn(id, owner, text, now);
+  if (!code) return false;
+  codes.delete(code);
   return true;
 }
 
@@ -401,12 +415,6 @@ function openFence(text: string): string | null {
   return open;
 }
 
-/** `at`, or one less when a cut there would split an emoji (a surrogate pair) in two. */
-export function pairSafe(text: string, at: number): number {
-  const c = text.charCodeAt(at - 1);
-  return at > 0 && at < text.length && c >= 0xd800 && c <= 0xdbff ? at - 1 : at;
-}
-
 /** Long text in parts, cut at paragraph or line ends; a code block cut in two stays a code block in both. */
 export function chunks(text: string, max = 3500): string[] {
   const out: string[] = [];
@@ -416,7 +424,7 @@ export function chunks(text: string, max = 3500): string[] {
     let cut = rest.lastIndexOf('\n\n', max);
     if (cut < max / 2) cut = rest.lastIndexOf('\n', max);
     if (cut < max / 2) cut = rest.lastIndexOf(' ', max);
-    if (cut < max / 2) cut = pairSafe(rest, max);
+    if (cut < max / 2) cut = clip(rest, max).length;
     if (cut < 1) cut = rest.length;
     let part = rest.slice(0, cut).trim();
     const fence = openFence(part);
@@ -478,18 +486,21 @@ export const ownWords = (person: string | null, text: string): string => serverT
 export function cardAsk(ev: AskEv, buttons = false, lang: Language = 'en', repeat = false): string {
   const tr = (s: string) => serverTextIn(lang, s);
   // Bold only a plain question: markdown inside it would break the outer ** ("**a **b** c**").
-  const lines = repeat ? [] : [`❓ ${/[*_`]/.test(ev.question) ? ev.question : `**${ev.question}**`}`];
+  const head = (q: string) => `❓ ${/[*_`]/.test(q) ? q : `**${q}**`}`;
+  const lines = repeat ? [] : [head(ev.question)];
   // A callout's marker ("> [!WARNING]", web/cardparts.ts) reads as a sign here.
   const signs: Record<string, string> = { NOTE: 'ℹ️', TIP: '💡', IMPORTANT: '❗', WARNING: '⚠️', CAUTION: '⛔' };
   if (ev.context && !repeat) lines.push('', ev.context.replace(/\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gi, (_, k: string) => signs[k.toUpperCase()]));
   if (ev.fields?.length) lines.push('', `✏️ ${tr('Reply with one line each:')}`, ...ev.fields.map((f) => `${f.label}: ${f.value ?? (f.placeholder ? tr(`(e.g. ${f.placeholder})`) : '…')}`));
-  const opts = ev.options.filter((o) => o.kind !== 'remind');
-  if (opts.length) {
-    if (!repeat) lines.push('', ...opts.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`));
+  const [{ options: opts }, ...more] = pagesOf(ev);
+  const list = (os: typeof opts) => os.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`);
+  if (opts.length && !repeat) lines.push('', ...list(opts));
+  for (const q of more) lines.push('', head(q.question), '', ...list(q.options));
+  if (opts.length || more.length) {
     const how = buttons ? 'Tap a choice' : 'Answer with a number';
     // A GitHub card is approved right here: the person's pick is the Send.
     const viaEmail = ev.options.some((o) => o.reply === 'report-email');
-    const hint = isDraftCard(ev) ? (buttons ? 'Tap how to report it or Not now, or write what to change.' : viaEmail ? 'Answer 1 for GitHub, 2 for email, 3 to drop it, or write what to change.' : 'Answer 1 to send it, 2 to drop it, or write what to change.') : ev.input ? `${how} or answer in your own words.` : ev.multi ? (buttons ? 'Tap one, or write several numbers (e.g. 1, 3).' : 'Answer with one or more numbers (e.g. 1, 3), or write.') : `${how}, or write.`;
+    const hint = more.length ? 'Answer each question on its own line, with numbers or in words.' : isDraftCard(ev) ? (buttons ? 'Tap how to report it or Not now, or write what to change.' : viaEmail ? 'Answer 1 for GitHub, 2 for email, 3 to drop it, or write what to change.' : 'Answer 1 to send it, 2 to drop it, or write what to change.') : ev.input ? `${how} or answer in your own words.` : ev.multi ? (buttons ? 'Tap one, or write several numbers (e.g. 1, 3).' : 'Answer with one or more numbers (e.g. 1, 3), or write.') : `${how}, or write.`;
     lines.push('', `_${tr(hint)}_`);
   }
   for (const c of ev.commands ?? []) lines.push('', `▶ ${c.label}:`, '```\n' + c.command + '\n```');
@@ -548,10 +559,13 @@ export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en'
   if (ev.kind === 'assistant') return ev.text.trim() ? { text: ev.text, media: [] } : null;
   if (ev.kind === 'ask') {
     if (ev.deciding || ev.proposal) return null;
-    const opts = ev.options.filter((o) => o.kind !== 'remind');
-    return { text: cardAsk(ev, buttons, lang, !!before && repeatsAsk(ev, before)), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
+    // Several questions: no buttons, since one tap would close the card, and never shortened, since only its text shows the choices.
+    const several = !!ev.more?.length;
+    const opts = several ? [] : ev.options.filter((o) => o.kind !== 'remind');
+    return { text: cardAsk(ev, buttons, lang, !several && !!before && repeatsAsk(ev, before)), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
   }
   if (ev.kind === 'done') {
+    if (ev.deciding) return null;
     const steps = (ev.nextSteps ?? []).filter((s) => s.kind !== 'remind');
     return { text: cardDone(ev, buttons, lang), media: ev.media ?? [], ...(steps.length ? { choices: steps.map((s) => ({ label: s.label })), card: ev.id } : {}) };
   }
@@ -609,10 +623,11 @@ export function openAsk(events: ChatEvent[]): AskEv | undefined {
   return ev && !ev.answered && !ev.closed && !ev.deciding && !ev.proposal ? ev : undefined;
 }
 
-/** The newest done card while its next steps are still open, if any. */
+/** The open done card (the apps' rule, `openDoneAt`) while it has next steps to pick by number, if any. */
 export function openDone(events: ChatEvent[]): DoneEv | undefined {
-  const last = [...events].reverse().find((e) => (e.kind === 'done' || e.kind === 'user' || e.kind === 'ask') && !e.hidden);
-  return last?.kind === 'done' && last.chosen === undefined && last.nextSteps?.some((s) => s.kind !== 'remind') ? last : undefined;
+  const i = openDoneAt(events);
+  const done = i < 0 ? undefined : (events[i] as DoneEv);
+  return done?.nextSteps?.some((s) => s.kind !== 'remind') ? done : undefined;
 }
 
 /** How a message goes into the chat task: an API call (path below /api/tasks/<id>/) and its body. */
@@ -620,7 +635,7 @@ export function routeReply(events: ChatEvent[], text: string, voice?: string): {
   const ask = openAsk(events);
   if (ask) {
     const opts = ask.options.filter((o) => o.kind !== 'remind');
-    const nums = !voice ? picks(text, opts.length) : null;
+    const nums = !voice && !ask.more?.length ? picks(text, opts.length) : null;
     if (nums && (ask.multi || nums.length === 1)) {
       const chosen = nums.map((i) => opts[i - 1].reply ?? opts[i - 1].label);
       return { action: 'reply', body: { text: chosen.join('\n'), askId: ask.id } };
@@ -773,7 +788,6 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
   let text = m.text.trim();
   if (m.quoted?.trim()) {
     const qt = m.quoted.trim();
-    // clip, not slice: a cut inside an emoji would leave half a surrogate in the agent's message.
     text = `(Replying to: "${clipDots(qt, 300)}")\n${text}`;
   }
   if (m.files?.length) text = `${text}\n\nAttached files (open them with the Read tool):\n${m.files.map((f) => `- ${f}`).join('\n')}`.trim();
@@ -926,6 +940,8 @@ export async function sendText(person: string | null, text: unknown, files: unkn
 let typing: NodeJS.Timeout | null = null;
 /** Events already sent (by id). */
 const sentEvents = new Set<string>();
+/** Tests: what a restart forgets (the list of sent events is in memory only). */
+export const forgetSent = () => sentEvents.clear();
 let started = false;
 
 /** Sends the chat tasks' messages to the messengers (once, at startup). */
@@ -933,12 +949,13 @@ export function startChannels() {
   if (started) return;
   started = true;
   onChange((msg) => {
-    const m = msg as { type?: string; taskId?: string; event?: ChatEvent; patch?: boolean };
+    const m = msg as { type?: string; taskId?: string; event?: ChatEvent; patch?: boolean; fields?: Record<string, unknown> };
     if (m.type !== 'event' || !m.taskId || !m.event) return;
-    // Only new events go out, and a question card when it opens: ask_user makes it "deciding" (the orchestrator may
-    // answer it) and opens it with an update. Other updates (a card answered or closed) never go out again, also
-    // after a restart, when the list of sent events is empty.
-    if (m.patch && !(m.event.kind === 'ask' && openAsk([m.event])?.id === m.event.id)) return;
+    // Only new events go out, and a card when it opens: ask_user and report_done make it "deciding" (the orchestrator
+    // may answer it or say the work is not done) and open it with the update that ends `deciding`. Every other update
+    // (a card answered, closed, a to-do ticked, a question on it) never sends it again, also after a restart, when the
+    // list of sent events is empty.
+    if (m.patch && !(m.fields?.deciding === false && (m.event.kind === 'ask' ? openAsk([m.event])?.id === m.event.id : m.event.kind === 'done' && openDoneAt([m.event]) === 0))) return;
     const task = getTask(m.taskId);
     if (!isChatTask(task)) return;
     // An event goes out once (a second emit of the same event, e.g. from a resumed turn).

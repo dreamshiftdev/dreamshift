@@ -6,19 +6,18 @@ import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
-import { tailParam } from '../../web/chattail.ts';
 import { forkedTitle } from '../../web/tasksync.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
 import { cardTodoEdited, doneBlockers, issueForTask, issueOfCard, issuesMerged, remindsWhom, setWaitHooks, startedByAgent } from '../issues.ts';
-import { sideChatNote, todoTaskPrompt, type DoneBlocker } from '../prompts.ts';
+import { sideChatNote, todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
-import { expandHome, json, jsonCached, jsonCachedBy, jsonVersioned, readBody, route } from './router.ts';
+import { expandHome, json, jsonCached, jsonCachedBy, readBody, route } from './router.ts';
 import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, phoneTask, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
@@ -26,17 +25,17 @@ import { folders, gitInfoAs } from './system.ts';
 import { OpenPathError, openPath } from '../openpath.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneForEdit, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, resumeStopped, nextCron, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { callApi, ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
-import { hubName, isServer } from '../mode.ts';
+import { hubName } from '../mode.ts';
 import { can as engineCan, unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard, stackTextAsks } from '../cardqaflow.ts';
 import { SKIP, waiting } from '../stack.ts';
-import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
-import { addEvent, copyEvents, createTask, eventsPage, eventsSince, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenDone, bringBackSideChats, leaveArchiveByUndo, undoWith, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify, type MacState } from '../macchannel.ts';
+import { addEvent, copyEvents, createTask, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenDone, bringBackSideChats, leaveArchiveByUndo, undoWith, updateTask, deleteTask, wasAtWork, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { phonePanel } from '../phonepanel.ts';
@@ -45,7 +44,7 @@ import { openTerminal, phoneSession, phoneIO, plainTail } from '../terminal.ts';
 import { botsShown, currentPerson, getSettings, noteGitFolder, saveSettings, userName } from '../settings.ts';
 import { getPlace, isRemote, listPlaces } from '../places.ts';
 import { AUTO, choosePlace } from '../auto.ts';
-import { byAgent, type Ctx } from '../ctx.ts';
+import { agentTask, byAgent, type Ctx } from '../ctx.ts';
 import { actorPerson, can, ctxPerson, deniedMessage, dropMcpToken, insideHome, isAdmin, personHome, trackTerminal, type Action } from '../authz.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { eventsToMarkdown, exportDisposition } from '../../web/exportmd.ts';
@@ -53,17 +52,17 @@ import type { ChatEvent as WebChatEvent } from '../../web/api.ts';
 import { purgeBox, purgeTaskTmp, runAs, stopRunAs, tmpKeyForTask, unitForTask, wrapperHasTaskTmp } from '../runas.ts';
 import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_ONLY_HERE } from '../incognito.ts';
 import { keepSeparate, keepTogether, mergeMessage, proposeMacMove } from '../streams.ts';
-import { linkPeers } from '../overlap.ts';
+import { linkPeers, tell } from '../overlap.ts';
 import { MAC_PLACE, macAgentProblem } from '../macplace.ts';
-import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
+import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, isExistingDir, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { SLASH_OUT, slashOutput, type SlashData, type SlashOutName } from '../slashout.ts';
 import { costOf, taskRows } from '../usagelog.ts';
 import { planOf } from '../../web/plan.ts';
-import { activity, byOf, refOf } from '../activity.ts';
+import { activity, backToBotsRow, byOf, refOf } from '../activity.ts';
 import { answerTeammate, heldFor, holdRequest } from '../teammatemsg.ts';
-import { addJob, checkCron, normalizeCron } from '../addjob.ts';
+import { addJob, checkCron, jobWithCron, normalizeCron } from '../addjob.ts';
 import { botDirOf } from '../../web/botdir.ts';
 import { botDataDirFor } from '../botdatadir.ts';
 import { aiLimitEqual, aiLimitText, backToBots, botFrom, botOf, botTitle, DEFAULT_BOT_FACE, fixedBotOf, fixedBotOwn, LEVELS, raisesBudget, standingBot, type Bot, type Level } from '../bots.ts';
@@ -75,11 +74,11 @@ import { remindAtOf } from '../../web/when.ts';
 import { priorityFor, priorityLeft } from '../../web/priority.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef } from '../voice.ts';
 import { claudeCodeReply } from '../movedsignin.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 import { linkedLabels } from '../channels.ts';
-import { foldEventsForWire, itemOptsOf, withItems } from '../../shared/items/chatitem.ts';
+import { doneReportOf, pickedDoneOf, withItems } from '../../shared/items/chatitem.ts';
 import { forkedFromNote } from '../../shared/items/noteitem.ts';
-import { foldedPage, foldSteps } from '../foldedchat.ts';
+import { answerEvents } from '../eventsroute.ts';
 
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
 /** A reminder time for an activity row: "Mon 21 Nov, 09:00", in the time zone of the app that set it (`tz`), else
@@ -88,7 +87,7 @@ export const remindLabel = (at: number, tz?: unknown): string => timeLabel(at, t
 
 /**
  * When a reminder fires and what it does then, from a request: `until` (ms), or `at` (text, remindAtOf), with an
- * optional `reply` for the agent; or a "remind" step of the latest done card (`step`), or a "remind" option of a
+ * optional `reply` for the agent; or a "remind" step of the newest done card (`step`, `pickedDoneOf`), or a "remind" option of a
  * question card (`askId` + `option`), whose `at` counts from now and whose `reply` goes to the agent when it is due.
  */
 export function resolveRemind(task: Task, body: Record<string, unknown>, now = Date.now()): { until: number; then: Task['remindThen']; title?: string } | { error: string } {
@@ -98,8 +97,8 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
   let title = typeof body.title === 'string' ? body.title.trim() : '';
   let askId: string | undefined;
   if (body.step !== undefined) {
-    const done = [...events()].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
-    const step = done?.nextSteps?.[Number(body.step)];
+    const picked = pickedDoneOf(events());
+    const step = picked && 'card' in picked ? picked.card.nextSteps?.[Number(body.step)] : undefined;
     if (!step || step.kind !== 'remind') return { error: 'No such reminder on the done card.' };
     at = step.at;
     reply = step.reply?.trim() ?? '';
@@ -171,7 +170,6 @@ export async function openSideChat(ctx: Ctx, task: Task, p: { title?: string; br
   if ('error' in m) return m;
   const brief = p.brief?.trim() ?? '';
   const count = listTasks().filter((t) => t.sideOf === main.id).length;
-  // clip, not slice: a cut inside an emoji drops it whole, never leaves half of it (shown as �).
   const title = clip(p.title?.trim() ?? '', 90) || (brief ? '' : `Side chat ${count + 1}`);
   const next = createTask({ prompt: brief, cwd: main.cwd, provider: m.want, model: m.model, title, place: main.place, sideOf: main.id, ...(m.route ? { route: m.route } : {}), ...origin(ctx, main.owner) });
   // The agent hears what it is with its first message, also when the person writes that one.
@@ -196,14 +194,15 @@ function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
   void (voiceId ? voicePrompt(task.id, typed, voiceId) : Promise.resolve()).then(() => summarize(task.id));
 }
 
-/** Archive and Merge put a task's open side chats away with it. Bringing them back is `updateTask`'s: it does it
- *  whenever the main task leaves Archive. */
+/** Archive and Merge put a task's open side chats away with it; one at work comes back Stopped. Bringing them back is
+ *  `updateTask`'s: it does it whenever the main task leaves Archive. */
 export function archiveSideChats(main: Task) {
   for (const s of listTasks()) {
     if (s.sideOf !== main.id || s.status === 'archived') continue;
     const sideReminder = s.remindAt ? { at: s.remindAt, then: s.remindThen } : undefined;
+    const stopped = wasAtWork(s);
     stop(s.id);
-    updateTask(s.id, { status: 'archived', pending: null, remindAt: null, undo: undoWith(s, { sideReminder }) });
+    updateTask(s.id, { status: 'archived', pending: null, remindAt: null, undo: undoWith(s, { sideReminder, stopped }) });
   }
 }
 
@@ -211,7 +210,20 @@ export function archiveSideChats(main: Task) {
  *  do it; only when Back to Bots is the Bot's last activity row, so an Undo of something later brings nothing back. */
 function undoBackToBots(id: string) {
   const last = getEvents(id).findLast((e) => e.kind === 'activity' && !e.hidden);
-  if (last?.kind === 'activity' && last.act === 'archive' && last.text.startsWith('Back to Bots')) bringBackSideChats(id, last.at, true);
+  if (last?.kind === 'activity' && last.backToBots) bringBackSideChats(id, last.at, true);
+}
+
+/** Undo of a reminder with follow-up work on a scheduled chat (`undo.split`): the chat splitReminder made for it goes
+ *  while it still waits, only when its split row is this chat's last activity row (an Undo of something later leaves it
+ *  alone) and only for whoever may delete it. */
+function undoSplitReminder(ctx: Ctx, task: Task) {
+  const split = task.undo?.split;
+  if (!split || getEvents(task.id).findLast((e) => e.kind === 'activity' && !e.hidden)?.id !== split.row) return;
+  updateTask(task.id, { undo: undoWith(task, { split: undefined }) });
+  const t = getTask(split.task);
+  if (!t || t.status !== 'input' || !t.remindAt || t.sessionId || !can(ctx, t, 'delete')) return;
+  deleteTask(t.id);
+  activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
 }
 
 /** The first message of a task split off for a reminder: the follow-up, where it comes from, and its due time. */
@@ -243,7 +255,8 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
   updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt, ...(ctx.person ? { by: ctx.person } : {}) } });
   if (then.askId) patchEvent(task.id, then.askId, { answered: true });
   activity(next.id, 'remind', `Reminder set for ${remindLabel(until, tz)}, then the agent starts`, { by: byOf(ctx, task.id) });
-  activity(task.id, 'split', `Reminder for ${remindLabel(until, tz)} split off`, { ref: refOf(next.id) });
+  const row = activity(task.id, 'split', `Reminder for ${remindLabel(until, tz)} split off`, { ref: refOf(next.id) });
+  updateTask(task.id, { undo: undoWith(task, { split: { task: next.id, row: row.id } }) });
   activity(next.id, 'split', 'Split off from', { ref: refOf(task.id) });
   if (!title) void laterTitle(next.id, then.reply);
   return { newTaskId: next.id };
@@ -626,17 +639,16 @@ function proposeLevel(task: Task, bot: Pick<Bot, 'name' | 'face' | 'level'>, lev
 /**
  * The person's pick on an agent's GitHub card (`offerDraft`): Send starts the task that posts exactly the approved text
  * (with the person's note), Not now drops it. Only the task's owner decides, never an agent: Send posts in public in
- * their name. The agent learns it from a note on its next turn (the pick itself reaches it as the card's answer).
+ * their name. The agent learns it from a note at its next step (the pick itself reaches it as the card's answer).
  */
 const posting = new Set<string>();
 
 export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: 'github' | 'email' | false, note: string): Promise<{ status: number; body: unknown }> {
   if (byAgent(ctx) || (isMultiplayer() && (task.owner ?? null) !== ctx.person)) return { status: 403, body: { error: 'Only the owner of this chat approves what goes to the Dreamshift team.' } };
   const s = getStored(card.report!);
-  const notes = getTask(task.id)?.notes ?? [];
   if (!post) {
     if (s && s.status === 'offered') saveStored({ ...s, status: 'declined' });
-    updateTask(task.id, { notes: [...notes, `${ownerName(task)} chose Not now on your GitHub card: nothing was posted. Do not put it up again unless they ask.`] });
+    tell(task.id, `${ownerName(task)} chose Not now on your GitHub card: nothing was posted. Do not put it up again unless they ask.`);
     return { status: 200, body: { ok: true } };
   }
   if (!s?.draft) return { status: 410, body: { error: 'This text is gone (older than 7 days). Ask the agent to put it up again.' } };
@@ -648,14 +660,14 @@ export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: 'gith
     const text = [`${s.draft.title}\n\n${s.draft.body}`, mask(note.trim())].filter(Boolean).join('\n\n');
     const sent = await sendReport({ person: s.person, offerId: s.id, kind: s.report.kind, text, task: null, include: { system: true, errors: false, steps: false, screenshot: false } });
     activity(task.id, 'report', sent.status === 'sent' ? `Sent to ${SUPPORT_EMAIL}` : `Kept: Dreamshift sends it to ${SUPPORT_EMAIL} when the team's server answers`);
-    updateTask(task.id, { notes: [...notes, `${ownerName(task)} sent your card's text by email to ${SUPPORT_EMAIL} (${sent.status === 'sent' ? 'sent' : 'kept, Dreamshift retries hourly'}). Nothing goes to GitHub; do not post it yourself.`] });
+    tell(task.id, `${ownerName(task)} sent your card's text by email to ${SUPPORT_EMAIL} (${sent.status === 'sent' ? 'sent' : 'kept, Dreamshift retries hourly'}). Nothing goes to GitHub; do not post it yourself.`);
     return { status: 200, body: { ok: true, report: { id: sent.id, status: sent.status } } };
   }
   // The note is the person's own text, but it goes into a public issue: masked like the draft.
   const g = await startGithubReport(ctx, s.report, task, s.id, mask(note));
   if ('error' in g) return { status: g.status, body: { error: g.error } };
   activity(task.id, 'report', 'Taken to GitHub', { ref: refOf(g.task) });
-  updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? notes), `${ownerName(task)} approved your GitHub card with Send. Dreamshift started the chat ${g.task} that posts exactly that text${note ? ' with their note' : ''} on GitHub; do not post it yourself.`] });
+  tell(task.id, `${ownerName(task)} approved your GitHub card with Send. Dreamshift started the chat ${g.task} that posts exactly that text${note ? ' with their note' : ''} on GitHub; do not post it yourself.`);
   return { status: 200, body: { ok: true, newTaskId: g.task } };
 }
 
@@ -864,7 +876,10 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     if (byAgent(ctx)) return { status: 403, body: { error: 'Only the owner of the chat approves commands for their computer, by their own click.' } };
     if (notOwner) return { status: 403, body: { error: 'Only the owner of the chat approves commands for their computer.' } };
     if (choice === 'mac-no') {
-      patchEvent(task.id, card.id, { answered: true });
+      // Too late: it went to the computer (it runs, or waits there for the Computer guard), and the card waits for its result.
+      if ((card as { mac?: MacState }).mac?.[0]?.state === 'running') return { status: 409, body: { error: 'This command already went to your computer.' } };
+      // `mac: {}`: approved earlier and still waiting for the computer, it does not run any more (runQueued).
+      patchEvent(task.id, card.id, { answered: true, mac: {} });
       addEvent(task.id, { kind: 'status', text: 'Not run on your computer.' });
       void sendAs(ctx, task.id, `${userName()} did not let this run on their Mac: \`${card.commands[0]?.command ?? ''}\`. Do not run it on the Mac; go on without it, or ask them why if you need it.`, 'continue', card.id);
       return { status: 200, body: { ok: true } };
@@ -981,11 +996,11 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   // The agent hears it at once while it works, else with the next message.
   const note = `[Dreamshift: the person split “${p.title}” off into its own chat (${next.id}). Leave that part to it; go on with the rest.]`;
   if (isRunning(task.id)) void send(task.id, note, 'continue', 'system');
-  else updateTask(task.id, { notes: [...(task.notes ?? []), note] });
+  else tell(task.id, note);
   return { status: 200, body: { ok: true, newTaskId: next.id } };
 }
 
-type TodoSource = { todo: { text: string; notes?: string; due?: string; key?: string; after?: DoneBlocker[] }; tick: { path: string; body: string }; from?: Task; link: (taskId: string) => void };
+type TodoSource = { todo: Parameters<typeof todoTaskPrompt>[1]; tick: { path: string; body: string }; from?: Task; link: (taskId: string) => void };
 
 /** The to-do a new task does (`todo` on `POST /api/tasks`): an own one (`{ id }`) or one of a done card
  *  (`{ task, index }`, the task's newest done card). `link` marks it with the task that does it. */
@@ -997,7 +1012,7 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
     if (own.done || own.status === 'canceled') return { error: 'This issue is closed already.' };
     const from = own.taskId ? getTask(own.taskId) : undefined;
     return {
-      todo: { text: own.text, notes: own.notes, due: own.due ?? undefined, key: own.key, after: doneBlockers(own, (id) => { const t = getTask(id); return !!t && can(ctx, t, 'read'); }) },
+      todo: { text: own.text, url: own.ext?.url, notes: own.notes, due: own.due ?? undefined, key: own.key, after: doneBlockers(own, (id) => { const t = getTask(id); return !!t && can(ctx, t, 'read'); }) },
       tick: { path: `/api/issues/${own.key}`, body: '{"status": "done"}' },
       from: from && can(ctx, from, 'read') ? from : undefined,
       link: (taskId) => startedByAgent(ctx.person, own.id, taskId),
@@ -1009,7 +1024,7 @@ function todoSource(ctx: Ctx, raw: unknown): TodoSource | { error: string } {
   // A done card's to-do is an issue too (issues.ts `syncCardTodos`): the issue goes to the agent, its card follows.
   const issue = issueOfCard(from.id, index);
   if (issue && getTodo(ctx.person, issue.id)) return todoSource(ctx, { id: issue.id });
-  const done = [...getEvents(from.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
+  const done = doneReportOf(getEvents(from.id));
   const td = done?.todos?.[index];
   if (!done || !td) return { error: 'No such to-do.' };
   if (td.done) return { error: 'This to-do is already done.' };
@@ -1054,12 +1069,35 @@ function keptJobsBack(task: Task, now: number): Partial<Task> {
   const set = task.workflow?.jobs ?? [];
   const goalIds = new Set(metrics(task.bot).map((g) => g.id));
   const back = (task.undo?.jobs ?? [])
-    .filter((j) => !set.some((x) => (goalIds.has(j.id) ? x.id === j.id : !goalIds.has(x.id) && normalizeCron(x.cron) === normalizeCron(j.cron))))
+    .filter((j) => (goalIds.has(j.id) ? !set.some((x) => x.id === j.id) : !jobWithCron(task, j.cron)))
     .map((j) => (j.nextRunAt > now ? j : { ...j, nextRunAt: nextCron(j.cron, now, jobZone(task, j)) ?? j.nextRunAt }));
   return { ...(back.length ? { workflow: { jobs: [...set, ...back] } } : {}), undo: undoWith(task, { jobs: undefined }) };
 }
 
 const nextInFlight = new Set<string>();
+
+type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
+/** A pick by index (`index`) or several at once (`indices`) on the done card, with every check the `next` route makes
+ *  before it acts: one place for the route, a teammate's pick before it is held (so the owner never gets an Allow that
+ *  can only fail) and a "remind" step (`remind`). The card is the newest done card (`pickedDoneOf`): 409 while the
+ *  orchestrator still decides on it, 400 once it was turned back or when there is no card or no such step. A pick that
+ *  names its card (`doneId`, a held pick) is refused (409) once a newer card came. Alternatives (`oneOf`) take one step;
+ *  a card whose step was chosen or is starting takes none (409). `none` is the route's own "no such step". */
+function pickOf(taskId: string, body: Record<string, unknown>, none = 'No such next step.'): { done: DoneEv; many: boolean; indices: number[] } | { status: 400 | 409; error: string } {
+  const picked = pickedDoneOf(getEvents(taskId));
+  if (picked && 'refused' in picked) return picked.refused === 'deciding' ? { status: 409, error: 'The orchestrator still decides on this card.' } : { status: 400, error: none };
+  const done = picked?.card;
+  if ('doneId' in body && body.doneId !== (done?.id ?? null)) return { status: 409, error: 'This step was picked on an older done card. Pick one on the newest card.' };
+  const many = Array.isArray(body.indices);
+  // Several at once never take a "remind" step (it does not end the card); one may.
+  const indices = many
+    ? [...new Set((body.indices as unknown[]).map(Number))].filter((i) => Number.isInteger(i) && done?.nextSteps?.[i] && done.nextSteps[i].kind !== 'remind')
+    : [Number(body.index)].filter((i) => !!done?.nextSteps?.[i]);
+  if (!done || !indices.length) return { status: 400, error: none };
+  if (many && done.oneOf && indices.length > 1) return { status: 400, error: 'These next steps are alternatives: pick one.' };
+  if (done.chosen !== undefined || nextInFlight.has(done.id)) return { status: 409, error: 'A next step of this card was already chosen.' };
+  return { done, many, indices };
+}
 
 /** Waits for (docs/todos.md): a to-do whose person let an agent do it when ready starts its chat once every to-do it waits
  *  for is done, as that person's "Let an agent do it" (the same route, in their scope). */
@@ -1188,7 +1226,7 @@ export function register(router: Router) {
           return json(res, 200, task);
         }
         if (me && cwd && !insideHome(me, cwd)) return json(res, 400, { error: 'Pick a folder in your home folder.' });
-        if (!cwd || !fs.existsSync(cwd)) return json(res, 400, { error: 'This folder does not exist.' });
+        if (!cwd || !isExistingDir(cwd)) return json(res, 400, { error: 'This folder does not exist.' });
         const use = getSettings().use;
         const def = defaultProvider(currentPerson());
         // Automatic (modelroute.ts): asked for, or the default (no saved default, no model or provider given). It starts
@@ -1270,7 +1308,7 @@ export function register(router: Router) {
           }
         }
         // A chat spawned by another chat's agent can coordinate directly with its parent (both single-user and multiplayer).
-        const parentAgent = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
+        const parentAgent = agentTask(ctx);
         if (parentAgent) linkPeers(parentAgent, task.id);
         // A task that runs in a git folder turns Developer on for its person (web/features.ts); off the request's path.
         if (!body.channel) void gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd).then((g) => g.branch && noteGitFolder(task.owner ?? null), () => {});
@@ -1279,7 +1317,7 @@ export function register(router: Router) {
           if (fromTodo.from) activity(task.id, 'split', 'To-do handed over from', { ref: refOf(fromTodo.from.id) });
         }
         // A task a person starts is an issue too (issues.ts): its agent does it; not the WhatsApp chat, not a task an agent starts.
-        else if (body.channel !== 'whatsapp' && ctx.actor.kind !== 'agent' && !ctx.via) {
+        else if (body.channel !== 'whatsapp' && !byAgent(ctx)) {
           try {
             issueForTask(ctx.person, task);
           } catch (e) {
@@ -1368,7 +1406,18 @@ export function register(router: Router) {
         // A work item the list would refuse (no Bot, a bad field) is refused now too.
         const work = action === 'work' ? (task.bot ? applyWork(task.work ?? [], body) : { error: 'Only a Bot has a work list.' }) : null;
         if (work && 'error' in work) return json(res, 400, { error: work.error });
-        return json(res, 200, holdRequest(ctx, task, action!, body));
+        // A next step picked by index: what the route would refuse (`pickOf`) is refused now, and the held pick names
+        // its card (`doneId`), so the owner's OK never starts a step of a card that came after it.
+        let held = body;
+        if (action === 'next') {
+          const { doneId: _d, ...asked } = body;
+          const p = pickOf(task.id, asked);
+          if ('error' in p) return json(res, p.status, { error: p.error });
+          // A "remind" step runs as the teammate, who may not set reminders here: refused now, not held.
+          if (!p.many && p.done.nextSteps?.[p.indices[0]]?.kind === 'remind' && !can(ctx, task, 'remind')) return json(res, 403, { error: deniedMessage(task, 'remind') });
+          held = { ...asked, doneId: p.done.id };
+        }
+        return json(res, 200, holdRequest(ctx, task, action!, held));
       }
       // Incognito (incognito.ts): the task stays in its box. No other place, no terminal or command in a folder of
       // the server, no fork (the session lives in the box).
@@ -1383,40 +1432,10 @@ export function register(router: Router) {
           return json(res, 200, { input: ev.input });
         }
         if (parts.length !== 4) return json(res, 404, { error: 'Not found' });
-        // `?since=<version>`: only what changed after that version (a reconnect, web/chatload.ts). `?limit=N`
-        // (`tail` is its older name) with `before=<event id>`: a page, the chat's end without `before` (loading a chat
-        // ahead, older pages as the person scrolls up). `?v=1`: the whole chat with its version. None: the whole chat
-        // as a plain list (older apps). The ETag is the chat's version: an unchanged chat answers 304 before anything
-        // is built.
-        const q = url.searchParams;
-        const since = q.get('since');
-        const opts = itemOptsOf(task);
-        // Every event goes out with its typed `item` (shared/items/chatitem.ts) next to its older fields; the stored
-        // events stay as they are.
-        if (since) {
-          const r = eventsSince(task.id, since);
-          return json(res, 200, 'events' in r ? { ...r, events: withItems(r.events, opts) } : r);
-        }
-        const fold = q.get('fold');
-        const folded = q.get('folded') === '1';
-        const limit = tailParam(q.get('limit') ?? q.get('tail'));
-        const before = q.get('before')?.replace(/^fold-/, ''); // a fold's id (foldEventsForWire) is its first event's
-        const stateTag = `${task.busy ? 1 : 0}.${task.status}`;
-        const tag = `ev.${eventsVersion(task.id)}.${task.owner ?? ''}.${stateTag}.${limit ?? ''}.${before ?? ''}.${q.get('v') ?? ''}.${folded ? 'f' : ''}.${fold ?? ''}`;
-        if (fold) return jsonVersioned(req, res, tag, () => foldSteps(task, fold));
-        if (limit) return jsonVersioned(req, res, tag, () => {
-          if (folded) return foldedPage(task, { limit, before });
-          const page = eventsPage(task.id, { limit, before });
-          return { ...page, events: withItems(page.events, opts) };
-        });
-        if (q.get('v')) return jsonVersioned(req, res, tag, () => {
-          const items = withItems(getEvents(task.id), opts);
-          return { events: folded ? foldEventsForWire(items, opts) : items, older: 0, version: eventsVersion(task.id) };
-        });
-        return jsonVersioned(req, res, tag, () => {
-          const items = withItems(getEvents(task.id), opts);
-          return folded ? foldEventsForWire(items, opts) : items;
-        });
+        // One handler for the web and the phone listener (eventsroute.ts: pages, `since`, the fold, the version as
+        // ETag). Every event goes out with its typed `item` (shared/items/chatitem.ts) next to its older fields; the
+        // stored events stay as they are.
+        return answerEvents(req, res, task, url.searchParams, { shape: withItems, tag: 'ev' });
       }
       // The chat as a Markdown file (web/exportmd.ts): what the chat shows, for the web, the desktop app and the phone apps alike.
       if (method === 'GET' && action === 'export.md' && parts.length === 4) {
@@ -1624,8 +1643,13 @@ export function register(router: Router) {
         }
         if (action === 'next') {
           // A next-step button on the done card: go on here, or start a new task in the same folder. A new task never
-          // archives this one: the person may still want to go on here; Archive stays its own click.
-          const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
+          // archives this one: the person may still want to go on here; Archive stays its own click. The steps are the
+          // newest done card's, with every check of a pick in one place (`pickOf`, also the hold gate's): while the
+          // orchestrator still decides on it the pick waits, once it turned it back there is none, and an older card's
+          // steps are never picked instead.
+          const pick = pickOf(task.id, body);
+          if ('error' in pick) return json(res, pick.status, { error: pick.error });
+          const { done, many, indices } = pick;
           // The note picked along. From another task's agent it is labelled as that agent's note (like `reply`), never
           // the person's own words; and a note that starts with a command runs only for who may run one (commandRefused).
           const by = byOf(ctx, task.id);
@@ -1635,20 +1659,10 @@ export function register(router: Router) {
           // One step (`index`) or several at once (`indices`, the phones and the web's multi-pick): one way for both. The
           // "here" ones go to this task as one message; each "new" one starts its own task. This task stays where it is.
           // Only `remind` is its own path (it does not end the card). The answer keeps its two shapes: `newTaskId` for
-          // one step, `newTaskIds` for several (older clients read either).
-          const many = Array.isArray(body.indices);
-          let indices: number[];
-          if (many) {
-            indices = [...new Set((body.indices as unknown[]).map(Number))].filter((i) => Number.isInteger(i) && done?.nextSteps?.[i] && done.nextSteps[i].kind !== 'remind');
-            if (!done || !indices.length) return json(res, 400, { error: 'No such next step.' });
-            // Alternatives (report_done `one_of`): only one of them may start.
-            if (done.oneOf && indices.length > 1) return json(res, 400, { error: 'These next steps are alternatives: pick one.' });
-            if (done.chosen !== undefined || nextInFlight.has(done.id)) return json(res, 409, { error: 'A next step of this card was already chosen.' });
-          } else {
-            const index = Number(body.index);
-            const step = done?.nextSteps?.[index];
-            if (!done || !step) return json(res, 400, { error: 'No such next step.' });
-            if (done.chosen !== undefined || nextInFlight.has(done.id)) return json(res, 409, { error: 'A next step of this card was already chosen.' });
+          // one step, `newTaskIds` for several (older clients read either). COMPAT-UNTIL 2027-07-05: older clients reading one shape
+          if (!many) {
+            const index = indices[0];
+            const step = done.nextSteps![index];
             if (step.kind === 'remind') {
               // Not a choice that ends the card: the task hides until then and comes back with the card still open.
               if (!can(ctx, task, 'remind')) return json(res, 403, { error: deniedMessage(task, 'remind') });
@@ -1661,7 +1675,6 @@ export function register(router: Router) {
               patchEvent(task.id, done.id, { reminded: [...(done.reminded ?? []), index] });
               return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });
             }
-            indices = [index];
           }
           const steps = indices.map((i) => done.nextSteps![i]);
           const here = steps.filter((st) => st.kind === 'here');
@@ -1702,8 +1715,9 @@ export function register(router: Router) {
         if (action === 'todo') {
           // The person turned off agent edits of their to-dos (settings.ts `agentTodos`).
           if (byAgent(ctx) && getSettings(task.owner ?? null).agentTodos === 'off') return json(res, 403, { error: 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents).' });
-          // Ticks or unticks a to-do of the latest done card. The card offers Archive only when none is open.
-          const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done' && !e.hidden);
+          // Ticks or unticks a to-do of the done report (`doneReportOf`). The card offers Archive only
+          // when none is open.
+          const done = doneReportOf(getEvents(task.id));
           const index = Number(body.index);
           if (!done?.todos?.[index]) return json(res, 400, { error: 'No such to-do.' });
           // Edits from the to-do list (due, remind, group, text): only the fields given; `done` only when given.
@@ -1763,9 +1777,8 @@ export function register(router: Router) {
           if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
           // A move at a usage limit is for the limit only: the task goes back to the subscription it left once that has room (backOf, as the automatic moves).
           const leaving = getProvider(current);
-          const until = task.pending === 'limit' && leaving.kind === 'claude' && !isServer() ? (task.limitResetsAt ?? Date.now() + 3_600_000) : undefined;
           // A removed provider reads as Claude (getProvider): it is no home.
-          const from = task.pending === 'limit' && leaving.id === current ? backOf(task, leaving, p, until) : null;
+          const from = task.pending === 'limit' && leaving.id === current ? backOf(task, leaving, p) : null;
           setTaskModel(ctx, task, p.id, model, from ? getProvider(from.provider).name : undefined);
           updateTask(task.id, { limitFrom: from });
           // A task that waits for a usage limit goes on at once on the new model.
@@ -1794,10 +1807,10 @@ export function register(router: Router) {
         if (action === 'pin') {
           // Pinned on or off for the person who asks (web/pins.ts): a Pinned group on top of their sidebar, like Claude
           // desktop. Each person's own (`pins`, keyed by person id, '' in single-user mode); a view setting, so no
-          // activity row in the chat. The older one-for-all `pinned` becomes the owner's pin here.
+          // activity row in the chat. (The older one-for-all `pinned` moved into `pins` at start: migratePins.)
           const on = body.on !== false;
           const pins = pinsAfter(task, ctx.person ?? '', on, Date.now());
-          updateTask(task.id, { pins, pinned: null });
+          updateTask(task.id, { pins });
           return json(res, 200, { ok: true, pins });
         }
         if (action === 'card-tick') {
@@ -1940,7 +1953,7 @@ export function register(router: Router) {
             stop(task.id);
             updateTask(task.id, backToBots());
             // The row first: Undo brings back the side chats archived at its time or later (undoBackToBots).
-            activity(task.id, 'archive', 'Back to Bots', { by: byOf(ctx, task.id) });
+            backToBotsRow(task.id, byOf(ctx, task.id));
             archiveSideChats(task);
             return json(res, 200, { ok: true });
           }
@@ -1954,7 +1967,8 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'unarchive') {
-          // The phones' Undo of Back to Bots is this call too: its done card opens again.
+          // Phone apps from before their Undo sent `restore` send this for Undo of Back to Bots: its done card opens
+          // again. Remove the Bot part after 2027-06-30, once those apps are gone (test server/botbackarchive.test.ts).
           const card = task.status !== 'archived' && standingBot(task) && reopenDone(task.id);
           // Restore Bot starts the kept routines only for whoever may change the schedule: they run as the owner.
           const maySchedule = standingBot(task) && (can(ctx, task, 'schedule') || isAdmin(ctx));
@@ -1965,8 +1979,11 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'remind') {
-          // A "remind" step of the done card is set once: a second click (a stale card, a double tap) makes no second reminder.
-          const card = body.step !== undefined ? [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done') : undefined;
+          // A "remind" step of the newest done card has the same checks as a pick through `next` (`pickOf`), and is set
+          // once: a second click (a stale card, a double tap) makes no second reminder.
+          const pick = body.step !== undefined ? pickOf(task.id, { index: body.step }, 'No such reminder on the done card.') : undefined;
+          if (pick && 'error' in pick) return json(res, pick.status, { error: pick.error });
+          const card = pick?.done;
           if (card?.reminded?.includes(Number(body.step))) return json(res, 200, { ok: true, already: true });
           const r = resolveRemind(task, body);
           if ('error' in r) return json(res, 400, { error: r.error });
@@ -2000,6 +2017,7 @@ export function register(router: Router) {
             : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
+          undoSplitReminder(ctx, task);
           // Undo of Restore Bot ends the Bot again, as End Bot does, for whoever may change the schedule.
           const endAgain = standingBot(task) && body.status === 'archived' && was.status !== 'archived' && !!task.workflow?.jobs.length && (can(ctx, task, 'schedule') || isAdmin(ctx));
           if (status !== 'archived') leaveArchiveByUndo(task);
@@ -2016,7 +2034,9 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'unremind') {
+          // The phones' Undo of a reminder is this call too: one split off into a chat of its own goes with it.
           if (task.remindAt) activity(task.id, 'unremind', 'Reminder removed', { by: byOf(ctx, task.id) });
+          else undoSplitReminder(ctx, task);
           updateTask(task.id, { remindAt: null });
           return json(res, 200, { ok: true });
         }
@@ -2300,8 +2320,8 @@ export function register(router: Router) {
             const me = ctx.person ?? null;
             // Local single-user agents act for their task only; another task's agent is foreign even though both
             // have person null.
-            const agentTask = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
-            const foreignLocal = ctx.person === null && byAgent(ctx) && agentTask !== task.id;
+            const asker = agentTask(ctx);
+            const foreignLocal = ctx.person === null && !!asker && asker !== task.id;
             const allowed = !foreignLocal && (owner === me || (!!me && qev.person === me));
             if (!allowed) return json(res, 403, { error: `Only ${qev.person ?? 'the person'} or the chat's owner can take this message back.` });
           }
@@ -2345,7 +2365,9 @@ export function register(router: Router) {
           if (isRunning(task.id)) return json(res, 200, { ok: true });
           const by = byOf(ctx, task.id);
           if (by.foreign) activity(task.id, 'resume', 'Resumed', { by });
-          void sendAs(ctx, task.id, 'Continue.', 'continue');
+          resumeStopped(task.id);
+          // It goes on with the request before it (a `resume` row): a later Stop ends that request, not "Continue."
+          void send(task.id, 'Continue.', 'continue', 'person', undefined, { person: actorPerson(ctx) ?? null, resume: true });
           return json(res, 200, { ok: true });
         }
         if (action === 'rename') {

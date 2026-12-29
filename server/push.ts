@@ -25,7 +25,7 @@ import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto'
 import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
 import { clip, clipDots } from '../shared/text/clip.ts';
-import { chatLive } from './channels.ts';
+import { chatLive, isChatTask } from './channels.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
 import { notifyBrowsers, type WebNote, type WebSub } from './webpush.ts';
 import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
@@ -33,6 +33,8 @@ import { onMintEvent } from './sitelogins.ts';
 import { isHiddenTask } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
 import { onServer } from './people.ts';
+import { doneStands } from '../shared/items/chatitem.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -58,7 +60,7 @@ export type Device = { token: string; env: ApnsEnv; person: string | null; name?
 // ---------- several servers on one phone (docs/multi-server-push.md) ----------
 
 /** A phone's id for this server: optional, a string of at most 256 characters without control characters. '' and
- *  undefined: none (an older app). Anything else is refused. */
+ *  undefined: none (an older app). Anything else is refused. COMPAT-UNTIL 2027-07-05: phone apps that send no sid */
 export function sidOf(raw: unknown): string | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined;
   if (typeof raw !== 'string' || raw.length > 256 || /[\u0000-\u001f\u007f]/.test(raw)) throw new Error('Bad sid');
@@ -179,9 +181,7 @@ export const phoneSeen = (person: string | null, now = Date.now()) => now - (loa
 
 // Written whole or not at all: a stop halfway leaves the old list, not half of one.
 function saveDevices(list: Device[]) {
-  const tmp = `${DEVICES_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, DEVICES_FILE);
+  writeFileAtomic(DEVICES_FILE, JSON.stringify(list, null, 2), { mode: 0o600 });
 }
 
 /** A phone tells us its device token (on every start: tokens can change) and whether its notifications are on (its
@@ -191,7 +191,6 @@ export function registerDevice(input: { token?: unknown; env?: unknown; name?: u
   const token = fcm ? String(input.token ?? '') : String(input.token ?? '').toLowerCase();
   if (!validToken({ token, platform: fcm ? 'fcm' : undefined })) throw new Error('Bad device token');
   const env: ApnsEnv = input.env === 'production' ? 'production' : 'development';
-  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
   const name = typeof input.name === 'string' ? clip(input.name, 80) : undefined;
   const off = kindsOf(input.off);
   const sid = sidOf(input.sid);
@@ -306,6 +305,19 @@ export function shouldRetract(before: View | undefined, after: View): boolean {
   return before === 'input' && after !== 'input';
 }
 
+/** Whether a task now in Needs input gets a push notification (called after the debounce in startPush). */
+export function shouldPushTask(now: Task): boolean {
+  if (viewOf(now) !== 'input') return false;
+  // The assistant chat (channels.ts): the current chat already reached the person when a messenger is up; an old chat
+  // after /new notifies only when the shared list rule shows it in Needs you (fixedBotShown).
+  if (now.channel === 'whatsapp' && (isChatTask(now) ? chatLive(now.owner ?? null) : !fixedBotShown(now))) return false;
+  // An Inbox conversation's session (inbox.ts): the Inbox shows its draft; no notification per session.
+  if (now.channel === 'inbox') return false;
+  // The nightly care task (retro.ts): only an open card or a failure is worth a notification.
+  if (quietAway(now, 'input')) return false;
+  return true;
+}
+
 const WHY: Record<string, string> = {
   ask: 'Question',
   done: 'Done',
@@ -321,7 +333,8 @@ const plain = (t: string) => t.split('\n').map((l) => noMarks(l.replace(/^\s*(?:
 
 /** The text of a notification: the open question or the done summary, else why the task waits. */
 export function message(task: Task, events = getEvents(task.id)): { title: string; body: string } {
-  const last = [...events].reverse().find((e) => (e.kind === 'ask' && !isTakeover(e)) || e.kind === 'done' || e.kind === 'error');
+  // A done card that does not stand (still deciding, turned back: `doneStands`) is not the done report.
+  const last = [...events].reverse().find((e) => (e.kind === 'ask' && !isTakeover(e)) || doneStands(e) || e.kind === 'error');
   let body = WHY[task.pending ?? ''] ?? 'Needs you';
   if (task.pending === 'ask' && last?.kind === 'ask') body = last.approval && !last.answered && !last.closed ? `${last.approval.label ?? last.question} waits for your passkey` : last.question;
   else if (task.pending === 'done' && last?.kind === 'done') body = `Done: ${plain(last.summary)}`;
@@ -828,13 +841,7 @@ export function startPush() {
       setTimeout(() => {
         due.delete(t.id);
         const now = getTask(t.id);
-        if (!now || viewOf(now) !== 'input') return;
-        // The assistant chat (channels.ts) already reached the person in their messenger: no second notification.
-        if (now.channel === 'whatsapp' && chatLive(now.owner ?? null)) return;
-        // An Inbox conversation's session (inbox.ts): the Inbox shows its draft; no notification per session.
-        if (now.channel === 'inbox') return;
-        // The nightly care task (retro.ts): only an open card or a failure is worth a notification.
-        if (quietAway(now, 'input')) return;
+        if (!now || !shouldPushTask(now)) return;
         notifyTask(now, from).catch((e) => console.error(`[push] ${(e as Error).message}`));
       }, 2000).unref(),
     );

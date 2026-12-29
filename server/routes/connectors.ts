@@ -16,14 +16,14 @@ import { cleanMcp, getSettings, saveSettings } from '../settings.ts';
 import { forgetPersonServers, personRules, renameInRules, savePersonRules, userServers } from '../mcp.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { publicHosts } from '../mode.ts';
-import { APP_RETURN, refreshLogins, renameSigninFailed, takeAppLogin } from '../logins.ts';
+import { APP_RETURN, noteSignin, refreshLogins, renameSigninFailed, takeAppLogin } from '../logins.ts';
 import { googleRoute } from '../googlesignin.ts';
 import { markWebReturn, signinReturnBase, signinReturnOrigin, signinReturnProblem, startLink } from '../signinreturn.ts';
 import { addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, loginFinish, loginStart, removeConnector, renameConnector, searchConnectors, setKey } from '../kit.ts';
 import { forgetCatalog } from './connectorcatalog.ts';
 import { listTasks, updateTask } from '../store.ts';
 import { renameSourceConnector } from '../inbox.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 
 /** The signed-in person (multiplayer, a person and not an agent), or null. */
 function me(ctx: Ctx): Person | null {
@@ -135,8 +135,9 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
     if (what === 'remove' && method === 'POST') {
       const body = await readBody(req);
       await removeConnector(p, String(body.name ?? ''));
-      // Its sealed sign-in goes with it (connseal.ts).
+      // Its sealed sign-in and a failed "Sign in again" go with it (connseal.ts, logins.ts): not one added later under the name.
       dropSeal(p.id, String(body.name ?? ''));
+      noteSignin(p.id, String(body.name ?? ''), null);
       forgetPersonServers(p.id);
       forgetCatalog(p.id);
       return json(res, 200, { ok: true, connectors: await listConnectors(p) });
@@ -268,12 +269,12 @@ export function register(router: Router) {
     if (parts[0] === 'oauth' && parts[1] === 'google') return googleSignin(ctx, req, res, url);
     // GET /api/connectors/prompt: routes/connectorcatalog.ts (it resolves every id of the person's catalog).
     if (parts[1] === 'connectors') {
+      // Adding, removing, keys, sign-ins and folder rules are the person's own click (removing drops a connector's level
+      // and sealed sign-in): an agent reads here and works with `taskdesk` in its own shell. One person or several alike.
+      if (method !== 'GET' && byAgent(ctx)) return json(res, 403, { error: 'Only the person changes connectors, keys and folder rules here, in Settings › Connectors.' });
       const p = me(ctx);
       if (isMultiplayer()) {
         if (!p) return json(res, 403, { error: 'Forbidden' });
-        // Adding, removing, keys, sign-ins and folder rules are the person's (removing drops a connector's level and
-        // sealed sign-in): an agent reads here and works with `taskdesk` in its own shell.
-        if (method !== 'GET' && byAgent(ctx)) return json(res, 403, { error: 'Only the person changes connectors, keys and folder rules here, in Settings › Connectors.' });
         if (parts.length > 2) return kitRoutes(p, req, res, url, parts, method);
         // The person's folder rules; servers = their registered connectors.
         const servers = async () =>
@@ -285,8 +286,6 @@ export function register(router: Router) {
         }
         return false;
       }
-      // Single user: reading connectors/rules is fine for an agent, changing them is the person's own click.
-      if (method !== 'GET' && byAgent(ctx)) return json(res, 403, { error: 'Only the person changes connectors, keys and folder rules here, in Settings › Connectors.' });
       // Connectors per folder: which MCP servers the sessions in a folder get.
       const servers = DEMO ? DEMO_SERVERS : userServers();
       if (method === 'GET') return json(res, 200, { ...getSettings().mcp, servers });

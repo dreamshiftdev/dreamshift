@@ -2,7 +2,7 @@
 // (POST /api/tasks with `repeat`, routes/tasks.ts) both go through `addJob`, so both keep the same rules.
 import { randomUUID } from 'node:crypto';
 import { isOneDateCron } from '../web/repeat.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { type By, activity } from './activity.ts';
 import { nameJobs } from './runner.ts';
 import { nextCron, timeLabel, zoneForEdit, zoneOrNull } from './cronzone.ts';
@@ -60,17 +60,14 @@ export function jobWithCron(t: Task | undefined, cron: string) {
 export function addJob(taskId: string, args: JobArgs) {
   const t = getTask(taskId);
   const { cron } = args;
-  const current = t?.workflow?.jobs ?? [];
-  const goalIds = new Set(metrics(t?.bot).map((g) => g.id));
   const old = jobWithCron(t, cron);
   // "Every day 9:00" is 9:00 where the person is (#1170): the app's zone, else the existing job's own zone (the same cron keeps it), else the person's current one.
   // A missing or unknown zone in the request is no wish here (only Edit schedule can ask to follow the person).
   const { tz: own, run: tz } = zoneForEdit(t?.owner, old, zoneOrNull(args.tz) ?? undefined);
-  const jobs = current.filter((j) => goalIds.has(j.id) || normalizeCron(j.cron) !== cron);
+  const jobs = (t?.workflow?.jobs ?? []).filter((j) => j !== old);
   const next = nextCron(cron, Date.now(), tz)!;
   const gate = args.gate?.trim() || undefined;
   const model = args.model?.trim() || undefined;
-  // clip, not slice: half an emoji is invalid text for the phone apps' decoders.
   const title = clip(args.title?.trim() ?? '', 48) || (old?.prompt === args.prompt ? old?.title : undefined);
   const about = clip(args.about?.replace(/\s+/g, ' ').trim() ?? '', 200) || old?.about;
   const fresh = args.fresh !== false;
