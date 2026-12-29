@@ -433,17 +433,44 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
   }
   if (p[1] === 'todos') {
     const id = p[2];
-    if (method === 'DELETE' && id === 'groups' && p[3]) {
-      // A to-do group (the To-dos page): its to-dos stay, without a group; Undo puts it back (removedGroups).
-      const index = s.todoGroups.findIndex((x) => x.id === p[3]);
-      const g = s.todoGroups[index];
-      if (!g) return ok();
-      s.todoGroups = s.todoGroups.filter((x) => x !== g);
-      const members = s.todos.filter((t) => t.group === p[3]);
-      for (const t of members) t.group = null;
-      s.removedGroups[p[3]] = { group: g, index, members: members.map((t) => String(t.id)), todo: true };
-    } else if (method === 'DELETE') s.todos = s.todos.filter((t) => t.id !== id);
-    else if (id === 'groups') return ok({ id: `g${s.n + 1}`, name: cleanGroupName(b.name) ?? '', color: '#6b46c1' });
+    if (id === 'groups') {
+      if (method === 'DELETE' && p[3]) {
+        // A to-do group (the To-dos page): its to-dos stay, without a group; Undo puts it back (removedGroups).
+        const index = s.todoGroups.findIndex((x) => x.id === p[3]);
+        const g = s.todoGroups[index];
+        if (!g) return ok();
+        s.todoGroups = s.todoGroups.filter((x) => x !== g);
+        const members = s.todos.filter((t) => t.group === p[3]);
+        for (const t of members) t.group = null;
+        s.removedGroups[p[3]] = { group: g, index, members: members.map((t) => String(t.id)), todo: true };
+        return ok();
+      }
+      if (!p[3] && method === 'POST') {
+        const n = cleanGroupName(b.name);
+        if (!n) return bad('A group needs a name.');
+        const same = s.todoGroups.find((x) => String(x.name).toLowerCase() === n.toLowerCase());
+        if (same) return ok(same);
+        s.n += 1;
+        const color = typeof b.color === 'string' && COLOR.test(b.color) ? b.color.toLowerCase() : nextColor(s.todoGroups.map((x) => String(x.color)));
+        const g: Obj = { id: `g${s.n}`, name: n, color };
+        s.todoGroups.push(g);
+        return ok(g);
+      }
+      if (p[3] && method === 'POST') {
+        const g = s.todoGroups.find((x) => x.id === p[3]);
+        if (!g) return missing('No such group.');
+        if ('name' in b) {
+          const n = cleanGroupName(b.name);
+          if (!n) return bad('A group needs a name.');
+          if (s.todoGroups.some((x) => x !== g && String(x.name).toLowerCase() === n.toLowerCase())) return bad(`There is a group "${n}" already.`);
+          g.name = n;
+        }
+        if (typeof b.color === 'string' && COLOR.test(b.color)) g.color = b.color.toLowerCase();
+        return ok(g);
+      }
+      return missing();
+    }
+    if (method === 'DELETE') s.todos = s.todos.filter((t) => t.id !== id);
     else if (!id) {
       s.n += 1;
       s.todos.push({ id: `o${s.n}`, at: now, ...b });

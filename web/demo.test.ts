@@ -174,3 +174,14 @@ test('the demo and practice start directly as Dreamshift without showing the reb
   assert.equal(settings.brandRevealed, true);
   assert.equal(me.brandRevealed, true);
 });
+
+test('creating and renaming to-do groups persists in demo state with distinct ids', () => {
+  const s = seed(NOW);
+  const gA = post(s, '/api/todos/groups', { name: 'Errands' }).body as { id: string; name: string };
+  const gB = post(s, '/api/todos/groups', { name: 'Travel' }).body as { id: string; name: string };
+  assert.notEqual(gA.id, gB.id);
+  assert.ok((get(s, '/api/todos') as { groups: { id: string }[] }).groups.some((g) => g.id === gB.id));
+  post(s, `/api/todos/groups/${gB.id}`, { name: 'Trips', color: '#10b981' });
+  assert.equal(s.todoGroups.find((g) => g.id === gB.id)?.name, 'Trips');
+  assert.equal(s.todoGroups.find((g) => g.id === gB.id)?.color, '#10b981');
+});
