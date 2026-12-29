@@ -1925,12 +1925,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     // messages a stop keeps in a turn (#3324), it stays "Queued" and the next message or Resume hands it to the agent
     // first. A card it answers is answered now, as by a message a turn reads. A task still Working for it stops now.
     if (stoppedSince(taskId, ev.at)) {
-      if (forAgent.trim()) {
-        const words = agentWords(task, opts.context ? `${opts.context}\n${forAgent}` : forAgent, by, from, opts.explain, false).text;
-        const answers = opts.explain === undefined && (by === 'person' || !!askId);
-        const note = answers ? markAnswered(taskId, askId, from ? personName(from) : ownerName(task), by === 'person' ? text : null, ev.id) : '';
-        keepUnread(taskId, [{ text: task.incognito ? words : words + note, evIds: [ev.id] }]);
-      }
+      if (forAgent.trim()) keepStopped(task, [ev.id], text, opts.context ? `${opts.context}\n${forAgent}` : forAgent, by, askId, from, opts.explain);
       if (!running.has(taskId) && task.status === 'working' && !task.busy) {
         stoppedRow(taskId);
         updateTask(taskId, { status: 'input', pending: 'stopped' });
@@ -2024,12 +2019,23 @@ function agentWords(task: Task, agentText: string, by: UserBy, from: string | nu
   return { text: words + (explain ?? ''), command };
 }
 
+/** A message no session read when its task was stopped: it stays "Queued" (keepUnread). A card it answers is answered now. */
+function keepStopped(task: Task, ids: string[], text: string, agentText: string, by: UserBy, askId: string | undefined, from: string | null, explain: string | undefined) {
+  const words = agentWords(task, agentText, by, from, explain, false).text;
+  const answers = explain === undefined && (by === 'person' || !!askId);
+  const note = answers ? markAnswered(task.id, askId, from ? personName(from) : ownerName(task), by === 'person' ? text : null, ids[0]) : '';
+  keepUnread(task.id, [{ text: task.incognito ? words : words + note, evIds: ids }]);
+}
+
 /** The second half of `send`: the event is in the chat; hand `agentText` to the running session or start a turn.
  *  `opts.unlinked`: the text belongs to no chat row of its own (a voice message transcribed again). */
 async function deliver(task: Task, ev: ChatEvent, text: string, agentText: string, mode: Mode, by: UserBy, askId: string | undefined, from: string | null, opts: { explain?: string; unlinked?: boolean; before?: Pick<Task, 'status' | 'pending'> }) {
   const taskId = task.id;
   const incog = !!task.incognito;
   const ids = opts.unlinked ? [] : [ev.id];
+  // A Stop while this message waits for the ones before it, or while its files are copied, is a Stop after it was sent.
+  const stops = stopCount.get(taskId);
+  const stopped = () => stopCount.get(taskId) !== stops;
   // Messages reach the session in the order they were sent (#276): a message with files waits for their copy
   // (uploadsForSession, a process), so the next one waits until this one is in the session or has started its turn.
   const prior = delivering.get(taskId);
@@ -2041,6 +2047,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
   const startTurn = (p: Promise<void>) => (release(), p);
   return asPerson(task.owner ?? null, async () => {
     if (prior) await prior;
+    if (stopped()) return keepStopped(task, ids, text, agentText, by, askId, from, opts.explain);
     // A slash command of the session (web/slash.ts) goes as typed: Claude Code runs it only when the message is the
     // command alone (no note of who wrote it, no "still open" lines after it). It answers no card. While a turn runs it
     // would run in the middle of that turn (a /compact compacts the wrong turn): then it goes as a plain message with a
@@ -2083,6 +2090,8 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       // Multiplayer: files attached to a reply are copied to the owner, as at the start of a turn.
       const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : undefined;
       const text2 = await uploadsForSession(task, placeOf(task), owner ?? null, forAgent, incog, [from]);
+      // Its card is answered above already.
+      if (stopped()) return keepUnread(taskId, [{ text: incog ? text2 : text2 + note, evIds: ids }]);
       // The turn ended while the files were copied: the message goes to the turn running now, or starts the next one.
       // Engines without live messages (Codex, Antigravity, ACP agents) close the inbox when their turn starts: there a
       // closed inbox is a working turn, and the message waits in it for the next turn (`late`). A second turn next to
