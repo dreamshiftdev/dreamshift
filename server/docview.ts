@@ -1250,45 +1250,33 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   const major = child(find(themeTree, 'majorFont'), 'latin')?.attrs.typeface;
   const minor = child(find(themeTree, 'minorFont'), 'latin')?.attrs.typeface;
   const family = (f: string | undefined) => (f ? `font-family:${fontStack(f)}` : '');
-  // The one lookup per paragraph level for size, alignment and colour: each list style gives a level its own
-  // `lvlNpPr`, else its `defPPr`; the first list that sets a property wins. The order: the shape's own list style, its
-  // placeholder's on the layout, the master's placeholder, `fallback` (a table cell's size), the master's text styles.
-  // A text box that is no placeholder takes only the size from the master's otherStyle.
+  // The one lookup per paragraph level for size, alignment and colour: the level's own `lvlNpPr` in the shape's list
+  // style, its placeholder's on the layout, the master's placeholder, then `fallback` (a table cell's size) and the
+  // master's text styles; the first that sets a property wins, and only then a list's `defPPr`. A text box that is no
+  // placeholder takes only the size from the master's otherStyle.
   const masterStyles = find(master?.tree, 'txStyles');
-  const ofLevel = (list: XmlNode | undefined, lvl: number): LevelStyle => {
-    const out: LevelStyle = {};
-    for (const pPr of [child(list, `lvl${lvl + 1}pPr`), child(list, 'defPPr')]) {
-      if (!pPr) continue;
-      const r = child(pPr, 'defRPr');
-      out.size ??= r?.attrs.sz ? Number(r.attrs.sz) : undefined;
-      out.algn ??= pPr.attrs.algn;
-      out.color ??= color(r);
-    }
-    return out;
-  };
   const levels = (body: XmlNode | undefined, kind: string, lists: XmlNode[], fallback: LevelStyle = {}) => {
     const own = [child(body, 'lstStyle'), ...lists].filter((l): l is XmlNode => !!l);
     const txs = child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle');
     const memo = new Map<number, LevelStyle>();
     return (lvl: number): LevelStyle => {
-      let s = memo.get(lvl);
-      if (s) return s;
-      s = {};
-      for (const l of own) {
-        const v = ofLevel(l, lvl);
-        s.size ??= v.size;
-        s.algn ??= v.algn;
-        s.color ??= v.color;
-      }
-      const m = ofLevel(txs, lvl);
-      s.size ??= fallback.size ?? m.size;
-      if (kind !== 'other') {
-        s.algn ??= m.algn;
-        s.color ??= m.color;
-      }
-      // A level nothing sizes takes the size a list gives level 1 (a section title's second line, whose layout sizes only
-      // level 1), before the plain default.
-      if (lvl > 0) s.size ??= own.map((l) => ofLevel(l, 0).size).find((v) => v !== undefined);
+      const known = memo.get(lvl);
+      if (known) return known;
+      const s: LevelStyle = {};
+      const take = (pPr: XmlNode | undefined, sizeOnly = false) => {
+        if (!pPr) return;
+        const r = child(pPr, 'defRPr');
+        s.size ??= r?.attrs.sz ? Number(r.attrs.sz) : undefined;
+        if (sizeOnly) return;
+        s.algn ??= pPr.attrs.algn;
+        s.color ??= color(r);
+      };
+      const name = `lvl${lvl + 1}pPr`;
+      for (const l of own) take(child(l, name));
+      s.size ??= fallback.size;
+      take(child(txs, name), kind === 'other');
+      for (const l of own) take(child(l, 'defPPr'));
+      take(child(txs, 'defPPr'), kind === 'other');
       memo.set(lvl, s);
       return s;
     };
@@ -1314,7 +1302,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
     // What its own placeholder on the layout leaves open comes from the master, never from another one of the layout: text
     // under a subtitle would take the subtitle's colour, size and place.
     const own = (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx) : undefined) ?? lay.byType.get(type) ?? lay.byType.get(alt);
-    const from = [own, mas.byType.get(type), mas.byType.get(alt)];
+    const from = [own, mas.byType.get(type), alt === type ? undefined : mas.byType.get(alt)];
     const box = from.find((x) => x?.box)?.box;
     const anchor = from.find((x) => x?.anchor)?.anchor;
     return { box, anchor, lists: from.map((x) => x?.list).filter((l): l is XmlNode => !!l) };

@@ -1015,33 +1015,45 @@ test('pptx: text under a subtitle takes what its layout leaves open from the mas
   assert.deepEqual([look('By region'), look('Revenue grew')], [['top:10%', '#7030A0'], ['top:20%']]);
 });
 
-test('pptx: each bullet level takes its own size, alignment and colour from the layout, then the master (#8403)', () => {
-  const sp = (ph: string, body: string) => `<p:sp><p:nvSpPr><p:nvPr><p:ph ${ph}/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="50"/></a:xfrm></p:spPr><p:txBody>${body}</p:txBody></p:sp>`;
+test('pptx: each bullet level takes its own size, alignment and colour: shape, layout, master placeholder, master text styles (#8403)', () => {
+  const sp = (ph: string, body: string, style = '') => `<p:sp><p:nvSpPr><p:nvPr><p:ph ${ph}/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="50"/></a:xfrm></p:spPr>${style}<p:txBody>${body}</p:txBody></p:sp>`;
   const p = (text: string, lvl = 0) => `<a:p>${lvl ? `<a:pPr lvl="${lvl}"/>` : ''}<a:r><a:t>${text}</a:t></a:r></a:p>`;
   const fill = (hex: string) => `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill>`;
+  const lvl = (n: number, attrs: string, run: string) => `<a:lvl${n}pPr${attrs}><a:defRPr${run}</a:defRPr></a:lvl${n}pPr>`;
   const part = (name: string, shapes: string, extra = '') => `<p:${name} xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>${shapes}</p:spTree></p:cSld>${extra}</p:${name}>`;
   const rel = (type: string, target: string) => `<Relationships><Relationship Id="rId1" Type="${R}/${type}" Target="${target}"/></Relationships>`;
-  // The layout sets level 1 (size, centred, purple) and only the colour of level 2; the master's text styles give level 2
-  // its size and alignment.
-  const layoutList = `<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="3200">${fill('7030A0')}</a:defRPr></a:lvl1pPr><a:lvl2pPr><a:defRPr>${fill('00B050')}</a:defRPr></a:lvl2pPr></a:lstStyle>`;
-  const txStyles = '<p:txStyles><p:bodyStyle><a:lvl1pPr><a:defRPr sz="2800"/></a:lvl1pPr><a:lvl2pPr algn="r"><a:defRPr sz="2400"/></a:lvl2pPr></p:bodyStyle></p:txStyles>';
+  // Level 1: 36 from the slide's own list beats the layout's 32; centred and purple from the layout.
+  // Level 2: green from the layout; 26 from the master's placeholder beats the text styles' 24; right from the text styles.
+  // Level 3: 20 from the layout beats the master placeholder's 10; blue from the master's text styles.
+  const own = `<a:lstStyle>${lvl(1, '', ' sz="3600">')}</a:lstStyle>`;
+  const layoutList = `<a:lstStyle>${lvl(1, ' algn="ctr"', ` sz="3200">${fill('7030A0')}`)}${lvl(2, '', `>${fill('00B050')}`)}${lvl(3, '', ' sz="2000">')}</a:lstStyle>`;
+  const masterList = `<a:lstStyle>${lvl(2, '', ' sz="2600">')}${lvl(3, '', ' sz="1000">')}</a:lstStyle>`;
+  const txStyles = `<p:txStyles><p:bodyStyle>${lvl(1, '', ' sz="2800">')}${lvl(2, ' algn="r"', ' sz="2400">')}${lvl(3, '', `>${fill('0000FF')}`)}</p:bodyStyle></p:txStyles>`;
+  // A shape whose style fixes the text colour (fontRef) keeps it on every level.
+  const fixed = `<p:style><a:fontRef idx="minor">${'<a:srgbClr val="FF0000"/>'}</a:fontRef></p:style>`;
   const html = pptxPage('d.pptx', zip({
     'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="100" cy="100"/></p:presentation>`,
     'ppt/_rels/presentation.xml.rels': rel('slide', 'slides/slide1.xml'),
-    'ppt/slides/slide1.xml': part('sld', sp('idx="1"', p('Top') + p('Sub', 1))),
+    'ppt/slides/slide1.xml': part('sld', sp('idx="1"', own + p('Top') + p('Sub', 1) + p('Third', 2)) + sp('type="body" idx="2"', p('Red top') + p('Red sub', 1), fixed)),
     'ppt/slides/_rels/slide1.xml.rels': rel('slideLayout', '../slideLayouts/slideLayout1.xml'),
-    'ppt/slideLayouts/slideLayout1.xml': part('sldLayout', sp('idx="1"', layoutList)),
+    'ppt/slideLayouts/slideLayout1.xml': part('sldLayout', sp('idx="1"', layoutList) + sp('type="body" idx="2"', layoutList)),
     'ppt/slideLayouts/_rels/slideLayout1.xml.rels': rel('slideMaster', '../slideMasters/slideMaster1.xml'),
-    'ppt/slideMasters/slideMaster1.xml': part('sldMaster', sp('type="body" idx="1"', ''), txStyles),
+    'ppt/slideMasters/slideMaster1.xml': part('sldMaster', sp('type="body" idx="1"', masterList), txStyles),
   }), '');
   const style = (text: string) => html.match(new RegExp(`<p style="([^"]*)">[^<]*${text}</p>`))?.[1] ?? '';
-  const size = (s: string) => Number(s.match(/font-size:([\d.]+)cqw/)?.[1]);
-  assert.equal(size(style('Top')) / size(style('Sub')), 32 / 24, 'level 1 from the layout, level 2 from the master');
+  const size = (text: string) => Number(style(text).match(/font-size:([\d.]+)cqw/)?.[1]);
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  assert.ok(near(size('Top') / size('Sub'), 36 / 26), `${size('Top')} / ${size('Sub')}`);
+  assert.ok(near(size('Sub') / size('Third'), 26 / 20), `${size('Sub')} / ${size('Third')}`);
   assert.match(style('Top'), /text-align:center/);
   assert.match(style('Sub'), /text-align:right/, "level 2's own alignment, not level 1's");
-  assert.match(html, /class="sh[^"]*" style="[^"]*color:#7030A0/, 'the box has level 1\'s colour');
+  assert.doesNotMatch(style('Third'), /text-align/);
+  assert.match(html, /class="sh[^"]*" style="[^"]*color:#7030A0/, "the box has level 1's colour");
   assert.doesNotMatch(style('Top'), /color:/);
   assert.match(style('Sub'), /color:#00B050/, "level 2's own colour");
+  assert.match(style('Third'), /color:#0000FF/, "level 3's colour from the master's text styles");
+  assert.match(html, /class="sh[^"]*" style="[^"]*color:#FF0000/, "the style's colour on the box");
+  assert.doesNotMatch(style('Red sub'), /color:/, 'and no level colour over it');
 });
 
 test('docx: embedded HTML (altChunk) is not rendered', () => {
