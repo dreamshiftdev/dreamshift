@@ -333,6 +333,7 @@ test('a Mac that stays away: the command fails after the wait, with why', async 
 
 test('a command that restarts the Mac’s service: the result reaches the server first, then the service restarts', async () => {
   await until('connected', () => mc.macConnected('ann'));
+  const before = mc._test.conns.get('ann')!.get('nMac');
   const restarts: string[] = [];
   let resolved = false;
   agent._setRestarter((script) => {
@@ -353,7 +354,8 @@ test('a command that restarts the Mac’s service: the result reaches the server
     // A mark that names no real restart script falls back to the one of this checkout.
     assert.equal(restarts[0], `${path.resolve(import.meta.dirname, '..', 'scripts', 'restart-service.sh')} (result delivered)`);
     assert.equal(fs.existsSync(agent.restartMark()), false, 'the mark is used up');
-    await until('back after the restart', () => mc.macConnected('ann'));
+    // The old connection may still look connected until the server sees its close: wait for the new one.
+    await until('back after the restart', () => mc._test.conns.get('ann')?.get('nMac')?.ready === true && mc._test.conns.get('ann')!.get('nMac') !== before);
     // A plain command afterwards neither restarts nor carries the note.
     const plain = await mc.runOnMac('ann', task.id, { command: 'echo plain' }, 'Ann');
     assert.equal(plain.output.trim(), 'plain');
@@ -443,6 +445,32 @@ test('a handover or archive drops a command queued for the away Mac: it never ru
   await until('online', () => mc.macConnected('ann'));
   assert.equal((await mc.runOnMac('ann', task.id, { command: 'echo after' }, 'Ann')).exitCode, 0);
   assert.equal(runsOf(ask.id).length, 0);
+});
+
+test('Don’t run takes back a command that waits for the away computer; once the computer has it, it is too late', async () => {
+  // The answer starts a turn: never a real Claude Code.
+  process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
+  const { callApi } = await import('./tools.ts');
+  const chat = store.createTask({ prompt: 'changed my mind', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
+  const ask = () => mc.askMacCard(chat.id, 'Clean up', { label: 'Command', command: 'echo taken back', where: 'mac' }, true).id;
+  const reply = (askId: string, text: string) => callApi({ person: 'ann', actor: { kind: 'person', person: 'ann' } } as never, 'POST', `/api/tasks/${chat.id}/reply`, { text, askId });
+  try {
+    agent.stopMacAgent();
+    await until('offline', () => !mc.macConnected('ann'));
+    const id = ask();
+    assert.deepEqual((await reply(id, 'mac-run')).body, { mac: 'queued' });
+    assert.equal((await reply(id, 'mac-no')).status, 200);
+    agent.startMacAgent();
+    await until('online', () => mc.macConnected('ann'));
+    assert.equal((await mc.runOnMac('ann', chat.id, { command: 'echo after' }, 'Ann')).exitCode, 0);
+    assert.equal(store.getEvents(chat.id).some((e) => e.kind === 'command' && e.askId === id), false, 'it never ran');
+    const runs = ask();
+    store.patchEvent(chat.id, runs, { mac: { 0: { state: 'running', by: 'Ann' } } });
+    assert.equal((await reply(runs, 'mac-no')).status, 409);
+  } finally {
+    mc.setMacNotify((taskId, text, mode) => heard.push({ taskId, text, mode }));
+    store.deleteTask(chat.id);
+  }
 });
 
 test('reconnecting reads the card index, not open chats that left memory, and skips hidden queued cards', async () => {
@@ -928,6 +956,59 @@ test('setAwakeOn toggles keep awake on a paired computer over the channel and up
     if (on.ok) assert.equal(on.awake.on, true);
     assert.equal(mc.macStatus('ann').macs.find((m) => m.id === 'nMac')?.info?.awake?.on, true);
   } finally {
+    agent.stopMacAgent();
+    mc.unpair('ann');
+  }
+});
+
+test('the Mac reconnects while the person approves: the command runs on the new connection', async () => {
+  mc.unpair('ann');
+  agent.startMacAgent();
+  let release!: (g: string | null) => void;
+  mc.setGrantProvider(() => new Promise<string | null>((r) => (release = r)));
+  try {
+    await until('pending', () => mc.macStatus('ann').pending?.id === 'nMac');
+    mc.answerPairing('ann', true, 'nMac');
+    await until('connected', () => mc.macConnected('ann', 'nMac'));
+    const job = mc.runOnMac('ann', task.id, { command: 'echo after-reconnect' }, 'test');
+    await until('approval asked', () => !!release);
+    const before = mc._test.conns.get('ann')!.get('nMac');
+    agent._dropChannel();
+    await until('back on a new connection', () => mc._test.conns.get('ann')?.get('nMac')?.ready === true && mc._test.conns.get('ann')!.get('nMac') !== before);
+    release(null);
+    const r = await job;
+    assert.equal(r.exitCode, 0, r.error);
+    assert.equal(r.output.trim(), 'after-reconnect');
+  } finally {
+    mc.setGrantProvider(async () => null);
+    agent.stopMacAgent();
+    mc.unpair('ann');
+  }
+});
+
+test('a process stopped while the person approves never starts on the Mac', async () => {
+  mc.unpair('ann');
+  agent.startMacAgent();
+  let release!: (g: string | null) => void;
+  mc.setGrantProvider(() => new Promise<string | null>((r) => (release = r)));
+  try {
+    await until('pending', () => mc.macStatus('ann').pending?.id === 'nMac');
+    mc.answerPairing('ann', true, 'nMac');
+    await until('connected', () => mc.macConnected('ann', 'nMac'));
+    const conn = mc._test.conns.get('ann')!.get('nMac')!;
+    conn.info = { ...conn.info, guard: { on: true, paired: true, mac: 'g-mac', grants: [] } };
+    const sent: string[] = [];
+    const send = conn.ws.send.bind(conn.ws);
+    conn.ws.send = ((d: string, ...rest: never[]) => (sent.push(JSON.parse(d).t), send(d, ...rest))) as typeof conn.ws.send;
+    const p = mc.spawnOnMac('ann', { argv: [], script: 'echo should-not-run', cwd: dir, taskId: task.id, label: 'stopped during approval' });
+    await until('approval asked', () => !!release);
+    p.kill('SIGTERM');
+    assert.equal(p.signalCode, 'SIGTERM');
+    release('grant-1');
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(sent.filter((t) => t === 'spawn' || t === 'kill'), []);
+  } finally {
+    mc.setGrantProvider(async () => null);
     agent.stopMacAgent();
     mc.unpair('ann');
   }

@@ -24,7 +24,8 @@ import { setAside } from './setaside.ts';
 import { readOut } from './inboxsend.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 import { searchParticipants } from '../web/inboxsearch.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
 
@@ -64,14 +65,10 @@ function save(person: string | null, data: InboxData) {
   data.threads = keptThreads(data.threads, MAX_THREADS, new Set([...out.items.filter((i) => i.state === 'waiting' || i.state === 'sending').map((i) => i.thread), ...out.followups.map((f) => f.thread)].filter((x): x is string => !!x)));
   cache.set(key(person), data);
   const file = fileOf(person);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 1), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify(data, null, 1), { mode: 0o600 });
   broadcast({ type: 'inbox', person });
 }
 
-// clip, not slice: a label, subject or name cut at its limit keeps whole characters (never half an emoji).
 const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.trim() ? clip(v.trim(), max) : undefined);
 /** A subject or a name: one line. An encoded mail header can carry a line break, and agents read these inside
  *  Dreamshift's own messages (roundLine, inboxThreadNote), where a second line would read as Dreamshift's. */
@@ -285,7 +282,6 @@ export function removeSource(person: string | null, id: string) {
 }
 
 function applyStyle(s: InboxSource, text: unknown, samples: unknown, by: 'agent' | 'person') {
-  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
   const t = typeof text === 'string' ? clip(text.trim(), 8000) : '';
   if (!t) throw new Error('style is empty');
   s.style = { text: t, samples: typeof samples === 'number' && samples >= 0 ? Math.round(samples) : s.style?.samples ?? 0, at: Date.now(), by };
@@ -328,7 +324,6 @@ export function setSourceSync(person: string | null, id: string, sync: SourceSyn
 // ---- Threads ----
 
 function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | null {
-  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
   const text = typeof m.text === 'string' ? clip(m.text, 20000) : '';
   const at = num(m.at) ?? Date.now();
   // A mail can be its subject alone, or one picture: with the channel's own id it is a message all the same.
@@ -456,7 +451,6 @@ function setDraftOn(t: InboxThread, draft: unknown, by: 'agent' | 'person') {
     return;
   }
   const d = typeof draft === 'string' ? { text: draft } : (draft as Record<string, unknown>);
-  // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
   const text = clip(d.text as string, 20000);
   // A draft the person edited is never overwritten by the agent's next sync, unless the agent says `replace`.
   if (by === 'agent' && t.draft?.by === 'person' && t.draft.state === 'ready' && d.replace !== true) return;

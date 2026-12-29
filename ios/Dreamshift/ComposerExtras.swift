@@ -240,10 +240,10 @@ struct RepeatPickerSheet: View {
 
 /// Pure rules for `@` folder references in the composer (matches web/folderrefs.ts).
 enum FolderRefRules {
+    /// An "@" (or "＠") just typed at the end, at the start of a word (TextIn.triggerAt: also right after Chinese or
+    /// Japanese text), the same rule as web/folderrefs.ts atTrigger.
     static func atTrigger(_ text: String) -> Bool {
-        guard text.last == "@" else { return false }
-        let before = text.dropLast()
-        return before.isEmpty || before.last?.isWhitespace == true
+        TextIn.triggerAt(text, caret: (text as NSString).length, sign: "@", max: 0) != nil
     }
 
     static func folderLabel(_ path: String) -> String {
@@ -252,18 +252,15 @@ enum FolderRefRules {
         return "@\(trimmed)/"
     }
 
+    // A name has no `/` and no space of JavaScript's `\s` (TextIn.jsSpace); `(?![^/])` ends at a `/` or the very end.
+    private static let home = try! NSRegularExpression(pattern: "^/(?:Users/(?!Shared(?![^/]))[^/\(TextIn.jsSpace)]+|home/[^/\(TextIn.jsSpace)]+|root)(?![^/])")
+
+    /// A home folder as ~ (macOS /Users/<name> but not /Users/Shared, Linux /home/<name> and /root): the rule of
+    /// `tildify` in shared/items/toolitem.ts; ComposerExtrasTests runs shared/items/tildify.cases.json.
     static func homePath(_ path: String) -> String {
-        for prefix in ["/Users/", "/home/"] {
-            if path.hasPrefix(prefix) {
-                let rest = path.dropFirst(prefix.count)
-                if prefix == "/Users/", rest == "Shared" || rest.hasPrefix("Shared/") { return path }
-                if let slash = rest.firstIndex(of: "/") {
-                    return "~" + rest[slash...]
-                }
-                return "~"
-            }
-        }
-        return path
+        let ns = path as NSString
+        guard let m = home.firstMatch(in: path, range: NSRange(location: 0, length: ns.length)) else { return path }
+        return "~" + ns.substring(from: m.range.upperBound)
     }
 
     static func insertFolder(_ text: String, label: String, replaceTrailingAt: Bool) -> String {

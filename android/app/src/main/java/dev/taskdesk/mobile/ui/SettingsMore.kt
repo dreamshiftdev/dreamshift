@@ -645,6 +645,10 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
                         Text(tr("This file is a {format} export, not {app}. Dreamshift reads it as what it is.", "format" to (pv["label"]?.jsonPrimitive?.contentOrNull ?: format).replace(Regex(" \\(.*\\)$"), ""), "app" to tr(a.name)), style = MaterialTheme.typography.bodySmall, color = p.warn)
                     }
                     Text("${pv["label"]?.jsonPrimitive?.contentOrNull ?: f.first} · ${loginCount(n("logins"))}" + (if (n("cards") > 0) " · " + cardCount(n("cards")) else "") + (if (n("notes") > 0) " · " + noteCount(n("notes")) else "")) // i18n-ignore: its parts go through tr()
+                    // What the import leaves out (as on the web and the iPhone).
+                    pv["warnings"]?.jsonArray.orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }.forEach { w ->
+                        Text(w, style = MaterialTheme.typography.bodySmall, color = p.warn)
+                    }
                     Text(tr("Into vault"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
                     web?.vaults.orEmpty().forEach { v ->
                         Row(Modifier.fillMaxWidth().clickable { into = v.slug }, verticalAlignment = Alignment.CenterVertically) {
@@ -756,7 +760,7 @@ internal fun LazyListScope.copyBlock(vm: VaultModel, web: PwWeb, reload: () -> U
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${v.name} ← ${web.connected.firstOrNull { it.slug == v.from!!.vault }?.name ?: v.from!!.vault}", color = p.ink) // i18n-ignore: names
-                        (v.from!!.error ?: v.from.at?.let { tr("last copied {when}", "when" to ago(it.toLong())) })?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+                        (v.from!!.error ?: v.from.at?.let { tr("last copied {when}", "when" to dev.taskdesk.mobile.DateText.stamp(it.toLong())) })?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
                     }
                     TextButton(onClick = { scope.launch { runCatching { vm.raw("/api/passwords/stop-sync", "POST", mapOf("slug" to v.slug)) }; reload() } }) { Text(tr("Stop syncing")) }
                 }

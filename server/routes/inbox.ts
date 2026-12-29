@@ -44,9 +44,9 @@
 //   DELETE /api/inbox/threads/:id
 import { byAgent } from '../ctx.ts';
 import type { Router } from './router.ts';
-import { json, readBody, route } from './router.ts';
+import { json, readBody, readOptionalBody, route } from './router.ts';
 import { setTaskModel } from './tasks.ts';
-import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, archiveSession, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, unarchiveSession, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
+import { composeInCode, composeTooLong, recipientsTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, archiveSession, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, unarchiveSession, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
 import { briefThread as brief, threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, restoreHeldDraft, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, snoozeSession, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, slackReplyTarget, styleStudyPrompt } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
@@ -65,7 +65,7 @@ import { createTask, getTask, listTasks, onChange, updateTask, type Task } from 
 import { settleFollowUps, startOutbox, type OutItem, type SendResult as OutSendResult } from '../inboxsend.ts';
 import { agendaFor } from '../inboxcalendar.ts';
 import { dayOf, parseDay, zoneOf } from '../../web/inboxcalendar.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 
 // ---- Sessions: a conversation's own chat (only when the person opens one); everything else is the Inbox manager's ----
 
@@ -272,11 +272,12 @@ async function composeOnce(person: string | null, body: Record<string, unknown>)
  *  undo window, Send later) both go through here. Never an agent's (the callers check). */
 // What one Send may hold, checked before anything changes: longer is refused (the draft stays), never cut. The text
 // is the draft's own size (`setDraftOn`), below Slack's 40,000 characters per message and Gmail's 25 MB per mail; a
-// recipient field is what `sendInput` keeps of it (a cut address could be another real one).
-const SEND_MAX = { text: 20_000, line: 2000 };
+// recipient field has the one check of every send, recipientsTooLong (a cut address could be another real one).
+const SEND_MAX = { text: 20_000 };
 export function sendTooLong(body: Record<string, unknown>): string | null {
   const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
-  if (len(body.to) > SEND_MAX.line || len(body.cc) > SEND_MAX.line) return 'Too many recipients in one field.';
+  const many = recipientsTooLong(body);
+  if (many) return many;
   if (len(body.text) > SEND_MAX.text) return `The text is too long for one message (at most ${SEND_MAX.text.toLocaleString('en-US')} characters).`;
   return null;
 }
@@ -517,6 +518,8 @@ export function register(router: Router) {
         }
         if (parts.length === 4 && method === 'POST') {
           const body = await readBody(req);
+          // The person's Archive or Back to Inbox ends a Later too; an Undo names the time it puts back.
+          if (by === 'person' && body.state !== undefined) body.snoozeUntil ??= null;
           const was = stateOf(findThread(person, id));
           const t = updateThread(person, id, body, by);
           // Mirror to Gmail/Slack in the background so Archive, Later and Read/Unread return at once.
@@ -557,7 +560,7 @@ export function register(router: Router) {
         if (parts[4] === 'session' && method === 'POST') {
           const t = findThread(person, id);
           if (!t) return json(res, 404, { error: 'No such thread' });
-          const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+          const body = await readOptionalBody(req);
           const text = typeof body.text === 'string' ? body.text.trim() : '';
           if (text) return json(res, 200, { task: await chatMessage(person, t, text) });
           const cur = live(t.task);

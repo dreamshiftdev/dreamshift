@@ -260,7 +260,6 @@ export const ES_CHAT: Record<string, string> = {
   "The Claude account hit its usage limit. Switch the account and the chat goes on.": "La cuenta de Claude alcanzó su límite de uso. Cambia de cuenta y el chat seguirá.",
   "{provider} could not finish the turn. Dreamshift goes on when another subscription has room.": "{provider} no pudo terminar el turno. Dreamshift seguirá cuando otra suscripción tenga margen.",
   "{provider} was removed. Pick another model to go on.": "Se eliminó {provider}. Elige otro modelo para seguir.",
-  "Switched to {name}": "Cambiado a {name}",
   "Switching to {name}…": "Cambiando a {name}…",
   "Continue on {name}": "Seguir con {name}",
   "Sign in again": "Iniciar sesión de nuevo",

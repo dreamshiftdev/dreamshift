@@ -1,8 +1,10 @@
 import type { SlackView } from "../kit/lib/slackview.mjs";
 import { fold, rankBy, terms } from "./search.ts";
-import { urlChar } from "./urlfind.ts";
+import { urlChar, urlEnd } from "./urlfind.ts";
+import { contentHref } from "../shared/links/contenthref.ts";
 
-/** A bare web address in a reply: it ends at a space, `<` or the punctuation of every other script (web/urlfind.ts). */
+/** A bare web address in a reply: it ends at a space, `<` or the punctuation of every other script, without the signs
+ *  after it (urlChar, urlEnd in web/urlfind.ts). */
 const BARE_URL = new RegExp(String.raw`https?:\/\/${urlChar("<>")}+`, "giu");
 
 // Slack's message format for the Inbox's Slack view (docs/inbox.md, "Reading Slack"; pure, tested in slackview.test.ts).
@@ -22,7 +24,6 @@ export type Inline =
 export type Block = { k: "p"; kids: Inline[] } | { k: "pre"; text: string } | { k: "quote"; kids: Block[] };
 
 const unescape = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-const SAFE_LINK = /^(https?:|mailto:)/i;
 
 /** One <…> entity of Slack's format. */
 export function entity(body: string): Inline {
@@ -39,7 +40,7 @@ export function entity(body: string): Inline {
     return { k: "text", text: label ?? `@${what}` };
   }
   const href = unescape(head);
-  if (SAFE_LINK.test(href)) return { k: "link", href, kids: rawLabel ? inline(rawLabel, true) : [{ k: "text", text: href.replace(/^mailto:/i, "") }] };
+  if (contentHref(href)) return { k: "link", href, kids: rawLabel ? inline(rawLabel, true) : [{ k: "text", text: href.replace(/^(?:mailto|tel):/i, "") }] };
   return { k: "text", text: label ?? href };
 }
 
@@ -253,7 +254,10 @@ export function toSlackText(text: string, people: Member[]): string {
   out = out.replace(/<(@[UW][A-Z0-9]+|#[CG][A-Z0-9]+(\|[^<>]*)?|!(here|channel|everyone)|https?:[^<>\s|]+(?:\|[^<>\r\n]*)?)>/g, preserve);
   // The lookbehind reads the text itself, so "@Ana and @Bo" finds both.
   // Protect only the @ signs in bare URLs so the rest of the URL still gets normal Slack escaping.
-  out = out.replace(BARE_URL, (url) => url.replace(/@/g, () => `\u0000${keep.push("@") - 1}\u0000`));
+  out = out.replace(BARE_URL, (m) => {
+    const url = urlEnd(m);
+    return url.replace(/@/g, () => `\u0000${keep.push("@") - 1}\u0000`) + m.slice(url.length);
+  });
   out = out.replace(/(?<![\p{L}\p{N}_@.])@([\p{L}\p{N}_-][^\n@]{0,80})/gu, (all, rest: string) => {
     const low = rest.toLowerCase();
     const hit = sorted.find((n) => low.startsWith(n) && !/[\p{L}\p{M}\p{N}_]/u.test(rest.charAt(n.length)));

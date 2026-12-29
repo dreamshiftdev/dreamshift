@@ -218,6 +218,11 @@ final class MessageOutbox: ObservableObject {
         if items.contains(where: { $0.id == id }) { items.removeAll { $0.id == id } }
     }
 
+    /// A removed server's items go (`sid` nil: every item, the last server went).
+    func forget(sid: String?) {
+        if items.contains(where: { sid == nil || $0.sid == sid }) { items.removeAll { sid == nil || $0.sid == sid } }
+    }
+
     /// The try ended without an answer (`refused` nil) or with the service's refusal (its words).
     func failed(_ id: String, refused: String? = nil) {
         update(id) {

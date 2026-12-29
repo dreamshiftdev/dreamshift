@@ -61,7 +61,7 @@ test('POST /api/settings/personal refuses anything else', async () => {
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', {})).status, 400);
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { smartOrder: true, bots: true })).status, 400, 'one at a time');
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { smartOrder: 'yes' })).status, 400);
-  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { name: 'Kim' })).status, 400, 'only the listed settings');
+  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { keepAwake: true })).status, 400, 'only the listed settings');
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { onboarded: true })).status, 400);
 });
 
@@ -72,6 +72,8 @@ test('AI providers and Your computer: Automatic, the subscriptions order and whe
   assert.equal((await post({ routeMode: 'fast' })).status, 400);
   const fb = (await post({ fallback: { by: 'room', order: ['codex', 'claude'] } })).body as View;
   assert.equal(fb.fallback.by, 'room');
+  // An older app names a further account (codex-2): it counts for its agent, once.
+  assert.deepEqual(((await post({ fallback: { order: ['codex-2', 'codex', 'claude', 'antigravity-3'] } })).body as View).fallback.order, ['codex', 'claude', 'antigravity']);
   assert.equal((await post({ fallback: { by: 'sometimes' } })).status, 400);
   assert.equal((await post({ fallback: 'room' })).status, 400);
   assert.equal(((await post({ useMac: 'prefer' })).body as View).useMac, 'prefer');

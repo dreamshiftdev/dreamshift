@@ -15,7 +15,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { readTextSafe } from './safefile.ts';
 import { DATA_DIR, getEvents, listTasks, type ChatEvent } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { fold } from '../web/search.ts';
 import { instantOf, wallOf } from '../web/wallclock.ts';
 
@@ -220,7 +220,6 @@ export function readThreads(notes: string, home?: string): string {
     // opened (safefile.ts): the person controls this folder, so the name can change between a check and a read.
     const roots = home ? [fs.realpathSync(home)] : undefined;
     const t = (readTextSafe(path.join(notes, 'threads.md'), roots ? { roots } : {}) ?? '').trim();
-    // clip, not slice: the agent never reads half an emoji.
     return t.length > THREADS_MAX ? `${clip(t, THREADS_MAX)}\n[… cut: keep threads.md under ${THREADS_MAX} characters]` : t;
   } catch {
     return '';

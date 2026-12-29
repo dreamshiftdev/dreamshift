@@ -2,7 +2,7 @@
 // card (no spam, "Keep separate" is remembered); Merge hands the state over and archives; a split goes only through
 // the "Split?" card (agents start no tasks on their own); "Keep together" is remembered. No Claude Code runs: every turn
 // ends at once with an error.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -46,10 +46,11 @@ const { send, stateFileOf } = await import('./runner.ts');
 const issues = await import('./issues.ts');
 
 // Below the last top-level await: a test above one lets --test-force-exit end the file before the others are registered.
-test('oneLine keeps a whole emoji at its length limit, and the underscores of names and links', () => {
+test('oneLine keeps a whole emoji at its length limit, the underscores of names and a * of the text', () => {
   assert.equal(s.oneLine(`${'a'.repeat(158)}📅tail`), `${'a'.repeat(158)}…`);
   assert.equal(s.oneLine('short'), 'short');
-  assert.equal(s.oneLine('**Renamed** `parse_config` in [the PR](https://example.com/my_branch)'), 'Renamed parse_config in [the PR](https://example.com/my_branch)');
+  assert.equal(s.oneLine('**Renamed** `parse_config` in [the PR](https://example.com/my_branch)'), 'Renamed parse_config in the PR');
+  assert.equal(s.oneLine('- run `rm *.tmp` in *build*'), 'run rm *.tmp in build');
 });
 
 type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
@@ -305,9 +306,14 @@ test('Merge: a to-do the merged chat was doing goes on in the other chat; it is 
   assert.equal(now(step.key).agentTask, into.id);
   assert.equal(now(release.key).agentTask, undefined, 'no agent started what waits for it');
   assert.equal(now(release.key).agentWhenReady, true);
-  // Once the other chat is done, so is the to-do, and what waits for it starts.
+  // Once the other chat is done, so is the to-do, and what waits for it starts (after the undo window).
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   issues.issuesDone(into.id);
   assert.equal(now(step.key).status, 'done');
+  await new Promise((r) => setImmediate(r));
+  mock.timers.tick(issues.START_AFTER_MS);
+  await new Promise((r) => setImmediate(r));
+  mock.timers.reset();
   await until('the waiting to-do starts', () => now(release.key).agentTask);
 });
 

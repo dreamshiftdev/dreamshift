@@ -68,16 +68,21 @@ and its caps, so the UI hides what the engine cannot do.
   killed only on timeout or Stop), `Read` (a binary file, one with a NUL byte in its first 8000 bytes as git tests it,
   is an error that names its size and kind instead of mojibake; a long file stops at the last whole line that fits and
   names the offset to read on from), `Write`, `Edit`
-  (exact replacement, unique unless `replace_all`; all three refuse a pipe, socket or device), `Glob`
+  (exact replacement, unique unless `replace_all`; `\n` in `old_string` matches CRLF and LF, also in a file that mixes
+  them, and new text gets the line end found at its place; all three refuse a pipe, socket or device), `Glob`
   (`fs.globSync` in a worker thread, so the service goes on answering and Stop terminates it), `Grep` (ripgrep, else grep -rnE; both search hidden files, not `.git` or `node_modules`). Other output
   is cut in the middle at 30k characters. Commands get the service's env without provider keys, plus `TASKDESK_TASK`.
 - Dreamshift tools and the task's connectors: the same set as Codex and Antigravity (`engineServers`), called in process
   (`handleMcp`, `handleEngineMcp`), no HTTP. Function names `mcp__<server>__<tool>` (made valid and at most 64
   characters, `loopFunctionName`; two that come out the same get `_2`, `_3`). All connector tools while the total stays under 80, else only `connectors.call_tool`
   (lists and calls every tool). Dreamshift tool calls get no chat row (like Codex).
+- A connector's result as text (`server/toolresult.ts`): an embedded resource gives its URI and text (GitHub's
+  `get_file_contents` returns the file that way), a resource link its name, URI and type, binary data its URI and type,
+  audio only `[audio]`.
 - A failed tool (an error, invalid JSON arguments, an unknown tool) goes back to the model as `Error: …`; the turn goes
   on. Invalid JSON arguments stay in the session as `{}`: strict servers (vLLM, llama.cpp) parse them again with every
-  later request. Stop ends a connector or Dreamshift tool call that hangs (the call races the abort).
+  later request. Stop ends a connector or Dreamshift tool call that hangs (the call races the abort), and the wait for a
+  connector that does not list its tools at the start of a turn (test `server/loopstop.test.ts`).
 
 ## Hooks and Bot levels (`server/loophooks.ts`)
 
@@ -139,9 +144,11 @@ a cut file says so and names the file to read for the rest.
 
 - The window: `TASKDESK_LOOP_CONTEXT`, else OpenRouter's model list (`context_length`), else for Ollama the `num_ctx` the
   loop asks it for (`ollamaWindow`: at least 32k, `OLLAMA_LOOP_WINDOW`, more when the Modelfile's `num_ctx` in
-  `/api/show` says more, never above the trained length), else 32k for LM Studio and 128k for others. A chat's own
-  smaller window (`Task.contextWindow`) wins, also as Ollama's `num_ctx`. A looked-up window is kept 12 h; a fallback after a failed lookup (no answer, an error answer) only a
-  minute.
+  `/api/show` says more, never above the trained length), else for LM Studio the context the model is
+  loaded with (`lmStudioWindow`: `loaded_instances` in its `/api/v1/models`, asked every turn, since the person can load
+  it again with another one; 32k while it is not loaded), else 128k for others. A chat's own
+  smaller window (`Task.contextWindow`) wins, also as Ollama's `num_ctx`. A looked-up window is kept 12 h (LM Studio's
+  not at all); a fallback after a failed lookup (no answer, an error answer) only a minute.
 - A new turn starts from the size the API counted for the last call (`counted` in the session file) plus an estimate of
   the messages since. 4 characters a token alone is far too low for Chinese, Hindi or Urdu text and for lockfiles, and
   such a chat passed its window without a compaction. Without a count (a server that sends no usage, a fork cut before
@@ -151,7 +158,8 @@ a cut file says so and names the file to read for the rest.
   tenth of the window (also after a summary that came back empty or cut at its output limit, which never
   replaces the conversation): the older part (up to the current turn's person message)
   is summarized by one call without tools and without an output limit of its own (a reasoning model's thinking would use it
-  up); the session becomes the summary note + the current turn. When the current
+  up; longer than half the window, the call gets its first message, which is the goal or the earlier summary, and the
+  newest part); the session becomes the summary note + the current turn. When the current
   turn alone is the bulk, all is summarized and the agent is told to go on. A `compact` chat row with both sizes and the
   summary; a manual `/compact` is only that.
 
