@@ -4,7 +4,7 @@
 // written by other agents and people: it reaches an agent only inside a fenced block that says it is reference material.
 import type { Sidebar } from '../web/api.ts';
 import type { ChatEvent, Task } from './store.ts';
-import { clip } from '../shared/text/clip.ts';
+import { clip, clipDots } from '../shared/text/clip.ts';
 
 type ProjectChat = Pick<Task, 'id' | 'owner' | 'incognito' | 'channel'> & { sideOf?: string | null };
 
@@ -68,21 +68,32 @@ export function projectChatList(chats: Pick<Task, 'id' | 'title' | 'status' | 'b
   return fenced('project chats', lines.join('\n'));
 }
 
+/** A chat's newest messages, whole, up to 10,000 characters. What does not fit is said: a message cut at its own limit
+ *  ends in "…", and the older messages are counted after the fence, where no text of the chat can pose as that note. */
 export function projectChatText(task: Pick<Task, 'id' | 'title' | 'brief'>, events: ChatEvent[], query = ''): string {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let chars = 0;
-  for (let i = events.length - 1; i >= 0 && chars < 10_000; i--) {
+  let older = 0;
+  for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.hidden) continue;
     const message = e.kind === 'user' && e.by === 'person' ? e.text
       : e.kind === 'assistant' ? e.text : e.kind === 'done' ? e.summary : '';
     if (!message || !words.every((word) => message.toLowerCase().includes(word))) continue;
     const who = e.kind === 'user' ? 'Person' : e.kind === 'done' ? 'Summary' : 'Agent';
-    const line = clip(`${who}: ${clip(message, 2200)}`, 10_000 - chars);
+    const line = `${who}: ${clipDots(message, 2200)}`;
+    // Once one message does not fit, every older one is left out too: the answer has no gap in the middle.
+    if (older || chars + line.length > 10_000) {
+      older++;
+      continue;
+    }
     chars += line.length + 2;
     lines.push(line);
   }
   const brief = !words.length && task.brief ? `\nSummary: ${clip(task.brief, 800)}` : '';
-  return fenced(`chat ${task.id}`, `${clip(task.title, 120)}${brief}\n\n${lines.reverse().join('\n\n') || 'No matching messages.'}`);
+  const note = !older ? '' : words.length
+    ? `\n[… ${older} older matching messages left out: read_chat with more words in query]`
+    : `\n[… ${older} older messages left out: read_chat with a query]`;
+  return fenced(`chat ${task.id}`, `${clip(task.title, 120)}${brief}\n\n${lines.reverse().join('\n\n') || 'No matching messages.'}`) + note;
 }
