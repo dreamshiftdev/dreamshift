@@ -212,8 +212,9 @@ for _ in $(seq 1 60); do [ "$(running)" = 0 ] && break; sleep 0.5; done
 again=0
 done_re='Installation completed|Installation cancelled|Installation error'
 # ShipIt on a slow (Intel) runner can take well over a minute to swap the bundle: wait on a clock, not a count.
+# Without an update only the restart watch runs: keep it at the old 45 s.
 SHIPIT_WAIT=${SHIPIT_WAIT:-240}
-deadline=$((SECONDS + SHIPIT_WAIT))
+if [ $UPDATE = yes ]; then deadline=$((SECONDS + SHIPIT_WAIT)); else deadline=$((SECONDS + 45)); fi
 while [ $SECONDS -lt $deadline ]; do
   if [ "$(running)" != 0 ]; then
     # Update Now: ShipIt itself starts the new app once it installed it.
