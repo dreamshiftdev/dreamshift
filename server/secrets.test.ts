@@ -150,6 +150,22 @@ test('levels: a higher level needs a device; Never is refused to every program; 
   assert.ok(!JSON.stringify(used.item.secret).includes('cf-example-value'));
 });
 
+test('levels: a key replaced while its "Asks you" approval runs asks again instead of giving the old value', async () => {
+  s.putSecret('ann', { name: 'DEPLOY_TOKEN', value: 'old-value' });
+  const asks = s.setSecretLevel('ann', 'DEPLOY_TOKEN', 'taskdesk', 'approval');
+  const task = store.createTask({ prompt: 'deploy', cwd: data, model: 'opus', owner: 'ann', title: 'Deploy' } as Parameters<typeof store.createTask>[0]);
+  const who = { by: 'kit', task: task.id, taskKey: authz.mcpTokenFor(task.id) };
+  const ask = await s.readSecretFor('ann', 'DEPLOY_TOKEN', 'taskdesk', who);
+  const g = sl.getLoginGrant((ask as { grant: string }).grant)!;
+  const lv = sl.vaultsOf('ann').find((x) => x.slug === asks.vault.slug)!;
+  const token = sealed.open(phone.getPrivateKey(), phonePub, lv.sealed!, sealed.aadFor('release', 'ann', asks.vault.slug));
+  await sl.approveLogin('ann', g.id, { [asks.vault.slug]: token }, g.rev);
+  assert.equal((await s.readSecretFor('ann', 'DEPLOY_TOKEN', 'taskdesk', who) as { value: string }).value, 'old-value');
+  s.putSecret('ann', { name: 'DEPLOY_TOKEN', value: 'new-value' });
+  const again = await s.readSecretFor('ann', 'DEPLOY_TOKEN', 'taskdesk', who);
+  assert.equal((again as { why?: string }).why, 'asks');
+});
+
 test('levels: after a new phone, a key goes into a vault that phone opens, never into the old phone\'s', () => {
   const device = () => {
     const k = createECDH('prime256v1');
