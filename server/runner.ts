@@ -9490,17 +9490,26 @@ export function countFailure(taskId: string, jobId: string, lastText: string): b
   else careFine(t0, job.id);
   if (r.pause) careFailure(t0, { kind: 'paused', job: job.id, cron: job.cron, text: `Paused after ${r.failures} failed runs in a row: ${clip(lastText.trim().replace(/^failed:\s*/i, ''), 500)}` });
   if (r.failures === (job.failures ?? 0) && !r.pause) return false;
-  updateTask(taskId, { workflow: { jobs: wf.jobs.map((j) => (j.id === jobId ? { ...j, failures: r.failures, ...(r.pause ? { paused: Date.now() } : {}) } : j)) } });
+  const paused = r.pause ? Date.now() : job.paused;
+  updateTask(taskId, { workflow: { jobs: wf.jobs.map((j) => (j.id === jobId ? { ...j, failures: r.failures, paused } : j)) } });
   if (!r.pause) return false;
   activity(taskId, 'schedule', `Paused the schedule ${job.cron}: ${r.failures} failed runs in a row`);
+  // The time can change while the card is open. Only act on this job and this pause.
+  const goal = metrics(t0.bot).find((g) => g.id === jobId);
+  const subject = goal ? `goal check for ${goal.metric}` : `schedule \`${job.cron}\``;
+  const body = JSON.stringify({ jobId, ifPausedAt: paused });
+  const resume = `Resume only this job using api POST /api/tasks/self/resume-job ${body}. If the pause ended, do nothing.`;
   addEvent(taskId, {
     kind: 'ask',
-    question: `The schedule \`${job.cron}\` failed ${r.failures} times in a row. It is paused now. What should happen?`,
+    question: `The ${subject} failed ${r.failures} times in a row. It is paused now. What should happen?`,
     context: `Last run: ${clip(lastText.trim().replace(/^failed:\s*/i, ''), 500)}\n\nWhile it is paused, it does not run and costs nothing. The chat's other schedules go on.`,
-    options: [
-      { label: 'Find the cause, then resume', reply: `Find out why the paused schedule (cron "${job.cron}") fails and fix what you can. Then resume it: call schedule again with the same cron, prompt and settings. If only I can fix it, ask me once.` },
-      { label: 'Resume as it is', reply: `Resume the paused schedule (cron "${job.cron}"): call schedule again with the same cron, prompt and settings.` },
-      { label: 'End this schedule', reply: `End the paused schedule (cron "${job.cron}"): call unschedule with that cron.` },
+    options: goal ? [
+      { label: 'Find the cause', reply: `Find out why goal check ${jobId} failed. Leave it paused and tell me how to resume it in Bot settings.` },
+      { label: 'How do I manage tracking?', reply: `Show me where the owner can resume or stop tracking goal ${jobId} in Bot settings. Leave the schedules alone.` },
+    ] : [
+      { label: 'Find the cause, then resume', reply: `Find out why the paused job ${jobId} fails and fix what you can. If only I can fix it, ask me once and wait. ${resume}` },
+      { label: 'Resume as it is', reply: resume },
+      { label: 'End this schedule', reply: `End only this job using api POST /api/tasks/self/unschedule ${body}. If the pause ended, do nothing.` },
     ],
     links: [],
     commands: [],
