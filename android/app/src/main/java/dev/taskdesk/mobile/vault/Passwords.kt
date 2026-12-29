@@ -696,7 +696,7 @@ object PwEdit {
     /**
      * Move to another vault, done on this phone (the vault's key opened it): every field the item has, sealed again
      * to the target vault for a new item id (the id and the vault are in each field's AAD). POST /api/vault/passwords/item's
-     * body for the target; the source item then goes to its vault's archive, as the web's move does (pwstore.ts moveItem).
+     * body for the target; the source item then leaves its vault, as in the web's move (pwstore.ts leaveVault).
      * `plain`: the item's opened fields.
      */
     fun moveBody(to: String, newId: String, item: PwItem, plain: Map<String, String>, seal: (field: String, plain: String) -> Map<String, Any?>): Map<String, Any?> = buildMap {

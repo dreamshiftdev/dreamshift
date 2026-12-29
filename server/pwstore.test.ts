@@ -151,6 +151,17 @@ test('importing a file again brings back a deleted login, but not a moved one', 
   assert.ok(sl.vaultsOf(P).find((x) => x.slug === v.slug)!.index!.some((m) => m.id === shop.id));
 });
 
+test('a login a phone moved stays out of its old vault when its file is imported again', () => {
+  const v = pw.createVault(P, { name: 'Phone move', level: 'free' });
+  const items = [{ kind: 'login' as const, title: 'bank', urls: ['https://bank.example.com'], username: 'alice', password: 'one' }];
+  pw.importItems(P, v.slug, items, 'chrome-csv');
+  // The phone saved the item in the other vault itself, then calls delete with `moved: true` (mobile.ts).
+  assert.equal(pw.leaveVault(P, v.slug, [pw.itemsOf(P, v.slug)[0].id]), true);
+  assert.deepEqual(pw.itemsOf(P, v.slug), []);
+  assert.deepEqual(pw.importItems(P, v.slug, items, 'chrome-csv'), { added: 0, updated: 0, failed: 0 });
+  assert.deepEqual(pw.itemsOf(P, v.slug), []);
+});
+
 test('a name a connected vault uses already is refused', () => {
   sl.putVault(P, { name: 'Work', account: 'x', tier: 'free', token: `ops_${'W'.repeat(60)}` });
   assert.throws(() => pw.createVault(P, { name: 'Work', level: 'free' }), /connected vault/);

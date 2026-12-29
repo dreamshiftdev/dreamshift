@@ -747,7 +747,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
 
     /**
      * Move to another vault, on this phone (the source vault is open): every field sealed again to the target, then
-     * the item goes to its old vault's archive (as the web's move). A move into a protected vault, or out of one, asks
+     * the item leaves its old vault (`moved`, as in the web's move). A move into a protected vault, or out of one, asks
      * for the fingerprint, face or screen lock first.
      */
     fun movePassword(v: PwVault, item: PwItem, to: PwVault) {
@@ -762,7 +762,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 val plain = item.fields.mapValues { (f, sealed) -> PwKeys.openField(key, v.publicKey, item.id, f, sealed) }
                 val id = PwSave.newId()
                 a.call("/api/vault/passwords/item", "POST", PwEdit.moveBody(to.slug, id, item, plain) { f, p -> PwKeys.sealField(to.publicKey, person, to.slug, id, f, p).toMap() })
-                a.call("/api/vault/passwords/delete", "POST", mapOf("vault" to v.slug, "id" to item.id))
+                a.call("/api/vault/passwords/delete", "POST", mapOf("vault" to v.slug, "id" to item.id, "moved" to true))
                 runCatching { Passwords.refresh(app, a) }
                 note.value = Note(true, tr("{name} moved.", "name" to item.title.ifEmpty { tr("The item") }))
             } catch (_: Cancelled) {

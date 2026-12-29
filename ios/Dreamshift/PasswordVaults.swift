@@ -183,20 +183,22 @@ import SwiftUI
     }
 
     /// Move to another vault, on this phone (the item's vault is open): every field sealed again to the target vault for
-    /// a new item id (the id and the vault are in each field's AAD); the item then goes to its old vault's archive, as
-    /// the web's move. Into a protected vault, or out of one, it asks for {biometry} first.
+    /// a new item id (the id and the vault are in each field's AAD); the item then leaves its old vault (`moved`), as in
+    /// the web's move, so a field that does not open stops the move. Into a protected vault, or out of one, it asks for
+    /// {biometry} first.
     func move(_ api: API?, vault v: PwVault, item: PwItem, to t: PwVault) async -> Bool {
         guard let api, let page else { return false }
         error = nil
-        guard opened[v.slug] != nil else { error = tr("Open the vault first."); return false }
+        guard let key = opened[v.slug]?.key else { error = tr("Open the vault first."); return false }
         if t.level != "free" || v.level != "free" {
             guard await confirmOwner(tr("Move {name} to {vault}", ["name": item.title, "vault": t.name])) else { return false }
         }
         let id = PwCrypto.newId()
         do {
             var fields: [String: Any] = [:]
-            for f in item.fields.keys {
-                guard let val = value(v, item, f), !val.isEmpty else { continue }
+            for (f, sealed) in item.fields {
+                let val = try PwCrypto.open(sealed, key: key, person: page.person, vault: v.slug, item: item.id, field: f)
+                guard !val.isEmpty else { continue }
                 let s = try PwCrypto.seal(val, vault: t, person: page.person, item: id, field: f)
                 fields[f] = ["v": s.v, "epk": s.epk, "box": s.box, "kid": s.kid]
             }
@@ -207,7 +209,7 @@ import SwiftUI
             busy = true
             defer { busy = false }
             _ = try await api.send("/api/vault/passwords/item", method: "POST", body: body)
-            _ = try await api.send("/api/vault/passwords/delete", method: "POST", body: ["vault": v.slug, "id": item.id])
+            _ = try await api.send("/api/vault/passwords/delete", method: "POST", body: ["vault": v.slug, "id": item.id, "moved": true])
             await load(api)
             publishAutoFill()
             return true

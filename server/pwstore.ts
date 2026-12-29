@@ -708,13 +708,11 @@ export function moveItems(person: string, from: unknown, ids: unknown, to: unkno
   return { moved: made.length, missing: unique.length - made.length };
 }
 
-/** The one way items leave a vault (moveItem, moveItems): each is read with the source's key and written into `dst`
- *  with its history; unless `copy`, it then goes from the source and its source key goes into `movedSources`. */
+/** Moves items on the server (moveItem, moveItems): each is read with the source's key and written into `dst` with its
+ *  history; unless `copy`, it then leaves the source (`leaveVault`). */
 function transferItems(person: string, src: StoredVault, dst: StoredVault, items: StoredItem[], copy = false): StoredItem[] {
   if (items.length === 0) return [];
   const priv = privOf(person, src);
-  const movedIds = new Set<string>();
-  const movedSrc = new Set(src.movedSources ?? []);
   const out: StoredItem[] = [];
   const now = Date.now();
   for (const it of items) {
@@ -758,25 +756,36 @@ function transferItems(person: string, src: StoredVault, dst: StoredVault, items
       if (history.length) made.history = trimHistory([...(made.history ?? []), ...history]);
     }
     if (it.agentSet) made.agentSet = true;
-    if (it.source) movedSrc.add(it.source);
-    movedIds.add(it.id);
     out.push(made);
   }
   write(person, dst);
   publishIndex(person, dst);
-  if (copy) return out;
-  src.items = src.items.filter((it) => !movedIds.has(it.id));
-  if (movedSrc.size > 0) src.movedSources = [...movedSrc].slice(-10_000);
-  write(person, src);
-  for (const id of movedIds) forgetHeldItem(person, src.slug, id);
+  if (!copy) leaveVault(person, src.slug, items.map((it) => it.id));
+  return out;
+}
+
+/** The one way a moved item leaves its vault, once it is saved in the other one: here (`transferItems`) and for a move
+ *  a phone made itself (mobile.ts). It goes without a copy in the archive, and its source key goes into
+ *  `movedSources`, so importing the same file again does not bring it back. */
+export function leaveVault(person: string, slug: unknown, ids: unknown[]): boolean {
+  const v = mustRead(person, slug);
+  const left = new Set(ids);
+  const gone = v.items.filter((it) => left.has(it.id));
+  if (!gone.length) return false;
+  const sources = new Set(v.movedSources ?? []);
+  for (const it of gone) if (it.source) sources.add(it.source);
+  v.items = v.items.filter((it) => !left.has(it.id));
+  if (sources.size > 0) v.movedSources = [...sources].slice(-10_000);
+  write(person, v);
+  for (const it of gone) forgetHeldItem(person, v.slug, it.id);
   // Both vaults are already durably updated: a derived site-logins index write failure must not abort the move
-  // or trigger caller rollback (which would delete a newly created destination vault after src lost the items).
+  // or trigger caller rollback (which would delete a newly created destination vault after the source lost the items).
   try {
-    publishIndex(person, src);
+    publishIndex(person, v);
   } catch (e) {
     console.error(`[passwords] ${person}: could not refresh source vault index after move: ${String(e)}`);
   }
-  return out;
+  return true;
 }
 
 /** Banking, shopping, and card items currently in a free vault that could be moved to a protected vault (#927). */

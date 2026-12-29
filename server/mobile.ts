@@ -43,7 +43,7 @@ import { allAccountsOf, approve, connectorResults, deny, end, fail as failGrant,
 import { readableConnectorError } from './vaulterrors.ts';
 import { kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
-import { deleteItem, isOwnVault, itemView, phoneVaultsOf, putSealedItem, resealForPhone, restoreItem, setLevel, setKeepMac, macKeepNeeds } from './pwstore.ts';
+import { deleteItem, isOwnVault, itemView, leaveVault, phoneVaultsOf, putSealedItem, resealForPhone, restoreItem, setLevel, setKeepMac, macKeepNeeds } from './pwstore.ts';
 import { mintHolds } from './connseal.ts';
 import { macSignedKey, failLogin, retryLogin, approveLogin, answerRemint, startRemint, claimMint, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
 import { dismissAllOnMac } from './loginsonmac.ts';
@@ -739,7 +739,8 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
     // which only the phone can open (its keep copy), handed over for this one change.
     if (parts[2] === 'passwords' && parts.length === 4) {
       if (parts[3] === 'item') return json(res, 200, { item: itemView(putSealedItem(person, body.vault, body)) });
-      if (parts[3] === 'delete') return json(res, 200, { ok: deleteItem(person, body.vault, body.id, body.archive !== false) });
+      // `moved`: the phone saved the item in another vault first, so here it left this one and was not deleted.
+      if (parts[3] === 'delete') return json(res, 200, { ok: body.moved === true ? leaveVault(person, body.vault, [body.id]) : deleteItem(person, body.vault, body.id, body.archive !== false) });
       if (parts[3] === 'restore') return json(res, 200, { ok: restoreItem(person, body.vault, body.id) });
       if (parts[3] === 'level') {
         const v = setLevel(person, body.vault, body.level, typeof body.token === 'string' ? body.token : undefined);
