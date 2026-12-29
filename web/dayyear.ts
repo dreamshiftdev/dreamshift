@@ -21,7 +21,7 @@ export function calendarDays(from: number, to: number, timeZone?: string): numbe
 
 /** `at` written with `opts`, and with its year when that is not `now`'s ("Fri, 17 Dec 2027"; "Fri, 17 Dec" this year). */
 export function dateText(at: number, now: number, opts: Intl.DateTimeFormatOptions, locale?: Locale): string {
-  return new Intl.DateTimeFormat(locale, otherYear(at, now) ? { ...opts, year: 'numeric' } : opts).format(at);
+  return new Intl.DateTimeFormat(locale, otherYear(at, now, opts.timeZone) ? { ...opts, year: 'numeric' } : opts).format(at);
 }
 
 /** The day and month ("24 Dec", "24. Dez.", "24 déc.", "24 dic"), with the year when `year`. */

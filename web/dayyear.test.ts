@@ -97,3 +97,11 @@ test('calendarDays counts local calendar days, also over a day the clocks change
     else process.env.TZ = saved;
   }
 });
+
+test("dateText compares years in the calendar's time zone", () => {
+  const now = Date.UTC(2026, 11, 31, 12);
+  const at = Date.UTC(2026, 11, 31, 20);
+  const opts = { day: 'numeric', month: 'long' } as const;
+  assert.equal(dateText(at, now, { ...opts, timeZone: 'Asia/Karachi' }, 'en-GB'), '1 January 2027');
+  assert.equal(dateText(at, now, { ...opts, timeZone: 'UTC' }, 'en-GB'), '31 December');
+});
