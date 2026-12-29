@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import data from './demo.json' with { type: 'json' };
 import { dayIn, finishWork, handle, nextFinish, seed } from './demo.ts';
 import { DEMO_LEAVE_URL, DEMO_OPEN_URL, demoHere, leaveKey, tryKey } from './demolink.ts';
+import { myId, setMe } from './team.ts';
+import { isUnread } from './unread.ts';
 
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
 const RELATIVE = ['ago', 'remindInDays', 'pinnedAgo', 'dueInDays', 'dueTime', 'doneAgo', 'folder'];
@@ -91,6 +93,9 @@ test('new tasks, archive, later, to-dos and issues change the demo; unknown call
   const made = post(s, '/api/tasks', { prompt: 'Write the changelog\nmore', cwd: '/home/alice/Source/docs' }).body as { id: string; title: string; busy: boolean };
   assert.equal(made.title, 'Write the changelog');
   assert.equal(made.busy, true);
+  // The title is cut at 48: a whole emoji, never half of one.
+  const long = post(s, '/api/tasks', { prompt: `${'d'.repeat(47)}📅tail`, cwd: '/home/alice/Source/docs' }).body as { title: string };
+  assert.equal(long.title, 'd'.repeat(47));
   post(s, `/api/tasks/${made.id}/archive`, {});
   assert.ok(!(get(s, '/api/tasks?archived=none', NOW + 2 * 86_400_000) as { id: string }[]).some((t) => t.id === made.id));
   assert.equal((get(s, '/api/tasks/archive') as { tasks: { id: string }[] }).tasks[0].id, made.id);
@@ -105,6 +110,19 @@ test('new tasks, archive, later, to-dos and issues change the demo; unknown call
   assert.equal(post(s, '/api/tasks/nope/reply', { text: 'x' }).status, 404);
 });
 
+test('opening a sample chat reads it for the person the app is, so the app does not mark it seen again and again', () => {
+  const s = seed(NOW);
+  setMe(get(s, '/api/me'));
+  // What App.tsx's pinWho() reads.
+  const who = myId() ?? '';
+  const open = () => s.tasks.find((t) => t.id === data.open)!;
+  post(s, `/api/tasks/${data.open}/seen`, { unread: true }, NOW + 1000);
+  assert.equal(isUnread(open(), who), true);
+  post(s, `/api/tasks/${data.open}/seen`, { unread: false }, NOW + 2000);
+  assert.equal(isUnread(open(), who), false);
+  setMe(null);
+});
+
 test('the demo’s ways in and out: D, ⇧⌘L (Ctrl on Windows and Linux), and only the app’s own pages', () => {
   assert.equal(DEMO_OPEN_URL, 'taskdesk-demo://open');
   assert.equal(DEMO_LEAVE_URL, 'taskdesk-demo://leave');
@@ -114,4 +132,12 @@ test('the demo’s ways in and out: D, ⇧⌘L (Ctrl on Windows and Linux), and 
   assert.ok(!leaveKey({ key: 'l', metaKey: true }) && !leaveKey({ key: 'l', shiftKey: true }));
   assert.ok(demoHere('taskdesk-app:'));
   assert.ok(!demoHere('https:') && !demoHere('http:'));
+});
+
+test('the demo and practice start directly as Dreamshift without showing the rebrand reveal (#5180)', () => {
+  const s = seed(NOW);
+  const settings = get(s, '/api/settings') as { onboardedAt?: number | null; brandRevealed?: boolean };
+  const me = get(s, '/api/me') as { brandRevealed?: boolean };
+  assert.equal(settings.brandRevealed, true);
+  assert.equal(me.brandRevealed, true);
 });

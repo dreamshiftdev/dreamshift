@@ -22,13 +22,14 @@ import path from 'node:path';
 import { autoOf, endBatch, managerTaskId, readInbox, setManagerTask, startBatch, type InboxThread } from './inbox.ts';
 import { channelName, cheapModelOf, managerQueue, type AutoDraft } from '../web/inbox-rules.ts';
 import { createTask, getTask, updateTask, type Task } from './store.ts';
-import { send, stop } from './runner.ts';
+import { botAiLimitReached, send, stop } from './runner.ts';
 import { getPerson } from './people.ts';
 import { personHome } from './authz.ts';
 import { getProvider, listProviders, providerModels, tierModelsFor } from './providers.ts';
 import { defaultProvider } from './modelready.ts';
 import { openModel } from './openmodels.ts';
 import { aiLimitState, budgetState, spentThisMonth, stuckReason, type BotStats } from './bots.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export const MANAGER_NAME = 'Inbox manager';
 export const MANAGER_FACE = 'g:smile';
@@ -87,7 +88,7 @@ const busy = (t: Task) => t.busy || t.status === 'working';
 /** One line per conversation of a round. Pure. */
 export function roundLine(t: Pick<InboxThread, 'id' | 'subject' | 'people' | 'state' | 'source'>, channel?: string): string {
   const who = t.people.slice(0, 3).join(', ') || 'someone';
-  return `- ${t.id}: ${who}${t.subject ? ` · "${t.subject.slice(0, 120)}"` : ''} (${channel ? channelName(channel) : 'channel'}${t.state === 'fyi' ? ', automatic: sort it' : ''})`;
+  return `- ${t.id}: ${who}${t.subject ? ` · "${clip(t.subject, 120)}"` : ''} (${channel ? channelName(channel) : 'channel'}${t.state === 'fyi' ? ', automatic: sort it' : ''})`;
 }
 
 /** The round's message. Pure. */
@@ -118,6 +119,7 @@ export async function managerRound(person: string | null, now = Date.now()): Pro
     if (!queue.length) return [];
     const task = await ensureManager(person);
     if (busy(task)) return [];
+    if (task.bot?.aiLimit && botAiLimitReached(task, now)) return [];
     const ids = queue.map((t) => t.id);
     startBatch(person, ids, now);
     const src = new Map(readInbox(person).sources.map((s) => [s.id, s.channel]));

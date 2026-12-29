@@ -87,12 +87,34 @@ export function parseNote(text) {
   if (!m) return { meta: {}, body: text.trim() }
   const meta = {}
   let block = null
-  for (const line of m[1].split(/\r?\n/)) {
-    const top = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line)
-    const sub = /^\s+([A-Za-z_][\w-]*):\s*(.*)$/.exec(line)
+  let last = null // the top key whose plain value an indented line may go on
+  const lines = m[1].split(/\r?\n/)
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    // [\s\S], not .: a value can hold U+2028 or U+2029 (JSON.stringify keeps them as they are) and . stops there,
+    // which lost the whole line (a note's source, project or name came back null).
+    const top = /^([A-Za-z_][\w-]*):\s*([\s\S]*)$/.exec(line)
+    const sub = /^\s+([A-Za-z_][\w-]*):\s*([\s\S]*)$/.exec(line)
+    // A YAML block value (`description: >-` or `|` and its indented lines below): the lines are the value.
+    const scalar = top && /^([|>])[-+]?\d*[-+]?\s*$/.exec(top[2])
+    if (scalar) {
+      const own = []
+      while (i + 1 < lines.length && (/^\s+\S/.test(lines[i + 1]) || !lines[i + 1].trim())) own.push(lines[++i])
+      while (own.length && !own.at(-1).trim()) own.pop()
+      const indent = Math.min(...own.filter((l) => l.trim()).map((l) => /^\s*/.exec(l)[0].length))
+      const text = own.map((l) => l.slice(indent).trimEnd())
+      // `>` folds: lines join with a space, an empty line is a new line. `|` keeps the lines.
+      meta[top[1]] = scalar[1] === '|' ? text.join('\n') : text.join('\n').replace(/([^\n])\n(?=[^\n])/g, '$1 ').replace(/\n\n/g, '\n')
+      block = null
+      last = null
+      continue
+    }
     if (top) {
+      const raw = top[2].trim()
       const v = unquote(top[2])
-      if (v === '') {
+      last = v === '' || /^["']/.test(raw) ? null : top[1]
+      // Only a key with nothing after it starts a block. `description: ""` is a value that happens to be empty.
+      if (raw === '') {
         block = top[1]
         meta[block] = meta[block] ?? {}
       } else {
@@ -100,6 +122,8 @@ export function parseNote(text) {
         meta[top[1]] = v
       }
     } else if (sub && block) meta[block][sub[1]] = unquote(sub[2])
+    // A plain value that goes on on the next, indented line ("description: Long text\n  that goes on").
+    else if (!sub && last && /^\s+\S/.test(line)) meta[last] += ` ${line.trim()}`
   }
   const md = typeof meta.metadata === 'object' ? meta.metadata : {}
   return {
@@ -124,10 +148,19 @@ const unquote = (v) => {
       return JSON.parse(v)
     } catch {}
   }
-  if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) return v.slice(1, -1).replace(/\\"/g, '"')
+  // YAML's single quotes write a quote inside as two: 'Don''t push to main'.
+  if (v.length > 1 && v.startsWith("'") && v.endsWith("'")) return v.slice(1, -1).replace(/''/g, "'")
+  if (v.length > 1 && v.startsWith('"') && v.endsWith('"')) return v.slice(1, -1).replace(/\\"/g, '"')
   return v
 }
-const yamlValue = (v) => (/^[\w./@~ -]*$/.test(v) && !/^\s|\s$/.test(v) && v !== '' ? v : JSON.stringify(v))
+// YAML reads more in a plain value than it looks: "- x" is a list, "yes"/"on"/"null" a boolean or null, "2026-12-14" a
+// date, "1.5" a number, and "@home" or "#x" do not even start a plain scalar. Only a word (a letter or _ first, then
+// letters, digits, . / - and spaces) goes as it is; anything else is a JSON string, which YAML reads as that string.
+const YAML_WORD = /^(?:y|n|yes|no|true|false|on|off|null)$/i
+const yamlValue = (v) => {
+  const s = String(v ?? '')
+  return /^[A-Za-z_][\w./ -]*$/.test(s) && !/\s$/.test(s) && !YAML_WORD.test(s) ? s : JSON.stringify(s)
+}
 
 /** { name, description, type, updated, source, project }, body → the file's text. */
 export function renderNote(meta, body) {
@@ -361,6 +394,10 @@ export class Store {
     }
     const stones = this.tombstones()
     if (stones[f]) {
+      // Saved again under a forgotten name: it is newer than the forget, dated as restore dates it (past the sync's
+      // clock tolerance), so the next sync copies it over instead of deleting it on both sides again (#6154).
+      const at = new Date(Math.max(now, stones[f] + RESTORE_MARGIN_MS))
+      fs.utimesSync(this.file(name), at, at)
       delete stones[f]
       writeAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
     }
@@ -684,7 +721,23 @@ export function antigravityFolders(home = os.homedir()) {
   return [path.join(home, '.gemini', 'antigravity', 'knowledge'), path.join(home, '.gemini', 'antigravity-cli', 'knowledge')].filter((d) => fs.existsSync(d))
 }
 
-const clip = (body) => (body.length > LIMITS.body ? `${body.slice(0, LIMITS.body - 20).trimEnd()}\n\n(shortened)` : body)
+/** An imported body over the store's limit, cut at whole characters with a line that says so. The limit is in bytes, as
+ *  `save` and `lint` count it: a cut by UTF-16 units left a body in Chinese or Urdu (three bytes a character) far over
+ *  it, so lint called the note too long, and a cut through an emoji kept half of it. */
+const clip = (body) => {
+  if (Buffer.byteLength(body) <= LIMITS.body) return body
+  const room = LIMITS.body - 20
+  let used = 0
+  let end = 0
+  for (const ch of body) {
+    used += Buffer.byteLength(ch)
+    if (used > room) break
+    end += ch.length
+  }
+  return `${body.slice(0, end).trimEnd()}\n\n(shortened)`
+}
+/** `s` cut to `n` UTF-16 units (what `save` counts for a description), never between the two halves of an emoji. */
+const cutText = (s, n) => (s.length <= n ? s : s.slice(0, /[\uD800-\uDBFF]/.test(s[n - 1]) ? n - 1 : n))
 const sectionOf = (text, heading) => {
   const m = new RegExp(`^## ${heading}\\s*$([\\s\\S]*?)(?=^#{1,2} |(?![\\s\\S]))`, 'mi').exec(text)
   return m ? m[1].trim() : ''
@@ -710,7 +763,8 @@ export function codexItems(dir, home = os.homedir()) {
       const title = /^# Task Group:\s*(.+)$/m.exec(block)?.[1]?.trim()
       if (!title) continue
       const scope = /^scope:\s*(.+)$/m.exec(block)?.[1]?.trim()
-      const cwd = /^applies_to:.*?cwd=([^;\s]+)/m.exec(block)?.[1]
+      // Up to the ; (or the next key=, or the line's end): a folder's name can hold spaces.
+      const cwd = /^applies_to:.*?cwd=([^;\r\n]+?)(?=\s+\w+=|\s*(?:;|$))/m.exec(block)?.[1]
       const body = block.replace(/^# Task Group:.*\n?/, '').replace(/^### rollout_summary_files[\s\S]*?(?=^#{1,3} |(?![\s\S]))/gm, '').trim()
       const sub = noteName(title)
       if (!sub) continue
@@ -816,7 +870,7 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
         fs.mkdirSync(trash, { recursive: true })
         fs.copyFileSync(dest, path.join(trash, `${now}-${fname}`))
       }
-      const description = oneLine(it.description).slice(0, LIMITS.description)
+      const description = cutText(oneLine(it.description), LIMITS.description)
       writeAtomic(dest, renderNote({ name: it.name, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), it.mtime)
       if (stones[fname]) delete stones[fname]
       ;(have ? res.updated : res.imported).push(it.name)
@@ -879,7 +933,8 @@ export function projectPath(encoded, home = os.homedir()) {
 }
 /** A folder under the home as ~/…; others as they are. */
 const homeRelative = (p, home) => (p === home || p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p)
-const firstLine = (body) => oneLine(body.split('\n').find((l) => l.trim()) ?? '').replace(/^[#>*-]+\s*/, '').slice(0, 150)
+// Characters, not UTF-16 units (as indexLine's own 150): a cut never leaves half an emoji.
+const firstLine = (body) => [...oneLine(body.split('\n').find((l) => l.trim()) ?? '').replace(/^[#>*-]+\s*/, '')].slice(0, 150).join('')
 
 /**
  * Claude Code outside Dreamshift (a terminal on this computer) uses the store too: ~/.claude/settings.json's
@@ -924,6 +979,12 @@ export function unadoptClaude({ home = os.homedir(), store = STORE_SETTING } = {
 
 // ---------- the command line (`taskdesk memory <op> --json`, input as JSON on stdin) ----------
 
+/** The note's name for get, forget and restore: given as the argument or in the JSON; else a line that says how. */
+function named(op, name) {
+  if (typeof name === 'string' && name.trim()) return name.trim()
+  throw new Error(`${op} needs a note name: memory ${op} <name>, or {"name": "..."} as JSON on stdin`)
+}
+
 /** One operation for the server (server/memory.ts). Every answer is JSON-safe. */
 export function runOp(op, input = {}, { home = os.homedir(), dir = null } = {}) {
   const store = new Store(dir ? expand(dir, home) : storeDir(home), home)
@@ -931,7 +992,7 @@ export function runOp(op, input = {}, { home = os.homedir(), dir = null } = {}) 
     case 'list':
       return { dir: store.dir, notes: store.notes().map(({ body, ...n }) => n), lint: store.lint({ home }), trash: store.trash().slice(0, 50) }
     case 'get':
-      return store.get(input.name)
+      return store.get(named(op, input.name))
     case 'search':
       return store.search(input.query ?? '', { limit: input.limit, project: input.project ?? null })
     case 'brief':
@@ -939,9 +1000,9 @@ export function runOp(op, input = {}, { home = os.homedir(), dir = null } = {}) 
     case 'save':
       return store.save(input, { tz: input.tz ?? null })
     case 'forget':
-      return store.forget(input.name)
+      return store.forget(named(op, input.name))
     case 'restore':
-      return store.restore(input.name)
+      return store.restore(named(op, input.name))
     case 'reindex':
       return { index: store.reindex() }
     case 'lint':

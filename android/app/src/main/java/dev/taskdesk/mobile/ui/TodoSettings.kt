@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.CsvText
 import dev.taskdesk.mobile.FileNames
 import dev.taskdesk.mobile.IssueRules
 import dev.taskdesk.mobile.SettingsTree
@@ -83,7 +84,7 @@ import kotlinx.coroutines.withContext
 // To-dos tab looks (its style, how long done ones stay), the groups, and the row into Import to-dos. Import to-dos lists
 // Linear, GitHub Issues and a CSV file, each opening its own page with what to pick, a preview and its last runs. A run
 // brings the open issues into shared groups; run again, it adds the new ones and follows what was closed or moved there
-// (server/issueimport.ts). ios/Taskdesk/TodoSettings.swift is the iPhone's.
+// (server/issueimport.ts). ios/Dreamshift/TodoSettings.swift is the iPhone's.
 
 /** The colours a group can take (web/todos.ts GROUP_COLORS). */
 private val GROUP_COLORS = listOf("#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#db2777", "#65a30d")
@@ -220,7 +221,7 @@ internal fun TodosSettingsPage(call: SettingsCall, multi: Boolean, offline: Bool
             SettingsRow(tr(t.SHOW_DONE), value = tr(IssueRules.DONE_WINDOWS.first { it.id == window }.name), enabled = personal.ready && !offline, chevron = false) { pickDone = true }
             DropdownMenu(pickDone, onDismissRequest = { pickDone = false }, modifier = Modifier.align(Alignment.TopEnd)) {
                 IssueRules.DONE_WINDOWS.forEach { w ->
-                    DropdownMenuItem(text = { Text(tr(w.name)) }, onClick = { pickDone = false; scope.launch { personal.put("doneWindow", w.id) } })
+                    DropdownMenuItem(text = { Text(tr(w.name)) }, leadingIcon = { StatusGlyph("done", size = 16) }, onClick = { pickDone = false; scope.launch { personal.put("doneWindow", w.id) } })
                 }
             }
         }
@@ -577,7 +578,7 @@ private fun CsvImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Unit,
                 runCatching {
                     val size = ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
                     if (size > 8L * 1024 * 1024) null
-                    else ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { it.size <= 8 * 1024 * 1024 }?.toString(Charsets.UTF_8)
+                    else ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { it.size <= 8 * 1024 * 1024 }?.let(CsvText::decode) // Excel on Windows saves Windows-1252
                 }.getOrNull()
             }
             if (text == null) { onNote(Note(false, tr("The file is larger than 8 MB."))); return@launch }
@@ -596,7 +597,7 @@ private fun CsvImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Unit,
     TwoLineRow(
         f?.first ?: tr("CSV file"),
         when {
-            pv != null -> tr("{open} open of {rows} rows, into {groups}.", "open" to pv.open, "rows" to pv.rows, "groups" to (pv.groups.joinToString(", ").ifEmpty { "—" }))
+            pv != null -> tr(if (pv.rows == 1) "{open} open of 1 row, into {groups}." else "{open} open of {rows} rows, into {groups}.", "open" to pv.open, "rows" to pv.rows, "groups" to (pv.groups.joinToString(", ").ifEmpty { "—" }))
             f != null -> tr("Reading the file…")
             else -> null
         },

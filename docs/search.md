@@ -6,16 +6,18 @@ desktop app, the iPhone and iPad, and Android. Change the three apps together.
 
 ## Matching: one rule
 
-The rule lives in `web/search.ts`. `ios/Taskdesk/SearchMatch.swift` and
+The rule lives in `web/search.ts`. `ios/Dreamshift/SearchMatch.swift` and
 `android/app/src/main/java/dev/taskdesk/mobile/SearchMatch.kt` are ports of it. The cases are in
 `web/search.cases.json`, and all three apps run every case: `web/search.test.ts`, iOS `SearchMatchTests`, Android
 `SearchMatchTest`. A change to the rule changes the three files and gets a case.
 
 - **fold(text)** ignores case and accents. Unicode NFD with the combining accents (U+0300 to U+036F) taken off,
   plus the letters that do not come apart: ß/ẞ → ss, æ → ae, œ → oe, ø → o, ł → l, đ/ð → d, þ → th, ı/İ → i,
-  final ς → σ. Then lower case. Every whitespace becomes a plain space. Kana voicing marks and Hangul stay as they
-  are. `foldMap` keeps the way back to the original text, so a highlight lands on the original letters (the "ss"
-  of "ß" marks the ß).
+  final ς → σ, the apostrophes ’/ʼ → ', and the Lao and Thai letters keyboards also type as two (ຳ, ໜ, ໝ, ำ; with a
+  tone mark in either order). Then lower case. Every whitespace becomes a plain space. Kana voicing marks stay as
+  they are. Modern Hangul syllables stay whole: canonically equivalent decomposed jamo are composed so NFC and NFD
+  forms match. `foldMap` keeps the way back to the original text, so a highlight lands on the original letters (the
+  "ss" of "ß" marks the ß).
 - **terms(query)** cuts the folded query at whitespace. A "quoted phrase" (also “…” or „…“, as phone keyboards
   type them) is one term. An empty query has no terms and filters nothing: everything shows.
 - **matches(fields, query)**: every term is in at least one of the fields. Word order does not count: "deploy mac"
@@ -41,7 +43,7 @@ the web find the same archived chats.
   button (×, "Clear search") while it has text, Esc clears the text and a second Esc leaves the field, the page's
   `/` key shown on the right while it is empty (`shortcut="/"`). `size="sm"` (32 px) in page headers and
   toolbars, the default (36 px) in dialogs and forms (docs/ui.md rule 1a). Never a hand-made search box.
-- **iPhone and iPad**: `SearchField` in `ios/Taskdesk/SearchField.swift`, pinned at the top of the page with
+- **iPhone and iPad**: `SearchField` in `ios/Dreamshift/SearchField.swift`, pinned at the top of the page with
   `.pinnedSearch($query, prompt: tr("Search to-dos"))` (`.safeAreaInset(edge: .top)` on the page background, and
   `.scrollDismissesKeyboard(.immediately)`). An inline field, not `.searchable`: no system search controller, so
   nothing dims or blurs the page and no Liquid Glass capsule stays behind on the Duo (#2712). Return (Search)

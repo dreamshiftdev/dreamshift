@@ -33,8 +33,6 @@ usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 case "$1" in -h | --help) usage ;; esac
 ID="$1"
 [[ $ID =~ ^[a-z][a-z0-9-]{0,29}$ ]] || die "id '$ID': lower-case letters, digits and -, starting with a letter"
-RESERVED=" company agent all me owner nobody system taskdesk admin "
-case "$RESERVED" in *" $ID "*) die "the id $ID is reserved" ;; esac
 U="td-$ID"
 need_root
 

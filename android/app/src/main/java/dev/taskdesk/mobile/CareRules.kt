@@ -105,7 +105,7 @@ object CareRules {
 
     /** What the last nightly care run did, in one line. `now` in milliseconds. */
     fun nightlyLine(n: CareStatus.Nightly, now: Double = System.currentTimeMillis().toDouble()): String {
-        if (!n.available) return n.why ?: tr("Not on this install")
+        if (!n.available) return n.why?.let { tr(it) } ?: tr("Not on this install")
         if (!n.on) return tr("Off")
         fun whenOf(t: Double): String {
             val h = ((now - t) / 3_600_000).roundToInt()
@@ -254,7 +254,7 @@ object CareRules {
         if (s.state == "waiting") {
             val parts = mutableListOf<String>()
             s.working?.takeIf { it != 0 }?.let { parts += if (it == 1) tr("{n} chat working", "n" to it) else tr("{n} chats working", "n" to it) }
-            s.waitUntil?.takeIf { it != 0.0 }?.let { parts += tr("by {time} at the latest", "time" to DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.toLong()))) }
+            s.waitUntil?.takeIf { it != 0.0 }?.let { parts += tr("by {time} at the latest", "time" to DateFormat.getTimeInstance(DateFormat.SHORT, dev.taskdesk.mobile.I18n.locale).format(Date(it.toLong()))) }
             return UpdateFeed("server", "waiting", message = if (parts.isEmpty()) s.message else parts.joinToString(" · "))
         }
         if (s.state == "updating") return UpdateFeed("server", "installing", message = s.message)

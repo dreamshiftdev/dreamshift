@@ -1,5 +1,6 @@
 import { ProviderEmailForm } from './ProviderEmail.tsx';
 import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
+import { useCodexSignIn } from './CodexSignIn.tsx';
 import { ariaKeys, keyText, modKey } from './keys.ts';
 import { paletteKeys } from './keymap.ts';
 import { fold, rankBy } from './search.ts';
@@ -17,6 +18,7 @@ import { AUTO_PICK, isAutoPick, modelName, refreshModels, setCachedUse, useModel
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
+import { resetDay } from './ago.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
@@ -63,10 +65,10 @@ export function resetText(ms: number | null): string {
     const at = new Intl.DateTimeFormat(uiLocale(), { hour: 'numeric', minute: '2-digit' }).format(ms);
     return t('resets in {time} · {at}', { time: minutesText(mins), at });
   }
-  return t('resets {when}', { when: new Intl.DateTimeFormat(uiLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(ms) });
+  return t('resets {when}', { when: resetDay(ms, Date.now()) });
 }
 
-/** The reset time short enough for a narrow bar's own line: "resets in 2h 10m" within a day, else "resets Fri 9:00". */
+/** The reset time short enough for a narrow bar's own line: "resets in 2h 10m" within a day, else "resets Fri 9:00" or "resets 1 Jan". */
 export function resetShort(ms: number | null): string {
   if (!ms) return '';
   const mins = Math.round((ms - Date.now()) / 60_000);
@@ -435,8 +437,16 @@ export function AccountSwitch({
     onSwitched(tr('{name} connected.', { name: provider.email ?? provider.name }));
     load();
   });
+  const codexLogin = useCodexSignIn(
+    (provider) => {
+      onSwitched(tr('{name} connected.', { name: provider.email ?? provider.name }));
+      load();
+    },
+    (p) => openTerminal(tr('{name}: sign in', { name: p.name }), () => api.providerLogin(p.id, 'device')),
+  );
   const terminal = (p: ProviderStatus, what: 'key' | 'login') => {
     if (what === 'login' && p.kind === 'antigravity') return void googleLogin.start(p);
+    if (what === 'login' && p.kind === 'codex') return void codexLogin.start(p);
     if (what === 'key' && server && isMultiplayer()) {
       setKeyFor(p);
       setKeyValue('');
@@ -545,7 +555,7 @@ export function AccountSwitch({
   };
 
   useEffect(() => {
-    if (googleLogin.dialog || emailFor || choose || adding || keyFor || newEmail !== null) return;
+    if (googleLogin.dialog || codexLogin.dialog || emailFor || choose || adding || keyFor || newEmail !== null) return;
     const onKey = (e: KeyboardEvent) => {
       if (keyAway() || rowMenuOpen() || inOverlay(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -582,6 +592,7 @@ export function AccountSwitch({
   });
 
   if (googleLogin.dialog) return googleLogin.dialog;
+  if (codexLogin.dialog) return codexLogin.dialog;
   if (adding)
     return (
       <ProviderWizard

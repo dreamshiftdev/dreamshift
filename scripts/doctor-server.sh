@@ -175,6 +175,10 @@ MESH_SOCK=/run/taskdesk-mesh/tailscaled.sock
 echo "Dreamshift network"
 if [ -z "$MESH_CONTROL" ]; then
   bad "not set up: no device can reach this server. sudo scripts/server/mesh-first.sh (docs/mesh.md)"
+  # Why the automatic switch (mesh-auto.sh, every update) failed: the app shows it too, but the admins of a server from
+  # before the network may have no way into the app until it is up.
+  MESH_TRY="$(jq -r 'select(.ok == false) | "\(.reason // "failed"): \(.detail // "")"' /var/lib/taskdesk-update/mesh.json 2>/dev/null || true)"
+  [ -n "$MESH_TRY" ] && warn "the automatic switch failed ($MESH_TRY); sudo scripts/server/mesh-auto.sh --now tries again"
 else
   for unit in taskdesk-headscale taskdesk-mesh; do
     if systemctl is-active -q "$unit" 2>/dev/null; then ok "$unit is running"; else bad "$unit is not running: sudo systemctl restart $unit (or sudo scripts/server/mesh.sh)"; fi
@@ -278,8 +282,9 @@ else
 fi
 if have sshd; then
   # Ubuntu 24.04 starts sshd per connection (ssh.socket): /run/sshd may be missing, and sshd -T fails without it.
+  # Pass -C connection values so Match blocks (e.g. Match LocalPort in sshd_config.d) do not make sshd -T exit 255.
   [ -d /run/sshd ] || install -d -m 0755 /run/sshd 2>/dev/null || true
-  eff="$(sshd -T 2>/dev/null | grep -E '^(permitrootlogin|passwordauthentication) ' | tr '\n' ' ')"
+  eff="$(sshd -T -C user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22 2>/dev/null | grep -E '^(permitrootlogin|passwordauthentication) ' | tr '\n' ' ')"
   case "$eff" in *"permitrootlogin no"*"passwordauthentication no"*) ok "sshd: keys only, no root" ;; *) warn "sshd allows ${eff:-?} (harden.sh)" ;; esac
 fi
 systemctl is-enabled -q unattended-upgrades 2>/dev/null && ok "unattended-upgrades on" || warn "unattended-upgrades is off (harden.sh)"

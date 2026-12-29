@@ -2,10 +2,11 @@ package dev.taskdesk.mobile
 
 import java.time.Instant
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** The Bot sheet's words and checks (ios/Taskdesk/BotSheet.swift, API.swift `BotStats`). Pure, tested. */
+/** The Bot sheet's words and checks (ios/Dreamshift/BotSheet.swift, API.swift `BotStats`). Pure, tested. */
 object BotRules {
     const val DEFAULT_FACE = "g:smile"
 
@@ -58,11 +59,21 @@ object BotRules {
     /** The budget as the field shows it first: empty for none, else the amount without the "$". */
     fun budgetField(budget: Double): String = if (budget == 0.0) "" else money(budget).removePrefix("$")
 
-    /** "09:30" today, else "Tue 09:30" (BotStats.when). */
+    /** "09:30" today, "Tue 09:30" within six days (before or after), else the date: "24 Dec 09:30" ("3 Jan 2027 09:30" in
+     *  another year). A monthly job's next run three weeks on is never "Tue 09:30", which reads as this coming Tuesday.
+     *  Same rule as iOS BotStats.when. */
     fun whenText(ms: Double, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
         val t = Instant.ofEpochMilli(ms.toLong()).atZone(zone)
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate() == t.toLocalDate()
-        return t.format(DateTimeFormatter.ofPattern(if (today) "HH:mm" else "EEE HH:mm", if (I18n.lang == Lang.EN) Locale.ENGLISH else I18n.locale))
+        val n = Instant.ofEpochMilli(now).atZone(zone)
+        val days = Math.abs(ChronoUnit.DAYS.between(n.toLocalDate(), t.toLocalDate()))
+        val de = I18n.lang == Lang.DE
+        val pattern = when {
+            days == 0L -> "HH:mm"
+            days < 7 -> "EEE HH:mm"
+            t.year != n.year -> if (de) "d. MMM yyyy HH:mm" else "d MMM yyyy HH:mm"
+            else -> if (de) "d. MMM HH:mm" else "d MMM HH:mm"
+        }
+        return t.format(DateTimeFormatter.ofPattern(pattern, if (I18n.lang == Lang.EN) Locale.ENGLISH else I18n.locale))
     }
 
     /** A cron line in a few words ("Every day 07:00", "Every 30 min"); anything unusual shows as it is (CronText). */
@@ -181,10 +192,14 @@ object BotRules {
             val now = botTitle(face, name)
             return now.takeIf { old == botTitle(b.face, b.name) && it != old }
         }
-        /** A person on or off the team; a manager who leaves it gives the role back to the owner (web `Team.flip`). */
+        /** A person on or off the team; a manager or handover pick who leaves it goes back to the owner. */
         fun flip(person: String): Edit {
             val next = if (person in team) team - person else team + person
-            return copy(team = next, manager = if (manager !in next && manager != taskOwner) taskOwner.orEmpty() else manager)
+            return copy(
+                team = next,
+                manager = if (manager !in next && manager != taskOwner) taskOwner.orEmpty() else manager,
+                owner = if (owner !in next && owner != taskOwner) taskOwner.orEmpty() else owner,
+            )
         }
         /** The people the Owner row offers: the owner (or the person an offer goes to) and the team. */
         fun ownerChoices(): List<String> = (listOfNotNull(taskOwner) + team).distinct()

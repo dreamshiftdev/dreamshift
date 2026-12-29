@@ -2,6 +2,7 @@
 // pane can start or restart it in one click. Pure, tested in devservers.test.ts.
 
 import { PREVIEW_OK } from "./links.ts";
+import { clip } from "./imagerefs.ts";
 import { previewUrlHere, routeLink } from "./netlinks.ts";
 
 export type DevServer = { name: string; port: number | null; url: string | null; running: boolean; startedAt: number | null; configured: boolean };
@@ -82,7 +83,8 @@ export function devStartTarget(returnedUrl: string | null | undefined, currentUr
 export function shareErrorDetail(body: string | null | undefined): string {
   const text = (body ?? '').replace(/\s+/g, ' ').trim();
   if (!text || text.length > 500 || /^<!doctype\b|^<html\b/i.test(text)) return '';
-  return text.length > 240 ? `${text.slice(0, 239).trimEnd()}…` : text;
+  // clip, not slice: the cut never leaves half an emoji before the "…".
+  return text.length > 240 ? `${clip(text, 239).trimEnd()}…` : text;
 }
 
 /** Whether a plain-text proxy error explicitly says nothing is listening on the target port. */

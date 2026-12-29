@@ -4,12 +4,12 @@
 // End to end encrypted: the phone makes a random AES-256 key and gives it only to its own server (POST /api/push,
 // `key`); the server seals the whole notification (title, text, buttons, task id) with it, and the relay passes on
 // only that blob, the badge number and an opaque collapse id. The app's notification service extension
-// (ios/TaskdeskNotify) opens it on the phone; Apple and the relay see "Dreamshift / A chat needs you". Android: the blob
+// (ios/DreamshiftNotify) opens it on the phone; Apple and the relay see "Dreamshift / A chat needs you". Android: the blob
 // is the FCM data map (fcm.ts fcmData), sent as a data message with only `e`; the app (android push/PushSeal.kt)
 // opens it and shows the notification itself, so Google sees no text at all.
 // TASKDESK_PUSH_RELAY: the relay's address (default below), `off` = never use it. Spec: push-relay/README.md.
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
-import { clip } from './channels.ts';
+import { clip } from '../web/imagerefs.ts';
 import { fcmData } from './fcm.ts';
 
 export const DEFAULT_RELAY = 'https://push-relay.taskdesk.dev/api/taskdesk-push/v1';

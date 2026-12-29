@@ -9,10 +9,16 @@ const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } })
 
 test('gh pr merge is found with its target and repo', () => {
   assert.deepEqual(mergeTarget(bash('gh pr merge 194 --squash --delete-branch')), { target: '194', repo: null })
-  assert.deepEqual(mergeTarget(bash('cd x && gh pr merge --squash -R taskdeskdev/taskdesk 12')), { target: '12', repo: 'taskdeskdev/taskdesk' })
+  assert.deepEqual(mergeTarget(bash('cd x && gh pr merge --squash -R dreamshiftdev/dreamshift 12')), { target: '12', repo: 'dreamshiftdev/dreamshift' })
   assert.deepEqual(mergeTarget(bash('gh pr merge --squash')), { target: '', repo: null })
   assert.deepEqual(mergeTarget(bash('gh pr merge -t "a title" 7')), { target: '7', repo: null })
   assert.deepEqual(mergeTarget({ tool_name: 'mcp__github-acme__merge_pull_request', tool_input: { owner: 'o', repo: 'r', pullNumber: 5 } }), { target: '5', repo: 'o/r' })
+})
+
+test('a redirection or comment is not the PR', () => {
+  for (const tail of ['2>&1', '2>&1 | tail -3', '> merge.log', '2>/dev/null', '>> "a log.txt"', '# ship it'])
+    assert.deepEqual(mergeTarget(bash(`gh pr merge --squash ${tail}`)), { target: '', repo: null }, tail)
+  assert.deepEqual(mergeTarget(bash('gh pr merge > merge.log 7')), { target: '7', repo: null })
 })
 
 test('other commands are not merges', () => {

@@ -61,6 +61,7 @@ export function client(name, spawnChild = () => launch(name)) {
   }
   child.on('error', e => failAll(new Error(`${name}: could not start (${e.message})`)))
   child.on('exit', (code, signal) => failAll(new Error(`${name}: exited early (${signal ?? code ?? 'unknown'})`)))
+  child.stdout?.setEncoding('utf8')
   child.stdout?.on('data', d => {
     buf += d
     let i
@@ -115,6 +116,9 @@ function checkGoogleAccount(dir, email) {
   const other = fs.readdirSync(dir).find(f => /^[^@]+@[^@]+\.json$/.test(f) && f !== `${email}.json`)
   if (!other) return
   const actual = other.slice(0, -5)
+  // The same account in Google's own letter case: keep the token under the connector's spelling, the one tokenFile,
+  // the Inbox sync and workspace-mcp (USER_GOOGLE_EMAIL) read it by.
+  if (actual.toLowerCase() === email.toLowerCase()) return fs.renameSync(path.join(dir, other), path.join(dir, `${email}.json`))
   const known = Object.values(loadConnectors()).some(c => googleAccount(c) && emailOf(c) === actual)
   const action = known ? 'Check the access settings on the existing connector for that account.' : 'Check the account and use its primary address in Dreamshift.'
   throw new Error(`Google returned ${actual} instead of ${email}. ${action}`)
@@ -122,6 +126,8 @@ function checkGoogleAccount(dir, email) {
 
 function checkMs365Account(cachePath, selectedPath, expected) {
   const cache = readJson(cachePath, null)
+  // The package encrypts its cache and already refuses any account other than MS365_MCP_EXPECTED_USERNAME.
+  if (cache?._cacheEnvelope === true) return
   const want = typeof expected === 'string' ? expected.trim() : ''
   if (!cache || !ms365AccountMatch(cache, null)) {
     throw new Error(`Microsoft did not save a sign-in for ${want || 'this account'}.`)
@@ -236,6 +242,11 @@ export async function login(name, { fresh = false } = {}) {
       fs.mkdirSync(path.dirname(msDest), { recursive: true, mode: 0o700 })
       fs.chmodSync(msStageCache, 0o600)
       fs.renameSync(msStageCache, msDest)
+      const msStageKey = path.join(msStage, '.cache-key')
+      if (fs.existsSync(msStageKey)) {
+        fs.chmodSync(msStageKey, 0o600)
+        fs.renameSync(msStageKey, path.join(path.dirname(msDest), '.cache-key'))
+      }
       if (msSelectedDest) {
         if (msStageSelected && fs.existsSync(msStageSelected)) {
           fs.mkdirSync(path.dirname(msSelectedDest), { recursive: true, mode: 0o700 })

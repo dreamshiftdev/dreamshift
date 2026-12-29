@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 import { setAside } from './setaside.ts';
 import { findThread, markSent, readInbox, updateThread, type InboxThread } from './inbox.ts';
 import { isMultiplayer, listPeople } from './people.ts';
@@ -88,7 +89,8 @@ export function setUndoSeconds(person: string | null, v: unknown): UndoSeconds {
   return data.undoSeconds;
 }
 
-const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+// clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+const str = (v: unknown, max: number) => (typeof v === 'string' ? clip(v, max) : undefined);
 /** The person's send, only its known fields (exactly as typed: no trimming, Undo puts it back as it was). */
 function cleanBody(kind: 'reply' | 'compose', b: Record<string, unknown>): OutBody {
   const out: OutBody = {};
@@ -395,9 +397,10 @@ export async function settleFollowUps(person: string | null, now = clock()): Pro
   if (!changed) return 0;
   data.followups = keep;
   save(person, data);
-  for (const f of woke) {
+  // Reopen every due conversation before yielding to sync. A due reminder still in Done looks archived.
+  await Promise.all(woke.map(async (f) => {
     const t = findThread(person, f.thread);
-    if (!t) continue;
+    if (!t) return;
     const before = { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil };
     try {
       const after = updateThread(person, t.id, { state: t.state === 'done' || t.state === 'fyi' || t.state === 'handled' ? 'needs' : t.state, unread: true, snoozeUntil: null }, 'person');
@@ -405,7 +408,7 @@ export async function settleFollowUps(person: string | null, now = clock()): Pro
     } catch (e) {
       console.error(`[inbox-out] remind ${f.thread}: ${(e as Error).message}`);
     }
-  }
+  }));
   return changed;
 }
 

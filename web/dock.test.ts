@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
 import fs from 'node:fs';
-import { proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf } from './dock.ts';
+import { foldLine, proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf, fieldTabTarget } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -35,6 +35,12 @@ test('a proposal shows only without open questions; an archived task has no dock
   assert.equal(dockOf([user('a'), q, offer], false, 'ben').proposal?.id, offer.id);
   assert.equal(dockOf([user('a'), q, offer], false, 'ana').proposal, null);
   assert.equal(dockOf([user('a'), q, offer], false).proposal, null);
+});
+
+test('a done card closed by Back to Bots is no open card (its button must not stay)', () => {
+  const d = done({ closed: 'Back to Bots' });
+  assert.equal(openDoneOf([user('a'), d]), null);
+  assert.equal(dockOf([user('a'), d], true).done, null);
 });
 
 test('the done card stays through side questions and Explain, and folds on a normal reply or a chosen step', () => {
@@ -72,6 +78,15 @@ test('Archive under the last text whenever the agent is idle and no card shows',
   assert.equal(replyArchiveOf(events, dock, { status: 'working', pending: null }, 0), null);
   assert.equal(replyArchiveOf(events, dock, t('ask'), 1), null);
   assert.equal(replyArchiveOf([...events, user('more')], dock, t('reply'), 0), null, 'the last word is the person\'s');
+  // A quiet scheduled run (system prompt + hidden quiet line) after an earlier reply keeps Archive / Back to Bots visible.
+  const afterQuiet = [
+    ...events,
+    user('[scheduled run]', { by: 'system' }),
+    ev({ kind: 'assistant', text: 'Quiet: nothing new', hidden: 'cancelled' }),
+  ];
+  assert.equal(replyArchiveOf(afterQuiet, dockOf(afterQuiet, true), t('reply'), 0), said.id);
+  const afterOrch = [...events, user('Continue', { by: 'orchestrator' })];
+  assert.equal(replyArchiveOf(afterOrch, dockOf(afterOrch, true), t('reply'), 0), said.id);
   // A reply that asks the person something ("Which demo do you mean?") still gets Archive: the person may just end it.
   const asking = [user('Try the demo'), ev({ kind: 'assistant', text: 'Which demo do you mean?' })];
   assert.equal(replyArchiveOf(asking, dockOf(asking, true), t('reply'), 0), asking[1].id);
@@ -142,7 +157,7 @@ test('a pick with a note: the reply, then the note on its own paragraph', () => 
   assert.equal(withNote('Use the EU region', undefined), 'Use the EU region');
 });
 
-type FoldCases = { sent: { name: string; card: string; n: number; events: unknown[] }[]; folded: { name: string; card: string; sent: number; fold: string | null; opened: { id: string; n: number } | null; folded: boolean }[] };
+type FoldCases = { line: { name: string; card: unknown; answer: { picked: number[]; note: string } | null; line: unknown }[]; sent: { name: string; card: string; n: number; events: unknown[] }[]; folded: { name: string; card: string; sent: number; fold: string | null; opened: { id: string; n: number } | null; folded: boolean }[] };
 const cases = JSON.parse(fs.readFileSync(new URL('./cardfold.cases.json', import.meta.url), 'utf8')) as FoldCases;
 
 test('the open card folds to its line once the person sends something while it stays open (cardfold.cases.json)', () => {
@@ -293,4 +308,48 @@ test('done steps: a reminder that is already set is not offered again', () => {
   const steps = [{ label: 'Later', kind: 'remind' as const, at: '+1d' }, { label: 'Soon', kind: 'remind' as const, at: '+1h' }];
   assert.deepEqual(doneSteps(steps, [0]).remind, [1]);
   assert.equal(doneSteps(steps, [0, 1]).main, 'archive');
+});
+
+test('a folded card shows its icon, title and answer on one line (cardfold.cases.json "line")', () => {
+  for (const c of cases.line) assert.deepEqual(foldLine(c.card as never, c.answer), c.line, c.name);
+});
+
+test('Tab in a card form field goes to the next field, Shift+Tab to the previous; at the ends the page goes on (#5733)', () => {
+  assert.equal(fieldTabTarget(0, 3, false), 1);
+  assert.equal(fieldTabTarget(1, 3, false), 2);
+  assert.equal(fieldTabTarget(2, 3, false), null);
+  assert.equal(fieldTabTarget(2, 3, true), 1);
+  assert.equal(fieldTabTarget(0, 3, true), null);
+  assert.equal(fieldTabTarget(0, 1, false), null);
+});
+
+test('a message answers only the newest open question card; an older one stays open', () => {
+  // A card whose Mac command waits for the computer stays open beside a newer ask_user card (server/tools.ts). The
+  // reply to the newer card leaves the waiting card open for the next answer, as on the phone and server.
+  const mac = ask('Run this on your computer?', { options: [], commands: [{ label: 'Deploy', command: 'deploy.sh', where: 'mac' }], macJob: true, mac: { 0: { state: 'queued', by: 'system' } } });
+  const q = ask('Which region?');
+  const before = [user('go'), mac, q, user('EU')];
+  assert.equal(dockOf(before, true).asks[0]?.id, mac.id);
+  const after = [user('go'), mac, { ...q, answered: true }, user('EU')];
+  assert.deepEqual([...answeredBelow(after)], [q.id]);
+  assert.equal(dockOf(after, true).asks[0]?.id, mac.id);
+});
+
+test('a bug-report offer card closes when superseded by a direct reply or a done report, but stays when a plain question took the reply', () => {
+  const bug = ask('Report this error to the Dreamshift team?', { proposal: { kind: 'bug', report: 'br_1' } });
+  assert.equal(dockOf([user('a'), bug], true).proposal?.id, bug.id);
+  // Direct reply while the bug offer is on screen closes it, and does not bring it back after a later card is skipped.
+  const q = ask('Which draft did you post?', { answered: true });
+  assert.equal(dockOf([user('a'), bug, user('Fix that error directly'), q, user('(skipped)')], true).proposal, null);
+  // A done report after the bug offer closes it too; a bug offer added after the done report stays open.
+  const d = done();
+  assert.equal(dockOf([user('a'), bug, d], true).proposal, null);
+  assert.equal(dockOf([user('a'), bug, d], true).done?.id, d.id);
+  const bugAfterDone = ask('Report this error to the Dreamshift team?', { proposal: { kind: 'bug', report: 'br_2' } });
+  assert.equal(dockOf([user('a'), d, bugAfterDone], true).proposal?.id, bugAfterDone.id);
+  // If a plain question card arrived after an unhandled bug offer and took the person's skip/pick, the bug offer stays.
+  assert.equal(dockOf([user('a'), bug, q, user('(skipped)')], true).proposal?.id, bug.id);
+  // Merge proposals keep waiting across plain messages.
+  const merge = ask('Merge with X?', { proposal: { kind: 'merge' } });
+  assert.equal(dockOf([user('a'), merge, user('More work')], true).proposal?.id, merge.id);
 });

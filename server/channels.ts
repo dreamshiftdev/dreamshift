@@ -35,6 +35,7 @@ import { archivedSecretOf } from './pwstore.ts';
 import { setAside } from './setaside.ts';
 import { getSettings, type Language } from './settings.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type ChannelId = 'whatsapp' | 'telegram' | 'slack' | 'discord' | 'email' | 'imessage';
 export const CHANNEL_IDS: ChannelId[] = ['whatsapp', 'telegram', 'slack', 'discord', 'email', 'imessage'];
@@ -170,32 +171,35 @@ export const MESSENGER_KEYS: Partial<Record<ChannelId, Record<string, string>>> 
 
 /** A messenger's secret: secret.json with its keys from the vaults. A key still only in secret.json (from before the
  *  vaults) moves there at this read; the file's copy is read until OLD_STORES_UNTIL, unless the vaults have that key
- *  (at a level Dreamshift itself cannot open: then the messenger waits) or it was deleted there. Pure but for the
- *  stores; tested in secrets.test.ts. */
+ *  (at a level Dreamshift itself cannot open: then the messenger waits) or it was deleted there. Null unless every key
+ *  of the messenger is there (issue #5618). Pure but for the stores; tested in secrets.test.ts. */
 export function withKeys<S extends object>(id: ChannelId, p: string | null, file: S | null): S | null {
   const map = MESSENGER_KEYS[id];
   if (!map) return file;
   const out = { ...(file ?? {}) } as Record<string, unknown>;
-  let any = !!file;
+  let complete = true;
   const who = pw(p);
   for (const [field, name] of Object.entries(map)) {
     const v = serverSecret(p, name);
     const old = file && typeof (file as Record<string, unknown>)[field] === 'string' ? ((file as Record<string, unknown>)[field] as string) : '';
     if (v) {
       out[field] = v;
-      any = true;
       continue;
     }
     delete out[field];
-    if (!old || findSecret(who, name) || archivedSecretOf(who, DEFAULT_SERVICE, name)) continue;
+    if (!old || findSecret(who, name) || archivedSecretOf(who, DEFAULT_SERVICE, name)) {
+      complete = false;
+      continue;
+    }
     try {
       putSecret(who, { name, value: old, from: 'messenger' });
     } catch {
       // not moved now: the next read tries again
     }
     if (oldStoresRead()) out[field] = old;
+    else complete = false;
   }
-  return any ? (out as S) : null;
+  return complete ? (out as S) : null;
 }
 
 /** An adapter's per-person files: config.json (allowlist and state, never a secret) and secret.json (the rest of its
@@ -277,15 +281,34 @@ export function claimCode(id: ChannelId, owner: string | null, text: string, now
 
 // ---------- text ----------
 
+/** Markdown's bold and italic at once (`***word***`, or `___word___`, `__*word*__` and `*__word__*`, not inside a word),
+ *  read before `**` and `__`: those rules would take two of the three marks and leave one on each side as text (on
+ *  Telegram also a tag closed around half of it). The text is `$1`, `$2`, `$3` or `$4`, one for each form, so a
+ *  replacement uses `$1$2$3$4`. */
+export const BOLD_ITALIC = /\*\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*\*|(?<!\w)___(?=[^\s_])(.+?)(?<=[^\s_])___(?!\w)|(?<!\w)__\*(?=[^\s*])([^*\n]+)(?<=\S)\*__(?!\w)|\*__(?=[^\s_])([^_\n]+)(?<=\S)__\*/g;
+
+// Markdown's __bold__ with underscores, as `___word___` above: never inside a word (`author__name__icontains`,
+// `foo__bar__baz` stay as they are) and no space on its inside.
+export const BOLD_UNDER = /(?<!\w)__(?=[^\s_])(.+?)(?<=[^\s_])__(?!\w)/g;
+
+// Markdown's **bold**. Marks with a space on their inside (`a ** 2 + b ** 2`) or between two slashes (`src/**/*.ts`) are text.
+export const BOLD = /(?<!\/(?=\*\*\/))\*\*(?!\s)((?:(?!\*\*).|(?<=\/)\*\*(?=\/))+)(?<!\s|\/(?=\*\*\/))\*\*/g;
+
 /** A heading's own bold marks (`## **Summary**`): the heading is bold already, and a bold inside it would close it. */
-export const unbold = (h: string) => h.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1');
+export const unbold = (h: string) => h.replace(BOLD_ITALIC, '$1$2$3$4').replace(BOLD, '$1').replace(BOLD_UNDER, '$1');
 
 /** Bare web addresses in the text, each replaced by `aside(url)`, so no mark rule (`__init__`, `*`, `~~`) runs inside
  *  one: `…/pkg/__init__.py` stays a working address. As GitHub's autolinks: the address ends before a space or `<`,
  *  and the punctuation that ends a sentence after it (`.`, `,`, `)` without its `(`, a closing `**`) is not part of it.
- *  The `\u0000` of a part set aside already ends it too. */
+ *  The `\u0000` of a part set aside already ends it too, and so does Chinese and Japanese punctuation (`，。；！？、【】（）`,
+ *  as for mail's links in `web/mailview.ts`), which has no space after it. A Markdown autolink in text escaped already
+ *  (`toTelegram`, `toSlack`: `&lt;https://…&gt;`, `&lt;ada@example.com&gt;`) is its address without the brackets, as
+ *  `toChatText` keeps it. */
 export function asideUrls(s: string, aside: (url: string) => string): string {
-  return s.replace(/https?:\/\/[^\s<>\u0000]+/g, (m) => {
+  s = s
+    .replace(/&lt;((?:https?|mailto):[^\s<>\u0000]+?)&gt;/gi, (_m, url: string) => aside(url))
+    .replace(/&lt;([^\s<>@&;\u0000]+@[^\s<>@&;\u0000]+\.[a-z]{2,})&gt;/gi, (_m, mail: string) => aside(mail));
+  return s.replace(/https?:\/\/[^\s<>\u0000，。；！？、【】（）]+/gi, (m) => {
     let url = m;
     for (;;) {
       const end = /[.,:;!?*_~'"]+$/.exec(url);
@@ -294,9 +317,12 @@ export function asideUrls(s: string, aside: (url: string) => string): string {
       else if (url.endsWith(')') && url.split('(').length < url.split(')').length) url = url.slice(0, -1);
       else break;
     }
-    return /^https?:\/\/./.test(url) ? aside(url) + m.slice(url.length) : m;
+    return /^https?:\/\/./i.test(url) ? aside(url) + m.slice(url.length) : m;
   });
 }
+
+/** The HTML tags an agent's Markdown may carry, opening or closing, with or without attributes. */
+const HTML_TAG = /<\/?(?:a|abbr|b|big|blockquote|br|center|code|dd|del|details|div|dl|dt|em|font|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|pre|s|small|span|strike|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|tt|u|ul|var)\b[^<>]*>/gi;
 
 /** Markdown as plain chat text (WhatsApp style): **bold** → *bold*, headings bold, [label](url) → label (url).
  *  Fenced and inline code stay as written: nothing inside it is a mark, a link or a tag (set aside as `toSlack` does);
@@ -308,14 +334,20 @@ export function toChatText(md: string): string {
     .replace(/[\r\u0000]/g, '')
     .replace(/```[\s\S]*?```/g, aside)
     .replace(/`([^`\n]+)`/g, aside)
-    .replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_m, url: string) => aside(url))
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, url: string) => (label === url ? aside(url) : `${label} (${aside(url)})`));
+    .replace(/!\[[^\]]*\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, url: string) => aside(url))
+    .replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => (label === url ? aside(url) : `${label} (${aside(url)})`))
+    // Markdown's autolinks (`<https://…>`, `<ada@example.com>`) are the address itself, not a tag to drop.
+    .replace(/<((?:https?|mailto):[^\s<>]+)>/gi, (_m, url: string) => aside(url))
+    .replace(/<([^\s<>@]+@[^\s<>@]+\.[a-z]{2,})>/gi, (_m, mail: string) => aside(mail));
   return asideUrls(s, aside)
     .replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `*${unbold(h)}*`)
-    .replace(/\*\*(.+?)\*\*/g, '*$1*')
-    .replace(/__(.+?)__/g, '*$1*')
+    .replace(BOLD_ITALIC, '*_$1$2$3$4_*')
+    .replace(BOLD, '*$1*')
+    .replace(BOLD_UNDER, '*$1*')
     .replace(/~~(.+?)~~/g, '~$1~')
-    .replace(/<\/?[a-z][^>]*>/gi, '')
+    // Only HTML's own tags go (`<b>`, `<details>`; `<br>` is a new line): `Promise<void>` or `Map<string, number>` is text.
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(HTML_TAG, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
     .replace(/\u0000(\d+)\u0000/g, (m, i: string) => code[Number(i)] ?? m);
@@ -323,17 +355,28 @@ export function toChatText(md: string): string {
 
 /** Markdown without any marks, for messengers that show none (iMessage, an email's plain part). */
 export function toPlainText(md: string): string {
+  const code: string[] = [];
+  const aside = (m: string) => `\u0000${code.push(m) - 1}\u0000`;
   return toChatText(md)
-    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,:;!?]|$)/g, '$1$2')
-    .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,:;!?]|$)/g, '$1$2')
-    .replace(/```[a-z]*\n?/g, '')
-    .replace(/`([^`\n]+)`/g, '$1');
+    .replace(/```(?:[^\s`]*[ \t]*\n)?([\s\S]*?)```/g, (_m, body: string) => aside(body))
+    .replace(/`([^`\n]+)`/g, (_m, body: string) => aside(body))
+    .replace(/(^|[\s(])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?=[\s).,:;!?]|$)/g, '$1$2')
+    .replace(/(^|[\s(])_([^\s_](?:[^_\n]*[^\s_])?)_(?=[\s).,:;!?]|$)/g, '$1$2')
+    .replace(/\u0000(\d+)\u0000/g, (m, i: string) => code[Number(i)] ?? m);
 }
 
-/** The language of a code block still open at the end of the text ('' for a plain ```), or null when none is. */
+/** The language of a code block still open at the end of the text ('' for a plain ```), or null when none is. A fence
+ *  may be indented, as under a list item (the converters read a fence anywhere in a line too). */
 function openFence(text: string): string | null {
   let open: string | null = null;
-  for (const m of text.matchAll(/^```(\S*)/gm)) open = open === null ? m[1] : null;
+  for (const m of text.matchAll(/^[ \t]*```([^\r\n]*)/gm)) {
+    const tail = m[1].trim();
+    if (open === null) {
+      if (!tail.includes('`')) open = tail.split(/\s/, 1)[0];
+    } else if (/^`*$/.test(tail)) {
+      open = null;
+    }
+  }
   return open;
 }
 
@@ -342,9 +385,6 @@ export function pairSafe(text: string, at: number): number {
   const c = text.charCodeAt(at - 1);
   return at > 0 && at < text.length && c >= 0xd800 && c <= 0xdbff ? at - 1 : at;
 }
-
-/** The first `max` characters of `text`, without half an emoji at the end. */
-export const clip = (text: string, max: number) => text.slice(0, pairSafe(text, max));
 
 /** Long text in parts, cut at paragraph or line ends; a code block cut in two stays a code block in both. */
 export function chunks(text: string, max = 3500): string[] {
@@ -383,10 +423,13 @@ export function chunks(text: string, max = 3500): string[] {
 type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
 type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
 
-/** Numbers the person typed as a pick: "2", "1, 3", "1 und 3" → [1, 3] (1-based), within 1..n; else null. */
+/** Numbers the person typed as a pick: "2", "1, 3", "1 und 3", "1 y 3", "1 et 3" → [1, 3] (1-based), within 1..n; else null.
+ *  The word between them is "and" in each of the app's languages. */
 export function picks(text: string, n: number): number[] | null {
-  const t = text.trim();
-  if (!/^\d{1,2}(\s*(,|\+|&|and|und|\s)\s*\d{1,2})*\.?$/i.test(t)) return null;
+  // A full-width digit or comma, as a Japanese or Chinese keyboard types it ("２", "1，3"), is the same number (NFKC).
+  // Their list comma and full stop ("1、3。") stay as they are in NFKC, so the pattern names them.
+  const t = text.normalize('NFKC').trim();
+  if (!/^\d{1,2}(\s*(,|、|\+|&|and|und|y|et|\s)\s*\d{1,2})*[.。]?$/i.test(t)) return null;
   const nums = [...new Set((t.match(/\d+/g) ?? []).map(Number))];
   return nums.length && nums.every((x) => x >= 1 && x <= n) ? nums : null;
 }
@@ -465,12 +508,14 @@ const linkLine = (l: { label: string; url: string }, tr: (s: string) => string) 
 /** A done card as one message (markdown), its own words in `lang` like cardAsk. */
 export function cardDone(ev: DoneEv, buttons = false, lang: Language = 'en'): string {
   const tr = (s: string) => serverTextIn(lang, s);
-  const lines = [`✅ ${ev.summary}`];
+  // A summary that starts with a heading keeps its marks first ("## ✅ …"): each messenger reads a heading only at a line start.
+  const lines = [ev.summary.replace(/^(#{1,6}[ \t]+)?/, '$1✅ ')];
   const steps = (ev.nextSteps ?? []).filter((s) => s.kind !== 'remind');
   if (steps.length) {
     lines.push('', `**${tr('Next:')}**`);
     steps.forEach((s, i) => lines.push(`${i + 1}. ${s.label}${s.description ? ` – ${s.description}` : ''}`));
-    lines.push('', `_${tr(buttons ? 'Tap a step to go on.' : 'Reply with a number (or several) to go on.')}_`);
+    // Alternatives (report_done `one_of`) take one number; other steps may go together.
+    lines.push('', `_${tr(buttons ? 'Tap a step to go on.' : ev.oneOf ? 'Reply with one number to go on.' : 'Reply with a number (or several) to go on.')}_`);
   }
   for (const l of ev.links ?? []) lines.push(linkLine(l, tr));
   return lines.join('\n');
@@ -566,7 +611,8 @@ export function routeReply(events: ChatEvent[], text: string, voice?: string): {
   if (done && !voice) {
     const steps = (done.nextSteps ?? []).map((s, i) => ({ s, i })).filter((x) => x.s.kind !== 'remind');
     const nums = picks(text, steps.length);
-    if (nums) return { action: 'next', body: { indices: nums.map((n) => steps[n - 1].i) } };
+    // Alternatives (one_of): one number starts that step; several are a plain message, like a single-choice card's.
+    if (nums && (!done.oneOf || nums.length === 1)) return { action: 'next', body: { indices: nums.map((n) => steps[n - 1].i) } };
   }
   return { action: 'reply', body: { text, ...(voice ? { voice } : {}) } };
 }
@@ -655,6 +701,8 @@ export type InMsg = {
   pick?: boolean;
   /** With `pick`: the card the button belonged to; a closed or replaced card's button picks nothing. */
   card?: string;
+  /** The person's own words when `text` carries more (an email's rest of the mail); commands and picks are read from these. */
+  own?: string;
 };
 
 /** A person's message into the chat (logged, then into the chat task). */
@@ -664,11 +712,12 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
   if (m.pick && m.card && !cardOpen(person, m.card)) return void say(person, ownWords(person, 'That question is closed already.'), [], { log: false, via: channel(ch) });
   if (chatState(person).via !== ch) writeChatState(person, { via: ch });
   // The person's own words: commands and picks are read from these, without the quote.
-  const own = m.text.trim();
-  let text = own;
+  const own = (m.own ?? m.text).trim();
+  let text = m.text.trim();
   if (m.quoted?.trim()) {
     const qt = m.quoted.trim();
-    text = `(Replying to: "${qt.length > 300 ? `${qt.slice(0, 299)}…` : qt}")\n${text}`;
+    // clip, not slice: a cut inside an emoji would leave half a surrogate in the agent's message.
+    text = `(Replying to: "${qt.length > 300 ? `${clip(qt, 299)}…` : qt}")\n${text}`;
   }
   if (m.files?.length) text = `${text}\n\nAttached files (open them with the Read tool):\n${m.files.map((f) => `- ${f}`).join('\n')}`.trim();
   const voice = m.audio ? saveVoice(await wavOf(m.audio), person).id : undefined;

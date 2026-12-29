@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The merge queue for taskdeskdev/taskdesk (README.md next to this file).
+// The merge queue for dreamshiftdev/dreamshift (README.md next to this file).
 // Sessions no longer merge into the trunk (master) themselves: they label a ready PR `queue` (or `queue:hotfix`), and
 // this bot, one process on an always-on server, merges the labelled PRs one after the other and keeps the trunk green.
 // Builds and deploys are never cancelled for it: servers update themselves from master, the slow builds run after the
@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const REPO = process.env.MERGE_QUEUE_REPO || 'taskdeskdev/taskdesk';
+const REPO = process.env.MERGE_QUEUE_REPO || 'dreamshiftdev/dreamshift';
 const [OWNER, NAME] = REPO.split('/');
 const TRUNK = process.env.MERGE_QUEUE_TRUNK || 'master';
 export const L = { queue: 'queue', hotfix: 'queue:hotfix', blocked: 'queue:blocked' };
@@ -199,10 +199,12 @@ function saveState(s) {
 // ---------------------------------------------------------------------------------------------------------------------
 // reading GitHub
 
-const PR_FIELDS = `
+/** The PR fields the queue reads. Reviews: only those of people with write access (writersOnly), so an approval from an
+ * account outside the repository never counts as a review of a fork's newest commit (reviewedHead). */
+export const PR_FIELDS = `
   id number title url isDraft isInMergeQueue isCrossRepository baseRefName headRefName headRefOid mergeable author { login }
   maintainerCanModify reviewDecision headRepository { nameWithOwner }
-  latestOpinionatedReviews(first: 30) { nodes { state commit { oid } } }
+  latestOpinionatedReviews(first: 30, writersOnly: true) { nodes { state commit { oid } } }
   labels(first: 30) { nodes { name } }
   timelineItems(itemTypes: [LABELED_EVENT], last: 30) { nodes { ... on LabeledEvent { createdAt label { name } } } }
   commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { nodes {

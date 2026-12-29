@@ -40,9 +40,15 @@ export function terminalLinks(buffer: IBuffer, cols: number, y: number) {
     if (!part || (row > first && !part.isWrapped)) break;
     for (let x = 0; x < cols; x++) {
       if (!part.getCell(x, cell) || !cell.getWidth()) continue;
-      const chars = cell.getChars() || ' ';
-      line += chars;
-      for (let i = 0; i < chars.length; i++) cells.push(row * cols + x);
+      const chars = cell.getChars();
+      if (!chars && x === cols - 1) {
+        const next = buffer.getLine(row + 1);
+        // A wide glyph can wrap one column early, leaving an empty padding cell.
+        if (next?.isWrapped && next.getCell(0, cell)?.getWidth() === 2) continue;
+      }
+      const content = chars || ' ';
+      line += content;
+      for (let i = 0; i < content.length; i++) cells.push(row * cols + x);
     }
   }
 
@@ -69,8 +75,8 @@ const isScript = (u: string) => /\.(sh|ps1|py|rb)(?:[?#]|$)/i.test(u);
 /** A loopback callback is not a sign-in page. URL normalizes host case and IPv6 address spelling. */
 function isSignInLink(link: string): boolean {
   try {
-    const { hostname } = new URL(link);
-    return hostname !== 'localhost' && hostname !== 'localhost.' && hostname !== '[::1]' && !/^127(?:\.\d{1,3}){3}$/.test(hostname);
+    const host = new URL(link).hostname.replace(/\.$/, '');
+    return host !== 'localhost' && !host.endsWith('.localhost') && host !== '[::1]' && host !== '[::]' && host !== '0.0.0.0' && !/^127(?:\.\d{1,3}){3}$/.test(host);
   } catch {
     return false;
   }

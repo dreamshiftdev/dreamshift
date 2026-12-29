@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEventHandler } from "react";
 import { api, type Bot, type Task } from "./api.ts";
+import { isGoalTrackingActive } from "./botlist.ts";
 import { charts, metrics, type Chart } from "../server/goaltypes.ts";
 import { I } from "./icons.tsx";
 import { Badge, Button, Dialog, IconButton, Select } from "./ui.tsx";
@@ -33,12 +34,12 @@ const chartNames: Record<Chart, (tr: ReturnType<typeof useT>) => string> = {
 };
 
 const formatValue = (value: number, unit: string) => {
-  const number = value.toLocaleString(undefined, { maximumSignificantDigits: 8 });
+  const number = value.toLocaleString(uiLocale(), { maximumSignificantDigits: 8 });
   if (value === 1 && /^(runs|jobs|tests|builds|metrics)$/.test(unit)) return number + " " + unit.slice(0, -1);
   return unit === "%" ? number + unit : [number, unit].filter(Boolean).join(" ");
 };
 
-const shortDate = (at: number) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+const shortDate = (at: number) => new Date(at).toLocaleDateString(uiLocale(), { day: "numeric", month: "short" });
 
 function Trend({ goal, compact = false }: { goal: Goal; compact?: boolean }) {
   const tr = useT();
@@ -68,7 +69,7 @@ function Trend({ goal, compact = false }: { goal: Goal; compact?: boolean }) {
   const lastAt = data.at(-1)!.at;
   const showTimes = new Date(firstAt).toDateString() === new Date(lastAt).toDateString() && firstAt !== lastAt;
   const dateLabel = (at: number) => showTimes
-    ? new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    ? new Date(at).toLocaleTimeString(uiLocale(), { hour: "numeric", minute: "2-digit" })
     : shortDate(at);
   const duration = lastAt - firstAt;
   const timePosition = (at: number) => duration > 0 ? (at - firstAt) / duration : 0.5;
@@ -88,7 +89,7 @@ function Trend({ goal, compact = false }: { goal: Goal; compact?: boolean }) {
   const latest = data.at(-1)!.value;
   const baseline = data.find((r) => r.value != null)?.value ?? null;
   const distance = baseline == null ? 0 : goal.target - baseline;
-  const done = latest != null && (goal.direction === "down" ? latest <= goal.target : latest >= goal.target);
+  const done = goalOnTarget(goal);
   const fraction = done
     ? 1
     : latest == null || baseline == null || !distance || distance > 0 !== (goal.direction === "up")
@@ -158,7 +159,7 @@ function Trend({ goal, compact = false }: { goal: Goal; compact?: boolean }) {
               fill={ink}
             >
               <title>
-                {new Date(r.at).toLocaleString()} · {r.value} {goal.unit}
+                {new Date(r.at).toLocaleString(uiLocale())} · {r.value} {goal.unit}
               </title>
             </rect>
           ),
@@ -194,7 +195,7 @@ function Trend({ goal, compact = false }: { goal: Goal; compact?: boolean }) {
                 fill={ink}
               >
                 <title>
-                  {new Date(r.at).toLocaleString()} · {r.value} {goal.unit}
+                  {new Date(r.at).toLocaleString(uiLocale())} · {r.value} {goal.unit}
                 </title>
               </circle>
             ),
@@ -214,7 +215,8 @@ const hasGoalValue = (goal: Goal) => goal.readings.some((reading) => reading.val
 const BOT_GRAPH_EVENT = "taskdesk:bot-graph";
 
 export function useChatGraph(task: Task) {
-  const available = task.channel ? [] : metrics(task.bot).filter(hasGoalReadings);
+  // Every Bot with goals gets the chart, the fixed ones (Inbox manager, assistant chat) too.
+  const available = metrics(task.bot).filter(hasGoalReadings);
   const preference = `bot-graph:${task.id}`;
   const readChoice = () => {
     try {
@@ -279,11 +281,7 @@ export function useChatGraph(task: Task) {
   return { available, goal, hidden, choose, toggle, setVisible, showGoal };
 }
 
-export function isGoalTrackingActive(task: Task, goal: Goal): boolean {
-  if (!goal.tracking) return false;
-  const job = task.workflow?.jobs.find((j) => j.id === goal.id);
-  return job ? !job.paused : !goal.paused;
-}
+export { isGoalTrackingActive };
 
 export function GoalTile({ task, goal, onOpen, expanded, controls }: {
   task: Task;
@@ -534,7 +532,7 @@ function MetricCard({ task, goal, ask, onClose }: { task: Task; goal: Goal; ask:
     if (!busy) setTrackingPreview(null);
   };
   const pendingBaseline = goal.readings[0].value == null;
-  const met = last.value != null && (goal.direction === "down" ? last.value <= goal.target : last.value >= goal.target);
+  const met = goalOnTarget(goal);
   const hasTrend = hasGoalValue(goal);
   const job = task.workflow?.jobs.find((j) => j.id === goal.id);
   const status = pendingBaseline

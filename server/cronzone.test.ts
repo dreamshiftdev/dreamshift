@@ -101,6 +101,15 @@ test('a time the clock skipped still runs that day when its next run is planned 
   assert.equal(iso(nextCron('15,40 2 * * *', at('2027-10-02T15:35:00Z'), 'Australia/Lord_Howe')), '2027-10-02T15:40:00.000Z');
 });
 
+test('before a spring jump, a real run can come before a shifted one', () => {
+  // Lord Howe skips 2:00–2:29. The real 2:40 comes first, then the skipped 2:15 at 2:45.
+  const zone = 'Australia/Lord_Howe';
+  const cron = '15,40 2 * * *';
+  const first = nextCron(cron, at('2027-10-02T15:29:00Z'), zone);
+  assert.equal(first, at('2027-10-02T15:40:00Z'));
+  assert.equal(nextCron(cron, first!, zone), at('2027-10-02T15:45:00Z'));
+});
+
 test('the gap check of a cron is the same in any zone', () => {
   assert.equal(checkCron('0 9 * * *', undefined, LA).ok, true);
   assert.equal(checkCron('*/20 * * * *', undefined, LA).ok, false);
@@ -164,6 +173,19 @@ test("a job keeps the app's zone; without one it follows the person's current zo
   assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: LA, hour: 'numeric', hourCycle: 'h23' }).format(job.nextRunAt), '09');
 });
 
+test('editing a cron without tz leaves a job following the person’s zone unpinned', async () => {
+  saveSettings({ timeZone: null });
+  const task = store.createTask({ prompt: 'Follow me', cwd: dir, model: 'opus' });
+  addJob(task.id, { cron: '0 9 * * *', prompt: 'Follow me' });
+  const jobId = store.getTask(task.id)!.workflow!.jobs[0].id;
+  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings', { timeZone: LA })).status, 200);
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${task.id}/name-job`, { jobId, cron: '0 7 * * *' })).status, 200);
+  assert.equal(store.getTask(task.id)!.workflow!.jobs[0].tz, undefined);
+  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings', { timeZone: 'America/New_York' })).status, 200);
+  assert.equal(jobZone(store.getTask(task.id)!, store.getTask(task.id)!.workflow!.jobs[0]), 'America/New_York');
+  saveSettings({ timeZone: null });
+});
+
 test('a paused job without its own zone follows a new zone too, and Resume runs at that time (#1871)', async (t) => {
   let now = at('2026-12-14T08:00:00Z');
   t.mock.method(Date, 'now', () => now);
@@ -214,8 +236,8 @@ test("the agent's schedule tool: next run 9:00 in the person's zone (#1183)", as
   saveSettings({ timeZone: LA }); // the person's app reported Los Angeles
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   const outcome = { ask: null, done: null };
-  const { taskdeskTools } = await import('./tools.ts');
-  const schedule = taskdeskTools(t.id, () => outcome as never).find((x) => x.name === 'schedule')!;
+  const { dreamshiftTools } = await import('./tools.ts');
+  const schedule = dreamshiftTools(t.id, () => outcome as never).find((x) => x.name === 'schedule')!;
   const out = (await schedule.handler({ cron: '0 9 * * *', prompt: 'Daily check', title: 'Daily check' })) as { content: { text: string }[] };
   assert.match(out.content[0].text, /^Scheduled\. .*09:00 in America\/Los_Angeles/);
   const job = store.getTask(t.id)!.workflow!.jobs[0];
@@ -233,11 +255,11 @@ test("an agent turn gets the person's zone as TZ (#2864); none without a known z
 });
 
 test("schedule tool: the same cron keeps the job's zone, and a job without one still follows the person", async () => {
-  const { taskdeskTools } = await import('./tools.ts');
+  const { dreamshiftTools } = await import('./tools.ts');
   const NY = 'America/New_York', BERLIN = 'Europe/Berlin', cron = '0 9 * * *';
   const make = () => {
     const { id } = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
-    const tool = taskdeskTools(id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'schedule')!;
+    const tool = dreamshiftTools(id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'schedule')!;
     return { job: () => store.getTask(id)!.workflow!.jobs[0], set: (prompt: string) => tool.handler({ cron, prompt, title: 'R' }) };
   };
   const zone = async (timeZone: string) => assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings', { timeZone })).status, 200);
@@ -261,4 +283,14 @@ test("schedule tool: the same cron keeps the job's zone, and a job without one s
   await zone(NY);
   assert.equal(follows.job().nextRunAt, nextCron(cron, Date.now(), NY));
   saveSettings({ timeZone: null });
+});
+
+test('timeLabel: a day in another year names its year (a yearly job), in the zone of the person', async () => {
+  const { timeLabel } = await import('./cronzone.ts');
+  const now = Date.UTC(2026, 11, 18, 10);
+  assert.match(timeLabel(Date.UTC(2027, 11, 17, 9), 'UTC', now), /^Fri,? 17 Dec 2027, 09:00$/);
+  assert.equal(timeLabel(Date.UTC(2026, 11, 24, 9), 'UTC', now), 'Thu 24 Dec, 09:00');
+  // 31 Dec 23:30 UTC is already 1 Jan in Berlin: the year is the one where the person is.
+  assert.match(timeLabel(Date.UTC(2026, 11, 31, 23, 30), 'Europe/Berlin', now), /^Fri,? 1 Jan 2027, 00:30$/);
+  assert.equal(timeLabel(Date.UTC(2026, 11, 31, 23, 30), 'UTC', now), 'Thu 31 Dec, 23:30');
 });
