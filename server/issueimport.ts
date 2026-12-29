@@ -466,13 +466,13 @@ const US_ZONES: Record<string, number> = { est: -300, edt: -240, cst: -360, cdt:
 // brackets too as Notion writes it ("(GMT+5:30)", "(EST)"), and a name in brackets after an offset ("-0500 (EST)").
 const ZONED = /^(.*?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?:\s*([ap]m))?)\s*\(?(?:(z)|(?:utc|gmt)(?:([+-])(\d{1,2})(?::?(\d{2}))?)?|([+-])(\d{2})(?::?(\d{2}))?|([ecmp][sd]t))\)?(?:\s*\([a-z]{3,4}\))?$/i;
 
-/** The day a date cell names, as written (no zone): ISO, Jira's 16/Dec/26, US 12/16/2026 or 12-16-2026 (16/12/2026 with
- *  `dayFirst`), German 16.12.2026, or text with a year ("Dec 16, 2026", "Wed, 16 Dec 2026"). */
+/** The day a date cell names, as written (no zone): ISO, Jira's 16/Dec/26, Excel's 16-Dec-26, US 12/16/2026 or
+ *  12-16-2026 (16/12/2026 with `dayFirst`), German 16.12.2026, or text with a year ("Dec 16, 2026", "Wed, 16 Dec 2026"). */
 function writtenDay(v: string, dayFirst: boolean): string | null {
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
   if (m) return ymd(+m[1], +m[2], +m[3]);
-  m = /^(\d{1,2})\/([A-Za-z]{3})[a-z]*\/(\d{2,4})/.exec(v);
-  if (m && MONTHS.includes(m[2].toLowerCase())) return ymd(+m[3], MONTHS.indexOf(m[2].toLowerCase()) + 1, +m[1]);
+  m = /^(\d{1,2})([/-])([A-Za-z]{3})[a-z]*\2(\d{2,4})/.exec(v);
+  if (m && MONTHS.includes(m[3].toLowerCase())) return ymd(+m[4], MONTHS.indexOf(m[3].toLowerCase()) + 1, +m[1]);
   m = NUMERIC_DATE.exec(v);
   if (m) return dayFirst ? ymd(+m[4], +m[3], +m[1]) : ymd(+m[4], +m[1], +m[3]);
   m = /^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/.exec(v);

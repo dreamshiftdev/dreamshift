@@ -334,6 +334,15 @@ test('CSV: dates with dashes read like the ones with slashes, in either order', 
   assert.deepEqual(previewCsv(csv, 'dates.csv').sample.map((i) => i.due), ['2026-12-16', '2027-01-05']);
 });
 
+test('CSV: a date as Excel shows it (16-Dec-26) reads like Jira\'s 16/Dec/26', () => {
+  assert.deepEqual(['16-Dec-26', '5-Jan-27', '16-Dec-2026', '16-Dec-26 14:30', '16/Dec/26'].map((d) => csvDate(d)), ['2026-12-16', '2027-01-05', '2026-12-16', '2026-12-16', '2026-12-16']);
+  assert.deepEqual(['30-Feb-27', '16/Dec-26', '16-Dec'].map((d) => csvDate(d)), [null, null, null]);
+  const csv = 'Title,Due date,Completed at\nFile the return,16-Dec-26,\nPay the rent,5-Jan-27,\nCall the bank,,10-Dec-26\n';
+  const { open, sample } = previewCsv(csv, 'dates.csv');
+  assert.deepEqual(sample.map((i) => i.due), ['2026-12-16', '2027-01-05']);
+  assert.equal(open, 2, 'the one with a completion date is done');
+});
+
 test('CSV: a day without a year names no date', () => {
   assert.deepEqual(['Dec 16', '16 Dec', 'December 16', 'Dec 16 10:00'].map((d) => csvDate(d)), Array(4).fill(null));
   assert.equal(csvDate('Dec 16, 2026'), '2026-12-16', 'a written year stays');
