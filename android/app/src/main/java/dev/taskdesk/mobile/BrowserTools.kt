@@ -177,6 +177,18 @@ internal fun numberLike(s: String): Boolean {
 }
 
 data class BrowserDraft(val url: String, val image: ByteArray? = null, val pick: BrowserPick? = null, val prompt: String = "") {
+    companion object {
+        /**
+         * A capture of the preview as the person sees it: the page line of the draft and of its pick is the address the
+         * app shows for [webUrl] ([shown]: a share link or a task file's path for a listener page), never the phone's
+         * loopback listener the preview loads from.
+         */
+        fun shown(webUrl: String, image: ByteArray, pick: BrowserPick?, shown: (String) -> String): BrowserDraft {
+            val page = shown(webUrl)
+            return BrowserDraft(page, image, pick?.copy(url = page))
+        }
+    }
+
     fun message(note: String, path: String?): String {
         fun clean(s: String) = s.replace(Regex("[\\r\\n]+"), " ").take(2048)
         val text = when {

@@ -83,7 +83,8 @@ internal fun MarkOverlay(mode: Mark, cancel: () -> Unit, finish: (Pt, Pt) -> Uni
     }
 }
 
-internal fun capturePreview(web: WebView, mode: Mark, a: Pt, b: Pt, scope: CoroutineScope, done: (BrowserDraft?) -> Unit) {
+/** [shown]: the app's form of a page address (PreviewSession.toApp), for the page line the person sees. */
+internal fun capturePreview(web: WebView, mode: Mark, a: Pt, b: Pt, scope: CoroutineScope, shown: (String) -> String, done: (BrowserDraft?) -> Unit) {
     val width = web.width
     val height = web.height
     val url = web.url
@@ -103,7 +104,7 @@ internal fun capturePreview(web: WebView, mode: Mark, a: Pt, b: Pt, scope: Corou
                 val bytes = ByteArrayOutputStream()
                 if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)) bytes.toByteArray() else null
             }
-            done(image?.let { BrowserDraft(url, it, pick) })
+            done(image?.let { BrowserDraft.shown(url, it, pick, shown) })
         }
     }
     if (mode == Mark.Area) {
@@ -112,8 +113,7 @@ internal fun capturePreview(web: WebView, mode: Mark, a: Pt, b: Pt, scope: Corou
         return
     }
     scope.launch {
-        // The address as the person sees it, not the listener the preview loads from.
-        val pick = pickAt(web, b.x / width, b.y / height)?.copy(url = url)
+        val pick = pickAt(web, b.x / width, b.y / height)
         val rect = pick?.crop?.rect()?.crop(width, height)
         if (rect == null) done(null) else capture(rect, pick)
     }

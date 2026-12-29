@@ -59,6 +59,20 @@ class BrowserToolsTest {
         assertNull(PickRect(0.1f, 0.1f, 0f, 0.2f).crop(400, 800))
     }
 
+    @Test fun previewCaptureShowsTheAppAddressNotTheListener() {
+        val id = "0123456789abcdef"
+        val toApp = { a: String -> PreviewAddress.toApp(a, 40123, mapOf(41000 to id)) }
+        val pick = BrowserPick(url = "http://127.0.0.1:41000/login", tag = "button")
+        val shared = BrowserDraft.shown("http://127.0.0.1:41000/login", byteArrayOf(1), pick, toApp)
+        assertEquals("taskdesk://netshare/$id/login", shared.url)
+        assertEquals("taskdesk://netshare/$id/login", shared.pick?.url)
+        val file = BrowserDraft.shown("http://127.0.0.1:40123/preview/abc/plan.html", byteArrayOf(1), null, toApp)
+        assertEquals("/preview/abc/plan.html", file.url)
+        assertNull(file.pick)
+        // A page on the web keeps its address.
+        assertEquals("https://example.com/a", BrowserDraft.shown("https://example.com/a", byteArrayOf(1), pick, toApp).pick?.url)
+    }
+
     @Test fun browserDraftMessage() {
         val pick = BrowserPick.fromServer(ServerPick("https://example.com", "Shop", "button.go", "#go", "Go", "<button>Go</button>", PickRect(0f, 0f, 40f, 20f), ServerPick.Viewport(400.0, 800.0)))
         val withImage = BrowserDraft("https://example.com", byteArrayOf(1, 2, 3), pick).message("Make it blue", "/tmp/shot.png")
