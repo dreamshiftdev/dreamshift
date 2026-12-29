@@ -8,15 +8,15 @@
 
 type Locale = string | string[] | undefined;
 
-/** Whether `at` falls in another calendar year than `now` (local time). */
-export const otherYear = (at: number, now: number): boolean => new Date(at).getFullYear() !== new Date(now).getFullYear();
+/** Whether `at` falls in another calendar year than `now`, in `timeZone` (local time when none). */
+export const otherYear = (at: number, now: number, timeZone?: string): boolean =>
+  calendarDay(at, timeZone).year !== calendarDay(now, timeZone).year;
 
-/** Local calendar days from `from` to `to`: 0 the same day, 1 the next, -1 the day before (rounded, so a day the clocks
- *  change, 23 or 25 hours long, counts as one). The one day count of the web (to-do due days, the session pick's
- *  groups, the date field's Today/Tomorrow). */
-export function calendarDays(from: number, to: number): number {
-  const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
-  return Math.round((midnight(to) - midnight(from)) / 86_400_000);
+/** Calendar days from `from` to `to` in `timeZone` (local time when none): 0 the same day, 1 the next, -1 the day
+ *  before, also across a day the clocks change (23 or 25 hours long). The one day count of the web: to-do due days, the
+ *  session pick's groups, the date field's Today/Tomorrow, the stamps (`stampText`, with a Bot's own zone). */
+export function calendarDays(from: number, to: number, timeZone?: string): number {
+  return dayNumber(to, timeZone) - dayNumber(from, timeZone);
 }
 
 /** `at` written with `opts`, and with its year when that is not `now`'s ("Fri, 17 Dec 2027"; "Fri, 17 Dec" this year). */
@@ -39,10 +39,19 @@ export function clockText(at: number, timeZone?: string): string {
   return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(at);
 }
 
-/** The year, month and day of `at` in `timeZone` (local time when none), read from the formatter's parts, so no
- *  locale's punctuation or digits matter. */
+/** One formatter per named zone: `calendarDays` runs for every row of a list (to-dos, the session pick). */
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** The year, month and day of `at` in `timeZone`, read from the formatter's parts, so no locale's punctuation or digits
+ *  matter; local time (no zone) from the Date itself, which follows a change of the computer's zone. */
 function calendarDay(at: number, timeZone?: string): { year: number; month: number; day: number } {
-  const p = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: 'numeric', day: 'numeric', timeZone }).formatToParts(at);
+  if (!timeZone) {
+    const d = new Date(at);
+    return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+  }
+  let f = dayFormats.get(timeZone);
+  if (!f) dayFormats.set(timeZone, (f = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: 'numeric', day: 'numeric', timeZone })));
+  const p = f.formatToParts(at);
   const v = (k: Intl.DateTimeFormatPartTypes) => Number(p.find((x) => x.type === k)?.value);
   return { year: v('year'), month: v('month'), day: v('day') };
 }
@@ -57,9 +66,9 @@ function dayNumber(at: number, timeZone?: string): number {
  *  09:30" in another year). For a time that may be weeks away (a Bot's next run, a first check), where "Tue 09:30"
  *  would read as this week's. `timeZone`: the days and time of that zone (a Bot's own), else this computer's. */
 export function stampText(at: number, now: number, locale?: Locale, timeZone?: string): string {
-  const days = Math.abs(dayNumber(at, timeZone) - dayNumber(now, timeZone));
+  const days = Math.abs(calendarDays(now, at, timeZone));
   const time = clockText(at, timeZone);
   if (days === 0) return time;
   if (days < 7) return `${weekdayText(at, locale, timeZone)} ${time}`;
-  return `${dayText(at, calendarDay(at, timeZone).year !== calendarDay(now, timeZone).year, locale, timeZone)} ${time}`;
+  return `${dayText(at, otherYear(at, now, timeZone), locale, timeZone)} ${time}`;
 }

@@ -54,6 +54,27 @@ test('a stamp counts calendar days of the zone across a clock change', () => {
   assert.equal(stampText(Date.UTC(2026, 11, 19, 3), Date.UTC(2026, 11, 18, 20), 'en-GB', 'America/Los_Angeles'), '19:00');
 });
 
+test('calendarDays in a named zone counts that zone\'s days, whatever the computer\'s zone', () => {
+  // 20:00 in Los Angeles is already the next day in UTC: the same day there, the next in UTC.
+  const evening = Date.parse('2026-12-28T20:00:00-08:00');
+  const lateEvening = Date.parse('2026-12-28T23:30:00-08:00');
+  assert.equal(calendarDays(evening, lateEvening, 'America/Los_Angeles'), 0);
+  assert.equal(calendarDays(Date.parse('2026-12-28T12:00:00Z'), evening, 'UTC'), 1);
+  assert.equal(calendarDays(evening, Date.parse('2026-12-29T09:00:00-08:00'), 'America/Los_Angeles'), 1);
+  // Over Lord Howe's half-hour change and the year end.
+  assert.equal(calendarDays(Date.parse('2026-10-03T23:00:00+10:30'), Date.parse('2026-10-04T23:00:00+11:00'), 'Australia/Lord_Howe'), 1);
+  assert.equal(otherYear(Date.parse('2026-12-31T20:00:00-08:00'), Date.parse('2026-12-31T12:00:00-08:00'), 'America/Los_Angeles'), false);
+  assert.equal(otherYear(Date.parse('2026-12-31T20:00:00-08:00'), Date.parse('2026-12-31T12:00:00-08:00'), 'UTC'), true);
+  const saved = process.env.TZ;
+  try {
+    process.env.TZ = 'Asia/Tokyo';
+    assert.equal(calendarDays(evening, lateEvening, 'America/Los_Angeles'), 0);
+  } finally {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  }
+});
+
 test('calendarDays counts local calendar days, also over a day the clocks change', () => {
   const at = (y: number, m: number, d: number, h: number) => new Date(y, m, d, h).getTime();
   assert.equal(calendarDays(at(2026, 11, 28, 0), at(2026, 11, 28, 23)), 0);
