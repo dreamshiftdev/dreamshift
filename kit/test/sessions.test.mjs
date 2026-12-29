@@ -64,6 +64,14 @@ test('Codex: CLI context lines and exec runs left out', () => {
   assert.equal(readCodex([j({ type: 'session_meta', payload: { id: 'x', originator: 'codex_sdk_ts' } }), j({ type: 'response_item', payload: { type: 'message', role: 'user', content: 'hi' } })]), null)
 })
 
+test('Codex: the list of plugins it suggests is not the first message or the title', () => {
+  const user = (...texts) => j({ type: 'response_item', payload: { type: 'message', role: 'user', content: texts.map((text) => ({ type: 'input_text', text })) } })
+  const plugins = '<recommended_plugins>\nHere is a list of plugins that are available but not installed.\n\n- Notes (notes@remote)\n</recommended_plugins>'
+  const r = readCodex([j({ type: 'session_meta', payload: { id: 'x' } }), user(plugins, '<environment_context>x</environment_context>'), user('Add rate limits')])
+  assert.equal(r.meta.title, 'Add rate limits')
+  assert.deepEqual(r.messages.map((m) => m.text), ['Add rate limits'])
+})
+
 const emptyPage = '<external_codex_apps_open_page>{"page_id":null}</external_codex_apps_open_page>'
 
 test('Codex: only standalone empty page events are context', () => {
