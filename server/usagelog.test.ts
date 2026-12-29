@@ -318,7 +318,7 @@ test('classifier: answered tasks are saved; a task the model leaves out stays un
   assert.equal(u.categoryOf('x1'), 'ops');
 });
 
-test('classifier: Inbox and incognito chats are never sent to the model', async () => {
+test('classifier: Inbox, messenger and incognito chats are never sent to the model', async () => {
   const store = await import('./store.ts');
   let sent = '';
   const fake = (async (_url: string, init: { body: string }) => {
@@ -327,8 +327,14 @@ test('classifier: Inbox and incognito chats are never sent to the model', async 
   }) as typeof fetch;
   const mail = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', channel: 'inbox', title: 'PRIVATE-MAIL-TITLE' });
   const inc = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', incognito: true, title: 'PRIVATE-INCOGNITO-TITLE' });
-  await u.classifyMissing([mail.id, inc.id], 'key', fake);
+  // On a computer for one person chats have no owner: a listed Inbox conversation and a messenger chat stay private too.
+  const listed = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', channel: 'inbox', title: 'PRIVATE-LISTED-MAIL-TITLE' });
+  store.updateTask(listed.id, { listed: true });
+  const chat = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', channel: 'whatsapp', title: 'PRIVATE-MESSENGER-TITLE' });
+  const ids = [mail.id, inc.id, listed.id, chat.id];
+  await u.classifyMissing(ids, 'key', fake);
   assert.equal(sent, '');
+  for (const id of ids) assert.equal(u.categoryOf(id), undefined);
 });
 
 test('classifier: the folder sent to the model hides the home user name on a Mac too', async () => {
