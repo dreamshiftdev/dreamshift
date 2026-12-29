@@ -43,8 +43,12 @@ export function goalOnTarget(goal: Goal): boolean {
   return goal.direction === 'down' ? latest <= goal.target : latest >= goal.target;
 }
 
-/** A unit of money: a currency sign, code or name, also inside a longer unit such as "$/task". */
-const MONEY = /\p{Sc}|\b(EUR|euros?|USD|dollars?|GBP|CHF|CAD|AUD)\b/iu;
+const CURRENCY_CODES = new Set(Intl.supportedValuesOf('currency'));
+
+/** Whether a unit is money: a currency sign (also inside "$/task") or an ISO currency code. */
+function isMoneyUnit(unit: string): boolean {
+  return /\p{Sc}/u.test(unit) || CURRENCY_CODES.has(unit.trim().toUpperCase());
+}
 
 /** A goal number with its unit, as the web shows it. */
 export function formatGoalValue(value: number, unit: string, short = false): string {
@@ -52,7 +56,7 @@ export function formatGoalValue(value: number, unit: string, short = false): str
     ? Math.round(value * 10) / 10
     : Number(value.toFixed(1));
   const cents = Math.round(value * 100) / 100;
-  const text = MONEY.test(unit)
+  const text = isMoneyUnit(unit)
     ? (Number.isInteger(cents) ? String(cents) : cents.toFixed(2))
     : (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1));
   if (unit === '%') return `${cents}%`;

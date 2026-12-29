@@ -292,13 +292,15 @@ test('the change of a goal keeps its cents and small percents', () => {
   assert.equal(formatGoalChange(0.08 - 0.12, '%'), '0.04%');
 });
 
-test('euros, dollar names and $/task keep their cents too', () => {
+test('currency signs, ISO currency codes and $/task keep their cents too', () => {
   assert.equal(formatGoalValue(0.04, '€'), '0.04 €');
   assert.equal(formatGoalValue(3.47, 'usd'), '3.47 usd');
-  assert.equal(formatGoalValue(3.47, 'euros'), '3.47 euros');
+  assert.equal(formatGoalValue(3.47, 'PLN'), '3.47 PLN');
   assert.equal(formatGoalValue(1234.5, '€', true), '1234.50');
   assert.equal(formatGoalValue(0.04, '$/task'), '0.04 $/task');
   assert.equal(formatGoalChange(2.65 - 2.61, '€'), '0.04 €');
+  assert.equal(formatGoalValue(3.47, 'min'), '3.5 min');
+  assert.equal(formatGoalValue(3.47, ''), '3.5');
 });
 
 test('a negative dollar goal puts the minus before the dollar sign and drops negative zero', () => {
