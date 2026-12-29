@@ -74,8 +74,8 @@ export function prepareHtml(html: string, images: Record<string, string> = {}, o
   }
   // Tracking pixels and hidden preheaders: nothing the person sees.
   for (const img of doc.querySelectorAll("img")) {
-    const w = Number(img.getAttribute("width") ?? NaN);
-    const h = Number(img.getAttribute("height") ?? NaN);
+    const w = Number(img.getAttribute("width")?.trim() || NaN); // a browser ignores an empty size; Number("") is 0
+    const h = Number(img.getAttribute("height")?.trim() || NaN);
     const st = (img.getAttribute("style") ?? "").replace(/\s+/g, "").toLowerCase();
     if (w <= 2 || h <= 2 || /(^|;)(width|height):[0-2]px/.test(st) || /display:none/.test(st)) img.remove();
     else if (/^cid:/i.test(img.getAttribute("src") ?? "")) img.remove();
