@@ -26,6 +26,45 @@ export function parseNumber(s: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+const COMMA_GROUP = /^(?:[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})+,\d{3})$/;
+const DOT_GROUP = /^[1-9]\d{0,2}(?:\.\d{3})+$/;
+
+/** A non-negative amount typed in a budget or spend limit field: decimal dot or comma ("12.50", "12,50", "１２，５０"),
+ *  thousands grouping ("1,000", "1,250.50", "1,00,000", "1.250,50", "1.000.000") and an optional leading "$". */
+export function parseAmount(s: string): number | null {
+  let t = plainInput(s).trim();
+  if (t.startsWith("$")) t = t.slice(1).trim();
+  if (!t || !/^[0-9.,]+$/.test(t)) return null;
+  const hasDot = t.includes(".");
+  const hasComma = t.includes(",");
+  let norm: string;
+  if (!hasDot && !hasComma) {
+    norm = t;
+  } else if (hasDot && hasComma) {
+    const dot = t.lastIndexOf(".");
+    const comma = t.lastIndexOf(",");
+    if (dot > comma) {
+      const head = t.slice(0, dot), tail = t.slice(dot + 1);
+      if (!COMMA_GROUP.test(head)) return null;
+      norm = head.replace(/,/g, "") + (tail ? `.${tail}` : "");
+    } else {
+      const head = t.slice(0, comma), tail = t.slice(comma + 1);
+      if (!DOT_GROUP.test(head)) return null;
+      norm = head.replace(/\./g, "") + (tail ? `.${tail}` : "");
+    }
+  } else if (hasComma) {
+    if (COMMA_GROUP.test(t)) norm = t.replace(/,/g, "");
+    else if (/^(?:\d+,\d*|,\d+)$/.test(t)) norm = t.replace(",", ".");
+    else return null;
+  } else {
+    if (/^(?:\d+\.\d*|\.\d+)$/.test(t)) norm = t;
+    else if (DOT_GROUP.test(t)) norm = t.replace(/\./g, "");
+    else return null;
+  }
+  const n = Number(norm);
+  return Number.isFinite(n) ? n : null;
+}
+
 /** Scripts written without spaces between words (Chinese, Japanese, Thai, Lao, Khmer, Burmese), as the inside of a
  *  character class (for `u` and `v` patterns): a sign after one of their letters starts a word as it would after a
  *  space, and each of their letters counts as a word where words are counted. Script_Extensions, so the marks those

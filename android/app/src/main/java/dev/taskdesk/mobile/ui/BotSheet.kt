@@ -71,6 +71,7 @@ import androidx.compose.ui.window.DialogProperties
 import dev.taskdesk.mobile.BotRules
 import dev.taskdesk.mobile.Bots
 import dev.taskdesk.mobile.PeopleRules
+import dev.taskdesk.mobile.TextIn
 import dev.taskdesk.mobile.WorkRules
 import dev.taskdesk.mobile.api.BotAiLimit
 import dev.taskdesk.mobile.api.BotStats
@@ -608,7 +609,7 @@ private fun BotAiLimitSection(
                 Switch(checked = active, onCheckedChange = { active = it }, enabled = enabled,
                     modifier = Modifier.semantics { contentDescription = enableLabel })
             }
-            val value = (if (subscription) pct else usd).replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+            val value = (if (subscription) TextIn.parseNumber(pct) else TextIn.parseAmount(usd))?.takeIf { it.isFinite() }
             val limit = if (!active || value == null) null else if (subscription) {
                 kotlin.math.floor(value + 0.5).takeIf { it in 1.0..100.0 }?.let { BotAiLimit("subscription", pct = it) }
             } else {
