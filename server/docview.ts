@@ -666,7 +666,11 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
       const [i, f] = s.split('.');
       s = i!.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? `.${f}` : '');
     }
+    // Without a 0 before the point a zero there is left out ("#,###": 0 shows nothing; "#.00": 0.5 is .50), but not in a
+    // fraction ("# ?/?").
+    if (!minInt && /[#?]/.test(bare) && !bare.includes('/')) s = s.replace(/^0(?=\.|$)/, '');
   }
+  const blank = s === '';
   const cur = toks.find((t) => t.kind === 'tag' && t.text)?.text ?? /[€$£¥₹]/.exec(untagged(toks))?.[0];
   // Text around the number stays: `0.0,"K"` is 1.2K, `0 "items"` 3 items, `"USD "#,##0` USD 1,234.
   if (pct) s += '%';
@@ -676,7 +680,7 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   s = before + s + after;
   if (v >= 0) return s;
   if (negative) return /\(/.test(negative) ? `(${s})` : /-/.test(negative) ? `-${s}` : s;
-  return matched && roundsToZero ? s : `-${s}`;
+  return blank || (matched && roundsToZero) ? s : `-${s}`;
 }
 
 type XfStyle = { fmt?: string; css: string; date?: boolean; align?: string; wrap?: boolean };

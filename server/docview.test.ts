@@ -710,6 +710,13 @@ test('xlsx: an empty section of a number format shows nothing, as in Excel (0;-0
   assert.deepEqual([a(1), a(2), a(3)], ['12', '', '7']);
 });
 
+test('number formats: without a 0 before the point a zero there is left out, as in Excel (#,### shows no 0)', () => {
+  const zero = ['#,###', '$#,###', '#,### "kg"', '#,###.00', '#,##0'].map((f) => formatNumber(0, f));
+  assert.deepEqual(zero, ['', '$', ' kg', '.00', '0']);
+  assert.deepEqual([0.5, 0.3, -0.3, 1234567].map((v) => formatNumber(v, '#,###')), ['1', '', '', '1,234,567']);
+  assert.equal(formatNumber(-0.5, '#.00'), '-.50');
+});
+
 test('pptx: slides in order, placeholders placed by the layout, text sizes, pictures, theme colours', () => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const buf = zip({
