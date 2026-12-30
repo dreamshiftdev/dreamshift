@@ -3051,6 +3051,11 @@ function takeLeft(run: Run): Pushed[] {
         ? (run.waited ?? [])
         : [];
   const left = [...first, ...run.inbox.left(run.firstUuid ?? undefined)];
+  // Claude Code reads what it still holds while it shuts down, and saves it in the session: it gives these up first.
+  if (run.q) {
+    const q = run.q as unknown as { cancelAsyncMessage(uuid: string): Promise<boolean> };
+    for (const uuid of [...run.inbox.unread.keys()]) if (uuid !== run.firstUuid && !run.inbox.unpush(uuid)) void cancelOwn(run, q, uuid);
+  }
   if (!run.got) run.first = undefined; // a second Stop or drain must not take it again
   run.waited = undefined; // a second Stop must not take them again
   run.inbox.unread.clear();
