@@ -264,13 +264,12 @@ private fun GroupsBlock(call: SettingsCall, data: IssueList?, multi: Boolean, of
     Head(tr(SettingsTree.Todos.GROUPS))
     SetFoot(if (multi) tr("The projects of the team (Bots' companies too). A shared group shows to everyone of this server.") else tr("Your projects (Bots' companies too)."))
     if (data == null) { SkeletonRows(3); return }
-    fun openOf(g: IssueGroup) = data.issues.count { it.group == g.id && !IssueRules.closed(it) }
     data.groups.forEach { g ->
         val meta = if (multi) "${g.key} · ${if (g.shared) tr("shared") else tr("only you")}" else g.key
         TwoLineRow(
             g.name, meta, enabled = !offline, onClick = { open = g.id },
             lead = { Dot(colorOf(g.color)) },
-        ) { Text(tr("{n} open", "n" to openOf(g)), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+        ) { Text(tr("{n} open", "n" to IssueRules.groupOpenCount(data.issues, g.id)), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
     }
     fun add() {
         val name = adding.trim()
