@@ -378,8 +378,14 @@ export function permissionCall(params: Record<string, unknown>, servers: string[
   const ev = toolEvent(tc, servers);
   if (!ev) return null;
   const raw = ((tc.rawInput ?? tc.args ?? {}) as Record<string, unknown>) || {};
+  const grokMeta = (tc._meta as Record<string, unknown> | undefined)?.['x.ai/tool'] as { namespace?: unknown; name?: unknown } | undefined;
+  if (str(grokMeta?.namespace) === 'grok_build' && (str(tc.name) || str(grokMeta?.name)) === 'use_tool') {
+    const args = raw.tool_input && typeof raw.tool_input === 'object' && !Array.isArray(raw.tool_input) ? (raw.tool_input as Record<string, unknown>) : {};
+    return { tool: ev.name, input: args };
+  }
   if (ev.name === 'Bash') return { tool: 'Bash', input: { command: str(raw.CommandLine) || str(raw.command) || str(tc.title) } };
   if (ev.name === 'Edit' || ev.name === 'Write') return { tool: ev.name, input: { ...raw, file_path: ev.file ?? '' } };
+  if (ev.name === 'Read' && ev.file) return { tool: 'Read', input: { ...raw, file_path: ev.file } };
   return { tool: ev.name, input: raw };
 }
 

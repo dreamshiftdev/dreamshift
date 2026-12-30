@@ -437,6 +437,22 @@ test('guardedPermission allows a checked call once, so the next one is asked (an
   assert.deepEqual(await guardedPermission({ ...bash, options: [{ optionId: 'always', kind: 'allow_always' }] }, async () => null), { outcome: { outcome: 'selected', optionId: 'always' } });
 });
 
+test('permissionCall unwraps Grok Build use_tool arguments and read_file path for the guard', async () => {
+  const opts = [{ optionId: 'no', kind: 'reject_once' }, { optionId: 'yes', kind: 'allow_once' }];
+  const grok = (name: string, rawInput: Record<string, unknown>) => ({
+    options: opts,
+    toolCall: { name, _meta: { 'x.ai/tool': { namespace: 'grok_build', name } }, rawInput },
+  });
+  const merge = grok('use_tool', { tool_name: 'github__merge_pull_request', tool_input: { owner: 'o', repo: 'r', pullNumber: 3 } });
+  assert.deepEqual(permissionCall(merge), { tool: 'mcp__github__merge_pull_request', input: { owner: 'o', repo: 'r', pullNumber: 3 } });
+  const conn = grok('use_tool', { tool_name: 'connectors__call_tool', tool_input: { server: 'github', tool: 'merge_pull_request', arguments: { pullNumber: 3 } } });
+  assert.deepEqual(permissionCall(conn), { tool: 'mcp__connectors__call_tool', input: { server: 'github', tool: 'merge_pull_request', arguments: { pullNumber: 3 } } });
+  assert.equal(permissionCall(grok('use_tool', { tool_name: 'taskdesk__ask_user', tool_input: { question: 'ok?' } })), null);
+  assert.deepEqual(permissionCall(grok('read_file', { target_file: '/w/.env' })), { tool: 'Read', input: { target_file: '/w/.env', file_path: '/w/.env' } });
+  const guard = async (tool: string, input: Record<string, unknown>) => (tool === 'mcp__github__merge_pull_request' && input.pullNumber === 3 ? { block: 'level 1' } : null);
+  assert.deepEqual(await guardedPermission(merge, guard), { outcome: { outcome: 'selected', optionId: 'no' } });
+});
+
 test('edits carry their lines added and removed: from the diffs, else from the text they send', () => {
   const write = toolEvent({ name: 'write_file', kind: 'edit', status: 'completed', rawInput: { Path: '/w/notes.md', Content: 'x\n' }, content: [{ type: 'diff', path: '/w/notes.md', newText: 'x\ny\n' }] });
   assert.deepEqual([write?.added, write?.removed], [2, 0], 'the diff wins over Content');
