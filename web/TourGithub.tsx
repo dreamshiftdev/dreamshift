@@ -20,7 +20,7 @@ import { TourSignIn } from './TourSignIn.tsx';
 import { TourMore } from './TourChoice.tsx';
 import { Button, Shimmer, StatusMark } from './ui.tsx';
 import { reserveLoginTab } from './tourSignIn.ts';
-import { useT } from './i18n.ts';
+import { serverText, useT } from './i18n.ts';
 import { isTyping } from './typing.ts';
 
 /** GitHub's page to install Dreamshift's GitHub App and pick the repositories (or change them later). A person's own app
@@ -203,7 +203,7 @@ export function ConnectGithub({ onKeys, onLogin, here = false }: { onKeys: (on: 
           {tr('Use a terminal')}
         </Button>
       </TourMore>
-      {note && <p className="tm-note">{note}</p>}
+      {note && <p className="tm-note">{serverText(note)}</p>}
       {ghReady && toolList}
     </div>
   );

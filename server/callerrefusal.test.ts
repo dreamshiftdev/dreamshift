@@ -18,6 +18,7 @@ const { Router, json } = await import('./routes/router.ts');
 const mobileRoute = await import('./routes/mobile.ts');
 const { PHONE_PERSON_ONLY } = await import('./mobile.ts');
 const { RELAY_REFUSAL } = await import('./identity.ts');
+const { serverTextIn } = await import('../web/i18n/server.ts');
 
 after(() => fs.rmSync(data, { recursive: true, force: true }));
 
@@ -77,4 +78,12 @@ test('phone pairing, which sets its own headers, explains the refusal too', asyn
 
 test('any other unknown caller gets the plain refusal', async () => {
   for (const owner of [undefined, 4321]) assert.deepEqual((await ask(owner)).answers[0].body, { error: REFUSED, code: 'x' });
+});
+
+test('the refusal and its reason are both translated', () => {
+  for (const lang of ['de', 'es', 'fr'] as const) {
+    const shown = serverTextIn(lang, `${REFUSED} ${RELAY_REFUSAL}`);
+    assert.ok(shown.startsWith(serverTextIn(lang, REFUSED)) && serverTextIn(lang, REFUSED) !== REFUSED, shown);
+    assert.ok(!shown.includes(RELAY_REFUSAL) && shown.includes('TASKDESK_LOCAL_CALLERS=off'), shown);
+  }
 });

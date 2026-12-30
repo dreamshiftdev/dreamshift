@@ -789,5 +789,10 @@ export const DE_SERVER: Record<string, string> = {
   "Dreamshift turns off Grok Build’s telemetry, error reports and auto-updates.": "Dreamshift schaltet bei Grok Build Telemetrie, Fehlerberichte und automatische Updates aus.",
   "Dreamshift turns off Muse Code’s contributor mode, which trains on what you send.": "Dreamshift schaltet bei Muse Code den Contributor-Modus aus, der mit deinen Eingaben trainiert.",
   "Dreamshift turns off goose’s telemetry.": "Dreamshift schaltet bei goose die Telemetrie aus.",
-  "Dreamshift turns off Qwen Code’s usage statistics.": "Dreamshift schaltet bei Qwen Code die Nutzungsstatistiken aus."
+  "Dreamshift turns off Qwen Code’s usage statistics.": "Dreamshift schaltet bei Qwen Code die Nutzungsstatistiken aus.",
+  "{why} Dreamshift took this for an agent’s call: it came through a connection of root, as everything from Windows does on WSL. To try it on a throwaway dev instance, start that with TASKDESK_LOCAL_CALLERS=off (docs/windows-wsl.md).": "{why} Dreamshift hielt das für den Aufruf eines Agenten: Er kam über eine Verbindung von root, wie unter WSL alles aus Windows. Zum Ausprobieren auf einer Wegwerf-Entwicklungsinstanz starte diese mit TASKDESK_LOCAL_CALLERS=off (docs/windows-wsl.md).",
+  "The sign-in is the person’s own.": "Anmelden kann sich nur die Person selbst.",
+  "The GitHub sign-in is the person's own: put the command on a card instead.": "Bei GitHub anmelden kann sich nur die Person selbst: Leg den Befehl stattdessen auf eine Karte.",
+  "Browser sign-in is unavailable here. Use an OpenRouter API key.": "Die Anmeldung im Browser ist hier nicht verfügbar. Nutze einen OpenRouter-API-Schlüssel.",
+  "Only the person connects and uses their phone app, never an agent.": "Nur die Person verbindet und nutzt ihre Handy-App, nie ein Agent."
 };

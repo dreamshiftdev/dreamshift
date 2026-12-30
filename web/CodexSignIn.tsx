@@ -13,7 +13,7 @@ import { buttonClass } from './ui/classes.ts';
 import { Embedded } from './surface.tsx';
 import { CopySignInLink } from './CopySignInLink.tsx';
 import { I } from './icons.tsx';
-import { useT } from './i18n.ts';
+import { serverText, useT } from './i18n.ts';
 
 type LoopbackOAuthApi = {
   loopbackOAuthStart?: (provider: string, port?: number) => Promise<{ redirect: string } | null>;
@@ -331,7 +331,7 @@ export function useCodexSignIn(onConnected: (provider: ProviderStatus) => void, 
         )}
         {error && (
           <Notice tone="danger" inline>
-            {error}
+            {serverText(error)}
           </Notice>
         )}
         <div className="dialog-bar">

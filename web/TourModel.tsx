@@ -396,7 +396,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
             </div>
           </TourMore>
         )}
-        {note && <p className="tm-note" role="status">{note}</p>}
+        {note && <p className="tm-note" role="status">{serverText(note)}</p>}
         {wizardEl}
       </div>
     );
@@ -561,7 +561,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
       )}
 
       {term && <div className="tm-term"><TerminalPane key={term.id} spec={term} onClose={() => setTerm(null)} /></div>}
-      {note && <p className="tm-note" role="status">{note}</p>}
+      {note && <p className="tm-note" role="status">{serverText(note)}</p>}
     </div>
   );
 }
