@@ -105,6 +105,8 @@ test('a diff of a file whose name git quotes is read under its real name', () =>
   const plus = ['diff --git a/x.md b/x.md', '+++ b/x.md', '@@ -0,0 +1,2 @@', '+++ not a header', '+two'].join('\n')
   assert.deepEqual([...parseDiff(plus).keys()], ['x.md'])
   assert.deepEqual([...parseDiff(plus).get('x.md').values()], ['++ not a header', 'two'])
+  const deleted = ['diff --git a/old.txt b/old.txt', 'deleted file mode 100644', '--- a/old.txt', '+++ /dev/null', '@@ -1 +0,0 @@', '-old'].join('\n')
+  assert.deepEqual([...parseDiff(deleted).keys()], [])
 })
 
 test('a diff is checked on its added lines only', () => {
@@ -192,6 +194,35 @@ test('CLI: staged diff, commit message and deny-add', () => {
   assert.equal(run(['msg', msg]).status, 0)
   fs.writeFileSync(msg, `Fix for ${FAKE_TS_IP}\n`)
   assert.equal(run(['msg', msg]).status, 1)
+})
+
+test('CLI staged checks names for renamed, empty and binary files', () => {
+  for (const kind of ['renamed', 'empty', 'binary']) {
+    const dir = repo()
+    try {
+      const g = (...args) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, encoding: 'utf8' })
+      fs.writeFileSync(path.join(dir, 'safe.txt'), 'safe\n')
+      g('add', '-A')
+      g('commit', '-q', '-m', 'base')
+
+      const name = `srv-${FAKE_TS_IP}-${kind}${kind === 'binary' ? '.png' : '.txt'}`
+      if (kind === 'renamed') g('mv', 'safe.txt', name)
+      else {
+        fs.writeFileSync(path.join(dir, name), kind === 'binary' ? Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]) : '')
+        g('add', name)
+      }
+
+      const r = spawnSync(process.execPath, [CLI, 'staged'], {
+        cwd: dir,
+        env: { ...process.env, TASKDESK_PRIVATE_DENYLIST: path.join(dir, 'none.txt') },
+        encoding: 'utf8',
+      })
+      assert.equal(r.status, 1, `${kind} file name should be scanned`)
+      assert.ok(r.stderr.includes(`${name} (file name):`), r.stderr)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }
 })
 
 test('a Signed-off-by trailer is not scanned: it names the author git records anyway', () => {
