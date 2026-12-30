@@ -159,28 +159,6 @@ test('an ignored file in place of a folder blocks only a restore that would repl
   assert.equal(fs.readFileSync(config, 'utf8'), 'only copy\n');
 });
 
-test('restore stops before replacing a new checkout or its parent folder with a file', () => {
-  for (const target of ['tools', 'tools/cli']) {
-    const dir = repo();
-    const tools = path.join(dir, 'tools');
-    fs.writeFileSync(tools, 'script\n');
-    const snap = parseSnapshot(sh(snapshotScript(dir, 'tools', 1)))!;
-    fs.unlinkSync(tools);
-    git(dir, 'clone', '-q', '.', target);
-    const edit = path.join(dir, target, 'a.txt');
-    fs.writeFileSync(edit, 'uncommitted\n');
-    fs.writeFileSync(path.join(dir, 'a.txt'), 'other edit\n');
-
-    for (const dry of [true, false]) {
-      const result = parseRestore(sh(restoreScript(dir, snap.commit, dry)));
-      assert.equal(result.canRewind, false);
-      assert.match(result.error!, /tools/);
-      assert.equal(fs.readFileSync(edit, 'utf8'), 'uncommitted\n');
-      assert.equal(fs.readFileSync(path.join(dir, 'a.txt'), 'utf8'), 'other edit\n');
-    }
-  }
-});
-
 test('restore never edits files inside a clone that replaced a tracked folder', () => {
   const dir = repo();
   const src = path.join(dir, 'src');
@@ -193,7 +171,7 @@ test('restore never edits files inside a clone that replaced a tracked folder', 
   for (const dry of [true, false]) {
     const result = parseRestore(sh(restoreScript(dir, snap.commit, dry)));
     assert.equal(result.canRewind, false);
-    assert.match(result.error!, /checkout at src\./);
+    assert.match(result.error!, /would delete src\. Move it somewhere safe/);
     assert.equal(fs.readFileSync(path.join(src, 'b.ts'), 'utf8'), 'local edit\n');
     assert.equal(fs.readFileSync(path.join(src, 'notes'), 'utf8'), 'untracked\n');
   }

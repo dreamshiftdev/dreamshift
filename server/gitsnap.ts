@@ -99,7 +99,7 @@ export function restoreScript(top: string, commit: string, dry: boolean, dir = t
     `    parent="\${parent}\${rest%%/*}"`,
     // A link in the way is replaced separately. Never inspect its target.
     `    [ -L "$parent" ] && continue 2`,
-    `    if [ -e "$parent/.git" ]; then printf '${MARK} checkout %q\\n' "$parent"; exit 0; fi`,
+    `    if [ -e "$parent/.git" ]; then printf '${MARK} blocked %q\\n' "$parent"; exit 0; fi`,
     `    parent="$parent/" rest="\${rest#*/}"`,
     `  done`,
     // A newly ignored file looks missing. checkout-index -f would overwrite it at the same path.
@@ -159,8 +159,6 @@ export function parseRestore(out: string): Restore {
   const ls = lines(out);
   if (ls.includes('gone')) return { canRewind: false, error: 'The snapshot of the code for this message is gone (its git refs were removed).' };
   if (ls.includes('nogit')) return { canRewind: false, error: 'The chat\'s folder is no longer a git checkout.' };
-  const checkout = ls.find((l) => l.startsWith('checkout '));
-  if (checkout) return { canRewind: false, error: `Restoring the code would change files in the Git checkout at ${checkout.slice(9)}. Move it somewhere safe and try again.` };
   const blocked = ls.find((l) => l.startsWith('blocked '));
   if (blocked) return { canRewind: false, error: `Restoring the code would delete ${blocked.slice(8)}. Move it somewhere safe and try again.` };
   const failed = ls.find((l) => l.startsWith('failed'));
