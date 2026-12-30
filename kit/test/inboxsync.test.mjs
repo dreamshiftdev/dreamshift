@@ -1502,10 +1502,13 @@ test('readMail: an image named many times stays a cid: address (no copy per ment
   const mail = (id, html, n) => ({ id, payload: { mimeType: 'multipart/related', parts: [{ mimeType: 'text/html', body: { data: b64(html) } }, ...Array.from({ length: n }, (_, k) => img(k, 399_000))] } })
   const unnamed = mail('unnamed', '<img src="cid:c0">', 1)
   delete unnamed.payload.parts[1].filename
+  const embedded = mail('embedded', '<img src="cid:c0">', 1)
+  embedded.payload.parts[1].body = { data: '-_8=', size: 2 }
   const thread = { messages: [
     mail('evil', '<img src="cid:c0">'.repeat(1000), 1),
     mail('news', Array.from({ length: 6 }, (_, k) => `<img src="cid:c${k}">`).join(''), 6),
     unnamed,
+    embedded,
   ] }
   const fetched = []
   const fetcher = async url => {
@@ -1522,6 +1525,8 @@ test('readMail: an image named many times stays a cid: address (no copy per ment
   assert.ok(!news.html.includes('cid:') && news.html.split('data:image/png;base64,').length === 7)
   assert.equal(r.messages[2].html, '<img src="data:image/png;base64,' + data + '">')
   assert.deepEqual(r.messages[2].files, [])
+  assert.equal(r.messages[3].html, '<img src="data:image/png;base64,+/8=">')
+  assert.ok(!fetched.some(p => p.includes('/embedded/')))
 
   const pair = mail('pair', '<img src="cid:c1"><img src="cid:c10">', 0)
   const [body] = pair.payload.parts

@@ -91,8 +91,8 @@ export function extract({ tasks, eventsOf, person = null, since, until = Date.no
       last = null;
     }
     // A card still open at the end is a blocker too.
-    const lastStop = [...evs].reverse().find((e) => (e.kind === 'ask' && !e.proposal && !notForPerson(e)) || isPerson(e));
-    if (lastStop?.kind === 'ask' && lastStop.at >= since && lastStop.at <= until) {
+    const lastStop = [...evs].reverse().find((e) => ((e.kind === 'ask' || e.kind === 'done') && !e.proposal && !notForPerson(e)) || isPerson(e));
+    if (lastStop?.kind === 'ask' && !lastStop.answered && !lastStop.closed && lastStop.at >= since && lastStop.at <= until) {
       episodes.push({ ...base, type: 'ask-open', at: lastStop.at, question: short(lastStop.question), options: (lastStop.options ?? []).map((o) => o.label) });
     }
   }
@@ -116,7 +116,12 @@ export function readData(data, extraEventDirs = []) {
       for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
         if (!line) continue;
         let e; try { e = JSON.parse(line); } catch { continue; }
-        if (e.patch) { const o = list.get(e.patch); if (o) Object.assign(o, e.fields); continue; }
+        if (e.patch) {
+          const o = list.get(e.patch);
+          if (o) Object.assign(o, e.fields);
+          if (o && Array.isArray(e.unset)) for (const k of e.unset) delete o[k];
+          continue;
+        }
         if (e.id && e.at) list.set(e.id, e);
       }
       byTask.set(id, list);

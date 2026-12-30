@@ -73,6 +73,18 @@ test('an older login with no pinned endpoint never sends its refresh token over 
   assert.equal(tokenCalls.length, before, 'nothing sent')
 })
 
+test('a query the authorization endpoint already has stays in the sign-in link', async () => {
+  const url = 'https://query.example.com/mcp'
+  const file = path.join(KIT, 'connectors.json')
+  const before = fs.readFileSync(file, 'utf8')
+  fs.writeFileSync(file, JSON.stringify({ connectors: { query: { type: 'http', url, oauthClient: { id: 'app' } } } }))
+  const s = await gw.startLogin('query', { f: async u => new URL(String(u)).pathname.startsWith('/.well-known/oauth-authorization-server') ? Response.json({ authorization_endpoint: 'https://query.example.com/authorize?p=signin', token_endpoint: 'https://query.example.com/token' }) : new Response('', { status: 404 }) })
+  fs.writeFileSync(file, before)
+  const q = new URL(s.url).searchParams
+  assert.equal(q.get('p'), 'signin')
+  assert.equal(q.get('client_id'), 'app')
+})
+
 test('safeTokenEndpoint: https anywhere, http on this machine only', () => {
   assert.equal(gw.safeTokenEndpoint('https://a.example.com/token'), true)
   assert.equal(gw.safeTokenEndpoint('http://127.0.0.1:8080/token'), true)

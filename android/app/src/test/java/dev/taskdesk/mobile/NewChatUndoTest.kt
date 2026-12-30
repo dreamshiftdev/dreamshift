@@ -54,7 +54,7 @@ class NewChatUndoTest {
         throw AssertionError("timed out: $what")
     }
 
-    private fun handOver(events: String): Pair<Store, List<String>> {
+    private fun handOver(events: String, workArrived: Boolean = false): Pair<Store, List<String>> {
         val asked = Collections.synchronizedList(mutableListOf<String>())
         val json = mapOf("Content-Type" to "application/json")
         val s = LocalHttpStub { req ->
@@ -62,6 +62,7 @@ class NewChatUndoTest {
             when {
                 req.method == "POST" && req.path == "/api/tasks" -> LocalHttpStub.Action.Reply(200, json, """{"id":"t1","title":"Water the plants","status":"working"}""")
                 req.path.startsWith("/api/tasks/t1/events") -> LocalHttpStub.Action.Reply(200, json, """{"events":$events}""")
+                workArrived && req.path == "/api/tasks/t1/undo-create" -> LocalHttpStub.Action.Reply(409, json, """{"error":"The chat has work in it now. Delete it from its menu."}""")
                 req.path.startsWith("/api/tasks/t1/") -> LocalHttpStub.Action.Reply(200, json, "{}")
                 req.path.startsWith("/api/tasks") -> LocalHttpStub.Action.Reply(200, json, "[]")
                 else -> LocalHttpStub.Action.Reply(404, json, "{}")
@@ -79,8 +80,15 @@ class NewChatUndoTest {
     @Test fun undoOfAHandedOverToDoDeletesItsNewChat() {
         val (store, asked) = handOver("""[{"id":"u1","kind":"user","text":"Water the plants"}]""")
         store.toast.value!!.undo!!()
-        waitFor("the chat is deleted") { "/api/tasks/t1/delete" in asked }
-        assertTrue("/api/tasks/t1/stop" in asked)
+        waitFor("the chat is deleted") { "/api/tasks/t1/undo-create" in asked }
+        assertEquals(listOf("/api/tasks", "/api/tasks/t1/undo-create"), asked)
+    }
+
+    @Test fun undoKeepsWorkThatArrivedAfterTheRead() {
+        val (store, asked) = handOver("[]", workArrived = true)
+        store.toast.value!!.undo!!()
+        waitFor("the refusal") { store.toast.value?.text?.contains("has work in it now") == true }
+        assertEquals(listOf("/api/tasks", "/api/tasks/t1/undo-create"), asked)
     }
 
     @Test fun undoKeepsAChatThatAlreadyHasWork() {
@@ -88,7 +96,7 @@ class NewChatUndoTest {
         store.toast.value!!.undo!!()
         waitFor("the toast says why") { store.toast.value?.text?.startsWith("Can't undo") == true }
         assertEquals("Can't undo: Handed “Water the plants” to an agent. The chat has work in it now. Delete it from its menu.", store.toast.value!!.text)
-        assertTrue(asked.none { it.endsWith("/delete") })
+        assertEquals(listOf("/api/tasks"), asked)
     }
 
     private fun stub(asked: MutableList<String>, events: String) = LocalHttpStub { req ->
@@ -113,7 +121,7 @@ class NewChatUndoTest {
         store.newTask("Plan the trip", "~", null) {}
         waitFor("the toast") { store.toast.value?.undo != null && store.toast.value!!.text.startsWith("Started the new chat") }
         store.toast.value!!.undo!!()
-        waitFor("the chat is deleted") { asked.any { it.endsWith("/delete") } }
+        waitFor("the chat is deleted") { asked.any { it.endsWith("/undo-create") } }
         waitFor("the text is back") { store.waitingDrafts.value.any { it.text == "Plan the trip" } }
         // One event, taken once: an activity made again (dark mode) does not open New chat a second time.
         assertTrue(store.newChatAgain.tryReceive().isSuccess)

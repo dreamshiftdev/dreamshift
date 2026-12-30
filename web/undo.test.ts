@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { chatWentOn, makeHistory, quiet, quote, record, recordCant, history, samePick, undoable, undoLast, undoNewChat, UNDO_MAX } from "./undo.ts";
+import { chatWentOn } from "../shared/items/chatwenton.ts";
+import { makeHistory, quiet, quote, record, recordCant, history, samePick, undoable, undoLast, undoNewChat, UNDO_MAX } from "./undo.ts";
 import { FORKED_FROM, forkedFromNote } from "../shared/items/noteitem.ts";
 import { clip } from "../shared/text/clip.ts";
 
@@ -100,7 +101,7 @@ test("undoNewChat: Z on a new chat deletes it without new steps, and refuses onc
   // Like web/api.ts: each call records its own step when it starts (undoapi.ts withUndo).
   const calls = (chat: { kind: string }[]) => ({
     events: async () => chat,
-    action: async (id: string, a: "stop" | "delete") => {
+    action: async (id: string, a: "undo-create") => {
       recordCant(a, "the api's own step");
       done.push(`${a} ${id}`);
     },
@@ -114,10 +115,10 @@ test("undoNewChat: Z on a new chat deletes it without new steps, and refuses onc
     await undoNewChat("t1", calls([{ kind: "user" }]), removeChat);
   });
   assert.equal((await undoLast()).ok, true);
-  assert.deepEqual(done, ["remove t1", "stop t1", "delete t1"]);
+  assert.deepEqual(done, ["remove t1", "undo-create t1"]);
   assert.equal(history.size(), 0, "no Stopped the agent or Deleted a chat step");
   await assert.rejects(undoNewChat("t2", calls([{ kind: "user" }, { kind: "assistant" }]), removeChat), /has work in it now/);
-  assert.deepEqual(done, ["remove t1", "stop t1", "delete t1"]);
+  assert.deepEqual(done, ["remove t1", "undo-create t1"]);
 });
 
 test("undo: a setting picked with the value it has already records no step (samePick)", () => {

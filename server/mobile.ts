@@ -385,7 +385,7 @@ const RESULT_MAX = 1500;
 
 const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'restore', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-flush', 'stack-close', 'stack-ask',
   // One chat only. routes/tasks.ts checks its normal write right per action and handover.ts checks the owner.
-  'delete', 'rewind-preview', 'rewind', 'fork', 'side', 'context', 'slash', 'handover',
+  'delete', 'undo-create', 'rewind-preview', 'rewind', 'fork', 'side', 'context', 'slash', 'handover',
   // A Bot from the phone (docs/bots.md): its settings and End Bot, work list and routines.
   // The task route checks 'reply' for work, 'schedule' for the routines, just as on the web.
   'bot', 'rename', 'pause-job', 'resume-job', 'run-job', 'work', 'schedule-title', 'unschedule',

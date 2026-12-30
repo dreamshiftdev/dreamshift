@@ -506,7 +506,7 @@ describe('service: multiplayer', () => {
     const r = await as('ann@taskdesk.invalid', 'POST', '/api/tasks/bobt/rename', { title: 'Hijacked' });
     assert.equal(r.status, 403);
     assert.equal(r.json().error, 'Only Bob can rename this chat.');
-    for (const a of ['archive', 'delete', 'remind', 'unschedule', 'model', 'place', 'restore']) assert.equal((await as('ann@taskdesk.invalid', 'POST', `/api/tasks/bobt/${a}`, {})).status, 403, a);
+    for (const a of ['archive', 'delete', 'undo-create', 'remind', 'unschedule', 'model', 'place', 'restore']) assert.equal((await as('ann@taskdesk.invalid', 'POST', `/api/tasks/bobt/${a}`, {})).status, 403, a);
     assert.equal((await as('ann@taskdesk.invalid', 'POST', '/api/tasks/bobt/terminal', {})).status, 403);
     // Dev servers (also reachable from the phone apps): only the task's owner lists, starts or stops them.
     assert.equal((await as('ann@taskdesk.invalid', 'GET', '/api/tasks/bobt/devservers')).status, 403);

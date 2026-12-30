@@ -4,6 +4,7 @@
 // sample tasks are web/demo.json, the same file the phone apps' demo (ios/Dreamshift/Demo.swift, Android's Demo.kt)
 // and the welcome tour's practice (web/practice.ts) read, so the demo looks the same everywhere. Pure rules here
 // (tested in demo.test.ts); web/demomode.ts puts them between the app and the network.
+import { chatWentOn, type ChatLike } from '../shared/items/chatwenton.ts';
 import data from './demo.json' with { type: 'json' };
 import { t as tr } from './i18n.ts';
 import { matches } from './search.ts';
@@ -534,7 +535,11 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
     case 'restore':
       Object.assign(t, { status: 'input', pending: t.pending ?? 'done', archivedAt: null, remindAt: null });
       break;
+    case 'undo-create':
     case 'delete':
+      if (p[3] === 'undo-create' && chatWentOn(list as ChatLike[]))
+        return { status: 409, body: { error: tr('The chat has work in it now. Delete it from its menu.') } };
+      delete s.workUntil[id];
       s.tasks = s.tasks.filter((x) => x !== t);
       delete s.events[id];
       return ok();

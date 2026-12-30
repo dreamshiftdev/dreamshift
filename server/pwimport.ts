@@ -649,6 +649,7 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
         const card: NonNullable<Raw['card']> = {};
         const extra: NonNullable<Raw['extra']> = [];
         let files = false;
+        let passkeys = false;
         const sections = arr(details.sections).map((s) => arr(obj(s).fields).map(obj));
         // Card fields only on a card: an identity's address stays its own field.
         const isCard = it.categoryUuid === '002' || sections.some((fs) => fs.some((f) => { const v = valueOf(f.value); return v.key === 'creditCardNumber' && !!str(v.value).trim(); }));
@@ -657,6 +658,7 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
             const { key, value } = valueOf(f.value);
             const id = str(f.id);
             if (key === 'file') { files = true; continue; }
+            if (key === 'passkey') { passkeys = true; continue; }
             if (key === 'totp' && !totp) totp = str(value);
             else if (isCard && key === 'creditCardNumber') card.number = str(value);
             else if (isCard && key === 'monthYear' && /expir/i.test(id + str(f.title))) card.expiry = str(value);
@@ -670,6 +672,7 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
           }
         }
         if (files) out.lack(NO_FILES);
+        if (passkeys) out.lack(NO_PASSKEY);
         out.add({
           kind: isCard ? 'card' : it.categoryUuid === '003' ? 'note' : 'login',
           title: str(overview.title),

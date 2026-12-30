@@ -183,7 +183,7 @@ test("Z keeps the chat of the computer's fix once it has an answer", async () =>
   evs = [{ kind: "user" }];
   await run();
   assert.equal((await undoLast()).ok, true);
-  assert.deepEqual(calls, ["remove f1", "stop f1", "delete f1"]);
+  assert.deepEqual(calls, ["remove f1", "undo-create f1"]);
 });
 
 test("Z on the setup chat just started deletes it", async () => {
@@ -196,7 +196,7 @@ test("Z on the setup chat just started deletes it", async () => {
   };
   await startChatWithUndo("Opened the setup chat", async () => ({ id: "s1" }), setupCalls, removeChat);
   assert.equal((await undoLast()).ok, true);
-  assert.deepEqual(calls, ["remove s1", "stop s1", "delete s1"]);
+  assert.deepEqual(calls, ["remove s1", "undo-create s1"]);
   // The setup chat that was already working (no new one) is never deleted.
   calls.length = 0;
   await startChatWithUndo("Opened the setup chat", async () => ({ id: "s0", reused: true }), setupCalls, removeChat);

@@ -2151,8 +2151,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             val why = try {
                 if (NewChatUndo.wentOn(api.events(id))) tr("The chat has work in it now. Delete it from its menu.")
                 else {
-                    runCatching { api.action(id, "stop") }
-                    api.action(id, "delete")
+                    api.action(id, "undo-create")
                     null
                 }
             } catch (e: ApiException) {

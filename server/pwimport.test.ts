@@ -445,6 +445,32 @@ test('1Password 1PUX: a second 2FA code of an item is kept in the notes', () => 
   assert.deepEqual(r.items.map((i) => [i.totp, i.notes]), [[work, `a note\nHome: ${home}`]]);
 });
 
+test('1Password 1PUX: passkeys warn without leaking metadata into notes (#8874)', () => {
+  const item = {
+    uuid: 'it1', state: 'active', categoryUuid: '001',
+    overview: { title: 'GitHub', url: 'https://github.com' },
+    details: {
+      loginFields: [
+        { value: 'alice', id: '', name: 'username', fieldType: 'T', designation: 'username' },
+        { value: 'fake-pw', id: '', name: 'password', fieldType: 'P', designation: 'password' },
+      ],
+      notesPlain: 'keep this note',
+      sections: [{
+        title: '',
+        fields: [{
+          title: 'passkey',
+          id: 'passkey_1',
+          value: { passkey: { key_type: 'ecdsa', user_handle: 'u1', credential_id: 'cred-123', rp_id: 'github.com', user_name: 'alice' } },
+        }],
+      }],
+    },
+  };
+  const r = read('x.1pux', zip({ 'export.data': JSON.stringify({ accounts: [{ vaults: [{ attrs: { name: 'Private' }, items: [item] }] }] }) }), 'onepassword-1pux');
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0].notes, 'keep this note');
+  assert.match(r.warnings.join('\n'), /^1 item came in without its passkey/);
+});
+
 test('CSV: a file Excel saved again on Windows keeps its ü, ß and €', () => {
   const csv = 'name,url,username,password\r\nBank,https://bank.example,jürgen,Müller-ß€1\r\n';
   // "CSV (Comma delimited)" is Windows-1252, "Unicode Text" UTF-16 with a byte order mark.

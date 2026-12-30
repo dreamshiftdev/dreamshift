@@ -402,8 +402,7 @@ final class Store: ObservableObject {
         let cant = { (why: String) in self.show(tr("Can't undo: {what}. {why}", ["what": what, "why": why]), undo: nil, reopen: nil, icon: "exclamationmark.circle") }
         do {
             if NewChatUndo.wentOn(try await api.events(id)) { return cant(tr("The chat has work in it now. Delete it from its menu.")) }
-            _ = try? await api.action(id, "stop")
-            try await api.action(id, "delete")
+            try await api.action(id, "undo-create")
         } catch APIError.http(404, _) {
             return cant(tr("The chat is gone already."))
         } catch {

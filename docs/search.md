@@ -15,7 +15,11 @@ overlap on the server). `ios/Dreamshift/SearchMatch.swift` and
 - **fold(text)** ignores case and accents. Unicode NFD with the combining accents (U+0300 to U+036F) taken off,
   plus the letters that do not come apart: ß/ẞ → ss, æ → ae, œ → oe, ø → o, ł → l, đ/ð → d, þ → th, ı/İ → i,
   final ς → σ, the apostrophes ’/ʼ → ', and the Lao and Thai letters keyboards also type as two (ຳ, ໜ, ໝ, ำ; with a
-  tone mark in either order). Then lower case. Every whitespace becomes a plain space. Kana voicing marks stay as
+  tone mark in either order). In every script, digits fold to ASCII digits (Persian ۱۴۰۴, Arabic-Indic ٢٠٢٦ and
+  Devanagari ४ as 1404, 2026 and 4), and invisible format characters (zero-width non-joiner and joiner, bidi marks,
+  the soft hyphen) and the Arabic tatweel ـ drop. On top, a small Arabic-script block: the vowel and hamza marks
+  (U+064B to U+065F, U+0670) drop like accents, and the letters Arabic and Persian keyboards type differently fold
+  to one (ی and ى → ي, ک → ك, ة → ه). Then lower case. Every whitespace becomes a plain space. Kana voicing marks stay as
   they are. Modern Hangul syllables stay whole: canonically equivalent decomposed jamo are composed so NFC and NFD
   forms match. `foldMap` keeps the way back to the original text, so a highlight lands on the original letters (the
   "ss" of "ß" marks the ß).

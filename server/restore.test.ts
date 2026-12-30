@@ -82,3 +82,25 @@ test('undo of a reminder split off from a scheduled chat deletes the chat it mad
     assert.equal(store.getTask(newTaskId), undefined, undo);
   }
 });
+
+test('Undo of a new chat keeps an answer that arrived after the client checked (#8962)', async () => {
+  const { undoNewChat } = await import('../web/undo.ts');
+  const { id } = store.createTask({ prompt: 'First', cwd: dir, model: 'opus' });
+  store.addEvent(id, { kind: 'user', by: 'person', mode: 'continue', text: 'First' });
+  const calls = {
+    events: async () => {
+      const snapshot = store.getEvents(id);
+      store.addEvent(id, { kind: 'assistant', text: 'Finished' });
+      return snapshot;
+    },
+    action: async (taskId: string, action: string) => {
+      const res = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${taskId}/${action}`, {});
+      if (res.status !== 200) throw new Error((res.body as { error: string }).error);
+    },
+  };
+  await assert.rejects(undoNewChat(id, calls, (_, run) => run()), /has work in it now/);
+  assert.ok(store.getTask(id));
+  assert.equal(store.getEvents(id).at(-1)?.kind, 'assistant');
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/delete`, {})).status, 200);
+  assert.equal(store.getTask(id), undefined);
+});

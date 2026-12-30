@@ -76,6 +76,7 @@ import { claudeCodeReply } from '../movedsignin.ts';
 import { clip } from '../../shared/text/clip.ts';
 import { linkedLabels } from '../channels.ts';
 import { doneReportOf, pickedDoneOf, withItems } from '../../shared/items/chatitem.ts';
+import { chatWentOn } from '../../shared/items/chatwenton.ts';
 import { forkedFromNote } from '../../shared/items/noteitem.ts';
 import { answerEvents } from '../eventsroute.ts';
 
@@ -360,6 +361,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'resume';
     case 'retitle': // a new name for the task: what Rename may do
       return 'rename';
+    case 'undo-create':
+      return 'delete';
     case 'rename':
     case 'delete':
     case 'command':
@@ -2402,7 +2405,10 @@ export function register(router: Router) {
           updateTask(task.id, { title });
           return json(res, 200, { ok: true });
         }
-        if (action === 'delete') {
+        if (action === 'delete' || action === 'undo-create') {
+          // Work can arrive after the app checked. Keep this check and the deletion in the same turn.
+          if (action === 'undo-create' && chatWentOn(getEvents(task.id)))
+            return json(res, 409, { error: 'The chat has work in it now. Delete it from its menu.' });
           stop(task.id);
           deleteTask(task.id);
           dropMcpToken(task.id);

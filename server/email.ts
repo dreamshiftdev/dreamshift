@@ -424,7 +424,9 @@ const smtpClient = async (sec: Secret) => {
 
 /** Plain words for a failed sign-in (never the password, never the server's whole answer). */
 function why(e: unknown, what: 'IMAP' | 'SMTP'): Error {
-  const err = e as Error & { authenticationFailed?: boolean; responseCode?: number; code?: string };
+  const err = e as Error & { authenticationFailed?: boolean; serverResponseCode?: string; responseCode?: number; code?: string };
+  // 454: SMTP's temporary sign-in failure (RFC 4954).
+  if (TEMPORARY.includes(err.serverResponseCode ?? '') || err.responseCode === 454) return new Error(`The ${what} server cannot sign in right now. This is not about the password: try again in a few minutes.`);
   if (err.authenticationFailed || err.responseCode === 535 || err.code === 'EAUTH') return new Error(`The mailbox refused the password (${what}). Use an app password: your provider makes one in its security settings.`);
   if (err.code === 'ENOTFOUND' || err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT' || err.code === 'ESOCKET') return new Error(`Dreamshift cannot reach the ${what} server (${err.code}). Check its name and port.`);
   if (err.code === 'EINTERNAL') return new Error(`The ${what} server is on this server's own network. Use your provider's mail server.`);

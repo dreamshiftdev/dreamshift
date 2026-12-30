@@ -1526,10 +1526,10 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
           const chunks = splitCid(html, `cid:${img.cid}`)
           const n = chunks.length - 1
           // An image that would not fit stays a cid: address and is not fetched (Gmail's size is the decoded size).
-          if (!n || !img.id || img.size > MAX_INLINE || budget <= 0 || n * Math.ceil((img.size * 4) / 3) > room) continue
+          if (!n || (!img.id && !img.data) || img.size > MAX_INLINE || budget <= 0 || n * Math.ceil((img.size * 4) / 3) > room) continue
           budget--
           try {
-            const att = await get(`/messages/${encodeURIComponent(m.id)}/attachments/${encodeURIComponent(img.id)}`)
+            const att = img.id ? await get(`/messages/${encodeURIComponent(m.id)}/attachments/${encodeURIComponent(img.id)}`) : img
             const data = String(att.data ?? '').replace(/-/g, '+').replace(/_/g, '/')
             const address = `data:${img.mime};base64,${data}`
             if (data.length > Math.ceil((MAX_INLINE * 4) / 3) + 4 || n * address.length > room) continue

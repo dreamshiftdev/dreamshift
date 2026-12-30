@@ -20,6 +20,23 @@ final class PhoneConnectionTests: XCTestCase {
     }
 
     @MainActor
+    func testUndoOfANewChatKeepsItWhenWorkArrivedSinceTheRead() async throws {
+        let posts = Locked([String]())
+        let server = try LocalHTTPStub { req in
+            let json = ["Content-Type": "application/json"]
+            if req.method == "GET" { return .reply(status: 200, headers: json, body: "[]") }
+            posts.withLock { $0.append(req.path) }
+            return .reply(status: 409, headers: json, body: #"{"error":"The chat has work in it now. Delete it from its menu."}"#)
+        }
+        defer { server.stop() }
+        let store = Store()
+        store.pairing = Pairing(host: "127.0.0.1", port: server.port, token: String(repeating: "b", count: 32))
+        await store.undoNewChat("Started a chat", "t1") { XCTFail("Undo should have been refused") }
+        XCTAssertEqual(posts.value, ["/api/tasks/t1/undo-create"])
+        XCTAssertTrue(store.flash?.text.contains("has work in it now") == true)
+    }
+
+    @MainActor
     func testFindKeepsAReplyPolledWhileTheWholeChatLoads() async throws {
         let started = Locked(false), release = DispatchSemaphore(value: 0)
         let server = try LocalHTTPStub(concurrent: true) { req in
