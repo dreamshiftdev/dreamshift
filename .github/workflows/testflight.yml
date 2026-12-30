@@ -41,7 +41,7 @@ on:
         default: false
   # The hourly build also retries the latest app change if GitHub dropped its previous run:
   # "The job was not acquired by Runner of type hosted even after multiple attempts", which happens after about an hour
-  # in the queue while the organization's 5 macOS runners are busy). The job "decide" checks whether to build.
+  # in the queue while the organization's 5 macOS runners are busy. The job "decide" checks whether to build.
   schedule:
     - cron: '17 * * * *'
 
@@ -186,7 +186,10 @@ jobs:
       - name: Check the app's ids
         # The ids an installed app is known by must never change (an update would be a new app, or lose its data):
         # the bundle ids, URL schemes, Keychain and App Group names. Every build checks them before it uploads.
-        run: scripts/ios-archive-check.sh "$RUNNER_TEMP/Dreamshift.xcarchive" "$BUNDLE_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+        # pipefail: the step would otherwise end with tee's status, and a failed check would not stop the upload.
+        run: |
+          set -o pipefail
+          scripts/ios-archive-check.sh "$RUNNER_TEMP/Dreamshift.xcarchive" "$BUNDLE_ID" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload to TestFlight
         if: ${{ !inputs.dry_run }}
         env:
@@ -217,7 +220,7 @@ jobs:
         id: app-token
         if: ${{ !inputs.dry_run && vars.RELEASE_APP_CLIENT_ID != '' }}
         continue-on-error: true
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_KEY }}

@@ -234,7 +234,8 @@ read only, an agent may read it): `id` is any id the person's catalog shows (a s
 GitHub or registry entry; a registry name a setup replaces is that setup) or a pick's id from `GET /api/logins`, else
 404. `name` (optional, a connector name: lower-case letters, digits and dashes, else 400) is a connector of that service
 that is there already, for a retry after its sign-in failed (`slack-2`): the brief then finishes that connector (its
-key or its sign-in) and never adds the service again. `failed` (optional, up to 500 characters) is why the in-place
+key or its sign-in) and never adds the service again. When another service already uses the entry's plain name, the
+brief takes the kit's next free name from `add --plan` (such as `linear-2`). `failed` (optional, up to 500 characters) is why the in-place
 connect failed.
 
 ## Connecting
@@ -282,11 +283,11 @@ apps only read `accounts`. A manifest's `_meta.accounts` only names the env that
   own…". A first connector of a service keeps the service's name and asks for none, Google and Microsoft too (their
   first account asks only for its address). One rule on every app: `accountRequired` (web/connectorBrowse.ts,
   `CatalogRules` on the iPhone and Android).
-- Connect takes the name as typed and makes it the kit's (`accountName`: lower case, other characters as dashes,
-  "Big Client" → big-client; the apps send it the same way), adds with `--account <name>`: `linear-acme`, its own keys
-  (`LINEAR_API_KEY_ACME`, the kit's suffix), its own sign-in. The form names the service's keys (LINEAR_API_KEY);
-  Connect stores each as the account's own (`accountKey`) and a 400's `missing.keys` names them the form's way
-  (`serviceKey`).
+- Connect takes the name as typed and makes it the kit's (`accountName`: accents off, letters like đ and ł spelled
+  out, lower case, other characters as dashes, "Big Client" → big-client, "Büro" → buro; the apps send it the same way),
+  adds with `--account <name>`: `linear-acme`, its own keys (`LINEAR_API_KEY_ACME`, the kit's suffix), its own sign-in.
+  The form names the service's keys (LINEAR_API_KEY); Connect stores each as the account's own (`accountKey`) and a
+  400's `missing.keys` names them the form's way (`serviceKey`).
 - The kit's plan names every connector of the service (`accounts`). Connect never saves over one that works, and
   never gives a second account the plain name the first one left (`linear` free, `linear-work` connected): without a
   name it answers 400 "It is connected already as linear-work. To add another account, give it a short name of its
@@ -297,7 +298,7 @@ apps only read `accounts`. A manifest's `_meta.accounts` only names the env that
 - Rename (Settings › Connectors, a row's menu, N on the row under the pointer; web, iPhone and Android alike):
   `POST /api/connectors/rename { name, account }` gives the connector another account name (`linear` → `linear-work`,
   "" back to `linear`; kit `taskdesk rename <name> --account <short name>`). Its sign-in, keys (name, level, vault)
-  and level stay; its folder rules and a failed sign-in move along. Rows say `account` and `canRename` (every
+  and level stay; its folder rules, a failed sign-in, Inbox channels and scheduled chats that name it move along. Rows say `account` and `canRename` (every
   connector but GitHub's one sign-in and a sign-in still on the phone).
 - "Do it for me" on a connected service: the brief (`others` in `connectPrompt`) says it is another account, asks the
   person for a short name on a card and adds it with `--account <short name>`, never over the connected one.

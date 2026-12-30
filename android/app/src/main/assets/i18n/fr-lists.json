@@ -134,6 +134,7 @@
   "Mail, Slack, PR watch": "E-mail, Slack, suivi des PR",
   "Mark as read": "Marquer comme lu",
   "Mark as unread": "Marquer comme non lu",
+  "Unread": "Non lu",
   "Model": "Modèle",
   "Name": "Nom",
   "Name, e.g. Private": "Nom, par ex. Privé",
@@ -669,7 +670,7 @@
   "Waits for {keys}": "En attente de {keys}",
   "{keys} won't be done": "{keys} ne sera pas faite",
   "Waits for": "Attend",
-  "A to-do you don't see": "Une tâche que tu ne vois pas",
+  "A to-do you don't see": "Une tâche que vous ne voyez pas",
   "Stop waiting for {key}": "Ne plus attendre {key}",
   "Add a to-do it waits for": "Ajouter une tâche qu’elle attend",
   "Don't start it by itself": "Ne pas la démarrer toute seule",
@@ -678,5 +679,7 @@
   "Connecting to {host}… Showing the list from {time}.": "Connexion à {host}… Affichage de la liste de {time}.",
   "Subfolder": "Sous-dossier",
   "e.g. Dreamshift": "ex. Dreamshift",
-  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Son dossier de projet et son sous-dossier dans la barre latérale et dans Tous les Bots. Utilisez / pour un sous-dossier plus profond, ex. Engineering / Platform."
+  "Its project folder and subfolder in the sidebar and on All Bots. Use / for a deeper subfolder, e.g. Engineering / Platform.": "Son dossier de projet et son sous-dossier dans la barre latérale et dans Tous les Bots. Utilisez / pour un sous-dossier plus profond, ex. Engineering / Platform.",
+  "Performance": "Performances",
+  "Measured by this phone. Goes along with Errors and logs.": "Mesuré par ce téléphone. Accompagne « Erreurs et journaux »."
 }

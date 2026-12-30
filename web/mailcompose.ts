@@ -3,6 +3,7 @@
 import { parseAddrs, formatAddr, splitAddressList } from "./mailview.ts";
 import type { Remind } from "./sendlater.ts";
 import { norm } from "./inboxsearch.ts";
+import { isEmail } from "../kit/lib/mailaddr.mjs";
 import type { InboxSource, InboxThread } from "./inbox-rules.ts";
 
 /** One person the person mailed with: how often (`n`, their own mail to them counts 3) and when last. */
@@ -19,9 +20,6 @@ export function composePayload(draft: MailDraft) {
   const { to, cc, bcc, subject, text, remind } = draft;
   return { body: { to: clean(to), cc: clean(cc), bcc: clean(bcc), subject, text }, remind, snapshot: { ...draft } };
 }
-
-const EMAIL = /^[^\s@<>",;()\\[\]]+@[^\s@<>",;()\\[\]]+\.[^\s@<>",;()\\[\]]+$/;
-export const isEmail = (e: string) => EMAIL.test(e);
 
 /** The people of the synced mail threads, most mailed first: whom the person wrote to (their own mail's To and Cc),
  *  who wrote to them (the sender's address) and who else was on the mail. Never the person's own addresses, and never
@@ -63,17 +61,20 @@ export function lastPart(field: string): { before: string; part: string } {
 export const emailsIn = (field: string) => new Set(parseAddrs(field).map((a) => a.email.toLowerCase()).filter(isEmail));
 
 /** The contacts that fit what is typed: an address or a name word that starts with it first, then any that contain
- *  it; the most mailed first within each. Never one already in the mail (`taken`). */
+ *  it; the most mailed first within each. Several words fit in any order ("max doe" finds "Doe, Max"). Never one
+ *  already in the mail (`taken`). */
 export function matchContacts(all: Contact[], q: string, taken: Set<string> = new Set(), n = 6): Contact[] {
   const typed = norm(q.trim());
   const s = typed.startsWith('"') ? typed.slice(1).replace(/\\(["\\])/g, "$1") : typed;
   if (!s) return [];
+  const words = s.split(/\s+/);
   const rank = (c: Contact) => {
     const name = norm(c.name);
     const email = norm(c.email);
     if (email.startsWith(s) || name.startsWith(s)) return 3;
-    if (name.split(/[\s,.-]+/).some((w) => w.startsWith(s)) || email.split(/[@._+-]/).some((w) => w.startsWith(s))) return 2;
-    return name.includes(s) || email.includes(s) ? 1 : 0;
+    const parts = [...name.split(/[\s,.-]+/), ...email.split(/[@._+-]/)];
+    if (words.every((w) => parts.some((p) => p.startsWith(w)))) return 2;
+    return words.every((w) => name.includes(w) || email.includes(w)) ? 1 : 0;
   };
   return all
     .filter((c) => !taken.has(c.email))
@@ -111,4 +112,12 @@ export function sendingSource(sources: InboxSource[], kept: string | null, filte
   const ok = mailSources(sources);
   for (const id of [kept, filtered]) if (id && ok.some((s) => s.id === id)) return id;
   return ok[0]?.id ?? null;
+}
+
+/** The draft New mail opens with: the kept draft (and its channel, when written to) or a blank one whose channel is
+ *  read from the Inbox list's current filter when the panel opens. */
+export function newMailDraft(kept: MailDraft | null, sources: InboxSource[], listSource: () => string | null): MailDraft {
+  const reuse = !!kept && !isBlank(kept);
+  const d = reuse ? kept! : emptyDraft();
+  return { ...d, source: sendingSource(sources, reuse ? d.source : null, listSource()) };
 }
