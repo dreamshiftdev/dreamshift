@@ -23,6 +23,7 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /** A sealed connector's sign-in in a login request (server/sitelogins.ts `mintAskOf`, electron/connmint.cjs). */
@@ -43,7 +44,7 @@ data class LoginMint(
 /** One answer of the token endpoint: its status, its body and its Retry-After (TokenRetry). */
 data class MintAnswer(val status: Int, val text: String, val retryAfter: String? = null)
 
-typealias MintFetch = suspend (url: String, form: Map<String, String>) -> MintAnswer
+typealias MintFetch = suspend (url: String, form: Map<String, String>, authorization: String?) -> MintAnswer
 
 /**
  * The phone's half of a sealed connector's approval (docs/security-model.md "Connector sign-ins: the device mints the
@@ -75,10 +76,10 @@ object ConnMint {
             .build()
     }
 
-    val defaultFetch: MintFetch = { url, form ->
+    val defaultFetch: MintFetch = { url, form, authorization ->
         withContext(Dispatchers.IO) {
             val body = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
-            val req = Request.Builder().url(url).header("Accept", "application/json").post(body).build()
+            val req = Request.Builder().url(url).header("Accept", "application/json").apply { authorization?.let { header("Authorization", it) } }.post(body).build()
             http.newCall(req).execute().use { r -> MintAnswer(r.code, r.body?.string().orEmpty(), r.header("Retry-After")) }
         }
     }
@@ -204,15 +205,24 @@ object ConnMint {
         val form = linkedMapOf(
             "grant_type" to "refresh_token",
             "refresh_token" to oldRt,
-            "client_id" to str(mint, "clientId").orEmpty(),
         )
-        str(mint, "clientSecret")?.takeIf { it.isNotEmpty() }?.let { form["client_secret"] = it }
+        val clientId = str(mint, "clientId").orEmpty()
+        val secret = nonEmpty(mint, "clientSecret")
+        // `tokenAuth: "basic"`: the provider takes the client secret only as HTTP Basic (electron/connmint.cjs `refresh`).
+        var authorization: String? = null
+        if (secret != null && str(mint, "tokenAuth") == "basic") {
+            val pair = "${URLEncoder.encode(clientId, "UTF-8")}:${URLEncoder.encode(secret, "UTF-8")}"
+            authorization = "Basic " + java.util.Base64.getEncoder().encodeToString(pair.toByteArray())
+        } else {
+            form["client_id"] = clientId
+            secret?.let { form["client_secret"] = it }
+        }
         str(mint, "scope")?.takeIf { it.isNotEmpty() }?.let { form["scope"] = it }
         str(mint, "resource")?.takeIf { it.isNotEmpty() }?.let { form["resource"] = it }
 
         // A provider's own blip (a 5xx, `internal_failure`, no answer) is tried again first (TokenRetry).
         val got = TokenRetry.run(sleep = sleep) {
-            val a = fetch(url, form)
+            val a = fetch(url, form, authorization)
             val o = runCatching { json.parseToJsonElement(a.text).jsonObject }.getOrDefault(JsonObject(emptyMap()))
             if (a.status in 200..299 && !str(o, "access_token").isNullOrEmpty()) TokenRetry.Outcome.Ok(o)
             else TokenRetry.Outcome.Failed(TokenRetry.Failure(status = a.status, error = str(o, "error"), retryAfter = a.retryAfter))

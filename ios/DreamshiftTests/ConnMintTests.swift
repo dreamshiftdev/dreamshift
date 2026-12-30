@@ -324,6 +324,15 @@ final class ConnMintTests: XCTestCase {
         XCTAssertEqual(calls.slept, [500])
     }
 
+    func testBasicOnlyProviderGetsTheSecretInTheHeader() async throws {
+        let mint = googleMint.merging(["clientSecret": "s:1", "tokenAuth": "basic"]) { $1 }
+        _ = try await ConnMint.refresh(mint, fetch: { req in
+            XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Basic Y2lkOnMlM0Ex") // cid:s%3A1
+            XCTAssertEqual(req.httpBody.map { String(decoding: $0, as: UTF8.self) }, "grant_type=refresh_token&refresh_token=RT-1")
+            return (try JSONSerialization.data(withJSONObject: ["access_token": "AT-1", "expires_in": 3600]), 200, nil)
+        })
+    }
+
     func testLastingOutageAndRefusals() async throws {
         final class Calls: @unchecked Sendable { var n = 0 }
         func failing(_ status: Int, _ error: String) -> (Calls, ConnMint.Fetch) {

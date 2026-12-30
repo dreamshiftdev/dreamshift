@@ -243,11 +243,23 @@ export function safeTokenEndpoint(u) {
   }
 }
 
+/** `{ tokenAuth: 'basic' }` when the service takes a client secret only as HTTP Basic (Zoom), else nothing: it goes in the body. */
+const tokenAuthOf = m => {
+  const ways = m.token_endpoint_auth_methods_supported
+  return Array.isArray(ways) && ways.includes('client_secret_basic') && !ways.includes('client_secret_post') ? { tokenAuth: 'basic' } : {}
+}
+
 async function tokenRequest(endpoint, params, entry, f = fetch, { sleep } = {}) {
   if (!safeTokenEndpoint(endpoint)) throw new Error(`the token endpoint is not an https address (${cutText(endpoint, 100)})`)
-  const body = new URLSearchParams({ ...params, client_id: entry.clientId })
+  const body = new URLSearchParams(params)
   const headers = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }
-  if (entry.clientSecret) body.set('client_secret', entry.clientSecret)
+  if (entry.clientSecret && entry.tokenAuth === 'basic') {
+    // Both parts form-encoded (RFC 6749 2.3.1); the same in electron/connmint.cjs, ConnMint.swift and ConnMint.kt.
+    headers.authorization = `Basic ${btoa(`${encodeURIComponent(entry.clientId)}:${encodeURIComponent(entry.clientSecret)}`)}`
+  } else {
+    body.set('client_id', entry.clientId)
+    if (entry.clientSecret) body.set('client_secret', entry.clientSecret)
+  }
   const once = async () => {
     const r = await f(endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(20_000) })
     const t = await r.json().catch(() => ({}))
@@ -424,7 +436,7 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, clientId: ho
   const u = new URL(m.authorization_endpoint)
   u.search = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: m.resource, ...(m.scopes?.length ? { scope: m.scopes.join(' ') } : {}) }).toString()
   const pending = Object.fromEntries(Object.entries(readJson(PENDING, {})).filter(([, p]) => p.expiresAt > now && p.connector !== name))
-  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), ...(c.oauthClient?.id && c.oauthClient.secret ? { ownSecret: true } : {}), tokenEndpoint: m.token_endpoint, resource: m.resource, expiresAt: now + PENDING_MS }
+  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), ...(c.oauthClient?.id && c.oauthClient.secret ? { ownSecret: true } : {}), tokenEndpoint: m.token_endpoint, ...tokenAuthOf(m), resource: m.resource, expiresAt: now + PENDING_MS }
   writeJson(PENDING, pending)
   return { connector: name, url: u.toString(), redirectUri: redirect, state, expiresAt: new Date(now + PENDING_MS).toISOString() }
 }
@@ -456,7 +468,7 @@ export async function finishLogin(callbackUrl, { name, f = fetch, now = Date.now
   const m = p.tokenEndpoint ? { token_endpoint: p.tokenEndpoint, resource: p.resource } : await authServer(p.serverUrl, f)
   const t = await tokenRequest(m.token_endpoint, { grant_type: 'authorization_code', code: q.get('code'), redirect_uri: p.redirectUri, code_verifier: p.verifier, resource: m.resource }, p, f)
   // The token endpoint is kept with the login, for its refreshes. An own app's secret stays in the key store only.
-  saveLogin(p.connector, { serverUrl: p.serverUrl, clientId: p.clientId, ...(p.clientSecret && !p.ownSecret ? { clientSecret: p.clientSecret } : {}), tokenEndpoint: m.token_endpoint, ...(m.resource ? { resource: m.resource } : {}), redirectUri: p.redirectUri, accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, at: Date.now() })
+  saveLogin(p.connector, { serverUrl: p.serverUrl, clientId: p.clientId, ...(p.clientSecret && !p.ownSecret ? { clientSecret: p.clientSecret } : {}), tokenEndpoint: m.token_endpoint, ...(p.tokenAuth ? { tokenAuth: p.tokenAuth } : {}), ...(m.resource ? { resource: m.resource } : {}), redirectUri: p.redirectUri, accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, at: Date.now() })
   done()
   return { connector: p.connector, ok: true }
 }

@@ -7,7 +7,8 @@
 // Pure: the sealed boxes' open/seal (ECIES, server/sealed.ts) and fetch are given, so the tests run both ends.
 //
 // The sealed item's value is the kit's export (kit/lib/credseal.mjs): `{ v: 1, def, logins?, files?, mint }`, where
-//   mint  { kind: 'oauth', tokenUrl, clientId, clientSecret?, refreshToken, scope?, resource?, account? }
+//   mint  { kind: 'oauth', tokenUrl, clientId, clientSecret?, tokenAuth?, refreshToken, scope?, resource?, account? }
+//         (`tokenAuth: 'basic'`: the provider takes the client secret only as HTTP Basic)
 //         or { kind: 'static', accessToken, expiresAt?, account? } (a provider that gives no refresh token: its access
 //         token is the long-lived sign-in, handed over like an API key)
 // The token endpoint is inside the sealed item, so the server cannot point a refresh token anywhere else.
@@ -158,14 +159,19 @@ function claimedMint(shown, fresh) {
  */
 async function refresh(mint, { fetch: f = fetch, now = Date.now(), sleep } = {}) {
   if (mint.kind === 'static') return { accessToken: mint.accessToken, expiresAt: Number(mint.expiresAt) > now ? Number(mint.expiresAt) : now + 24 * 3600_000 };
-  const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: mint.refreshToken, client_id: mint.clientId });
-  if (mint.clientSecret) body.set('client_secret', mint.clientSecret);
+  const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: mint.refreshToken });
+  const headers = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' };
+  if (mint.clientSecret && mint.tokenAuth === 'basic') headers.authorization = `Basic ${btoa(`${encodeURIComponent(mint.clientId)}:${encodeURIComponent(mint.clientSecret)}`)}`;
+  else {
+    body.set('client_id', mint.clientId);
+    if (mint.clientSecret) body.set('client_secret', mint.clientSecret);
+  }
   if (mint.scope) body.set('scope', mint.scope);
   if (mint.resource) body.set('resource', mint.resource);
   const url = httpsUrl(mint.tokenUrl);
   // A provider's own blip (a 5xx, `internal_failure`, no answer) is tried again first (tokenretry.cjs).
   const got = await retryToken(async () => {
-    const r = await f(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: body.toString(), signal: AbortSignal.timeout(20_000) });
+    const r = await f(url, { method: 'POST', headers, body: body.toString(), signal: AbortSignal.timeout(20_000) });
     const t = await r.json().catch(() => ({}));
     if (r.ok && typeof t.access_token === 'string' && t.access_token) return { ok: true, t };
     return { ok: false, status: r.status, error: typeof t.error === 'string' ? t.error : undefined, retryAfter: r.headers?.get?.('retry-after') ?? undefined };

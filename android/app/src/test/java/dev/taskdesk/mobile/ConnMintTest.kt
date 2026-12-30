@@ -133,7 +133,7 @@ class ConnMintTest {
         val mint = LoginMint("connector-sign-ins", item, box, dummyKeep, "Google (alice)")
         var n = 0
         // The provider rotates the refresh token at every refresh.
-        val fetch: MintFetch = { _, _ -> n++; MintAnswer(200, """{"access_token":"AT-$n","expires_in":3600,"refresh_token":"RT-${n + 1}"}""") }
+        val fetch: MintFetch = { _, _, _ -> n++; MintAnswer(200, """{"access_token":"AT-$n","expires_in":3600,"refresh_token":"RT-${n + 1}"}""") }
         fun opened(a: Map<String, Any?>): JsonObject {
             @Suppress("UNCHECKED_CAST")
             val r = a["resealed"] as Map<String, Any?>
@@ -190,7 +190,7 @@ class ConnMintTest {
         val mint = LoginMint("connector-sign-ins", item, box, dummyKeep, "Google (alice)")
 
         val seenRts = mutableListOf<String>()
-        val fetch: MintFetch = { _, form ->
+        val fetch: MintFetch = { _, form, _ ->
             seenRts += form["refresh_token"].orEmpty()
             if (seenRts.size == 1) MintAnswer(200, """{"access_token":"AT-1","expires_in":3600,"refresh_token":"RT-2"}""")
             else MintAnswer(200, """{"access_token":"AT-2","expires_in":1800}""")
@@ -255,7 +255,7 @@ class ConnMintTest {
 
         var seenUrl = ""
         var seenForm: Map<String, String> = emptyMap()
-        val fetch: MintFetch = { url, form ->
+        val fetch: MintFetch = { url, form, _ ->
             seenUrl = url
             seenForm = form
             MintAnswer(200, """{"access_token":"AT-1","expires_in":3600}""")
@@ -364,7 +364,7 @@ class ConnMintTest {
     fun providerBlipIsTriedAgain() = runBlocking {
         var calls = 0
         val slept = mutableListOf<Long>()
-        val fetch: MintFetch = { _, _ ->
+        val fetch: MintFetch = { _, _, _ ->
             calls++
             if (calls == 1) MintAnswer(500, """{"error":"internal_failure"}""")
             else MintAnswer(200, """{"access_token":"AT-1","expires_in":3600}""")
@@ -376,9 +376,20 @@ class ConnMintTest {
     }
 
     @Test
+    fun basicOnlyProviderGetsTheSecretInTheHeader() = runBlocking {
+        val mint = JsonObject(googleMint + mapOf("clientSecret" to JsonPrimitive("s:1"), "tokenAuth" to JsonPrimitive("basic")))
+        ConnMint.refresh(mint, fetch = { _, form, authorization ->
+            assertEquals("Basic Y2lkOnMlM0Ex", authorization) // cid:s%3A1
+            assertEquals(setOf("grant_type", "refresh_token"), form.keys)
+            MintAnswer(200, """{"access_token":"AT-1","expires_in":3600}""")
+        })
+        Unit
+    }
+
+    @Test
     fun lastingOutageAndRefusals() = runBlocking {
         var calls = 0
-        val down: MintFetch = { _, _ -> calls++; MintAnswer(503, """{"error":"temporarily_unavailable"}""") }
+        val down: MintFetch = { _, _, _ -> calls++; MintAnswer(503, """{"error":"temporarily_unavailable"}""") }
         try {
             ConnMint.refresh(googleMint, fetch = down, sleep = {})
             fail("an outage must fail")
@@ -387,7 +398,7 @@ class ConnMintTest {
         }
         assertEquals(3, calls)
         calls = 0
-        val gone: MintFetch = { _, _ -> calls++; MintAnswer(400, """{"error":"invalid_grant"}""") }
+        val gone: MintFetch = { _, _, _ -> calls++; MintAnswer(400, """{"error":"invalid_grant"}""") }
         try {
             ConnMint.refresh(googleMint, fetch = gone, sleep = {})
             fail("an ended sign-in must fail")
