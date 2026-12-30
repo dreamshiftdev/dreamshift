@@ -22,7 +22,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
   const [error, setError] = useState<string | null>(null);
   // Why the list could not load: shown in the list itself, so a failed load never reads as "no webhooks".
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ name: string; url: string } | null>(null);
+  const [created, setCreated] = useState<{ id: string; name: string; url: string } | null>(null);
   // The form for a new webhook opens from the list's New webhook button.
   const [adding, setAdding] = useState(false);
   // The webhook address only a private network reaches (the Dreamshift network): CI cannot post to it.
@@ -55,7 +55,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
     try {
       const res = await api.createWebhook({ name: trimmed, ...(cwd.trim() ? { cwd: cwd.trim() } : {}), allowReply });
       setItems((prev) => [res.webhook, ...prev]);
-      setCreated({ name: res.webhook.name, url: res.url });
+      setCreated({ id: res.webhook.id, name: res.webhook.name, url: res.url });
       setAdding(false);
       if (res.public === false) setPrivateBase(true);
       setName("");
@@ -88,6 +88,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
     try {
       await api.revokeWebhook(item.id);
       setItems((prev) => prev.filter((w) => w.id !== item.id));
+      setCreated((c) => (c?.id === item.id ? null : c));
       onFlash(tr("Webhook “{name}” revoked", { name: item.name }));
     } catch (e) {
       onFlash((e as Error).message);

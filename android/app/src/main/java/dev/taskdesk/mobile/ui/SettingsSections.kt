@@ -1222,7 +1222,7 @@ private fun curlExample(url: String) = "curl -X POST '$url' -H 'Content-Type: ap
 
 /** The webhook just created, with its secret URL. In memory only, never in the saved state (the server keeps just its
  *  hash): turning the phone keeps the page (the manifest's configChanges), leaving it does not bring the URL back. */
-private data class NewWebhook(val name: String, val url: String)
+private data class NewWebhook(val id: String, val name: String, val url: String)
 
 /**
  * Settings › Webhooks (web WebhooksPane): the new URL once (Copy URL, Copy curl), the active webhooks with replies on or
@@ -1257,7 +1257,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
         busy = true; error = null
         scope.launch {
             runCatching { call.send<WebhookCreated>("/api/webhooks", buildMap { put("name", name.trim()); if (cwd.isNotBlank()) put("cwd", cwd.trim()); put("allowReply", allowReply) }) }
-                .onSuccess { r -> items = listOf(r.webhook) + items.orEmpty(); created = NewWebhook(r.webhook.name, r.url); adding = false; if (r.public == false) privateBase = true; name = ""; cwd = ""; allowReply = false }
+                .onSuccess { r -> items = listOf(r.webhook) + items.orEmpty(); created = NewWebhook(r.webhook.id, r.webhook.name, r.url); adding = false; if (r.public == false) privateBase = true; name = ""; cwd = ""; allowReply = false }
                 .onFailure { error = it.message }
             busy = false
         }
@@ -1265,7 +1265,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
     ColumnPage(tr(SettingsTree.section("webhooks").key), onBack) {
         if (privateBase) NoteRow(Note(false, tr("This address is reachable only on your private network (the Dreamshift network), so CI or Sentry on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")))
         NoteRow(note)
-        created?.let { (n, url) ->
+        created?.let { (_, n, url) ->
             Head(tr(W.NEW_URL))
             LabeledRow(n, url, mono = false)
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1298,7 +1298,7 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
                         working = item.id
                         scope.launch {
                             runCatching { call("/api/webhooks/${enc(item.id)}", "DELETE", null) }
-                                .onSuccess { items = items?.filter { it.id != item.id }; note = Note(true, tr("Webhook “{name}” revoked", "name" to item.name)) }
+                                .onSuccess { items = items?.filter { it.id != item.id }; if (created?.id == item.id) created = null; note = Note(true, tr("Webhook “{name}” revoked", "name" to item.name)) }
                                 .onFailure { note = failed(it) }
                             working = null
                         }
