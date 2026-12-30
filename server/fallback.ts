@@ -196,7 +196,8 @@ export async function firstLive(ids: string[], check: (id: string) => Promise<bo
 /** "Resets in 4h55m16s" (Antigravity), "try again in 2 hours 15 minutes" (Codex / APIs) or "try again in 820ms" /
  *  "1.5s" (OpenAI-compatible APIs) → ms from now. `ms` is read before `m`: "820ms" is not 820 minutes. Codex with a
  *  ChatGPT sign-in says a clock time in its own zone `tz`: "try again at 3:04 PM" (today) or "try again at Dec 22nd,
- *  2026 1:57 AM"; a time not ahead of `now` is null. */
+ *  2026 1:57 AM". It leaves out the seconds, so the limit is surely over only when that minute has ended; one that has
+ *  ended already is null. */
 export function resetsIn(text: string, tz?: string, now = Date.now()): number | null {
   const at = text.match(/[Tt]ry again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}):(\d{2}) ([AP]M)\b/);
   if (at) {
@@ -204,7 +205,8 @@ export function resetsIn(text: string, tz?: string, now = Date.now()): number | 
     const today = new Date(wallOf(now, tz));
     const month = mon ? 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(mon) / 3 : today.getUTCMonth();
     const wall = Date.UTC(year ? Number(year) : today.getUTCFullYear(), month, day ? Number(day) : today.getUTCDate(), (Number(h) % 12) + (ampm === 'PM' ? 12 : 0), Number(min));
-    const t = instantOf(wall, now, tz);
+    // The end of the minute is taken before `instantOf`: it gives null for a time not ahead of `now`.
+    const t = instantOf(wall + 60_000, now, tz);
     return t === null ? null : t - now;
   }
   // Allow a following digit (4h55m), but don't read the first letter of an unknown unit as a duration.
