@@ -2619,10 +2619,10 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
 }
 
 /** The error a turn ends with: a missing engine in plain words, else the error with the run-as wrapper's refusal.
- *  `modelRan`: the provider knows the model (dropModelNotice). */
-export function turnErrorText(error: string, refusal: string | null, stderrTail?: string | null, modelRan = false): string {
+ *  `outage`: the provider failed for a moment (dropModelNotice). */
+export function turnErrorText(error: string, refusal: string | null, stderrTail?: string | null, outage = false): string {
   const missing = ENGINE_MISSING.find(([re]) => re.test(error.trim()));
-  return missing ? missing[1] : dropModelNotice(withStderrTail(withRefusal(error, refusal), stderrTail), modelRan);
+  return missing ? missing[1] : dropModelNotice(withStderrTail(withRefusal(error, refusal), stderrTail), outage);
 }
 
 function setLiveMessages(taskId: string, run: Run, value: boolean) {
@@ -2912,8 +2912,7 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
       // Codex emits the turn failure on stdout before exiting nonzero. Its exit message only contains stderr.
       const codexExit = run.engineKind === 'codex' && /^Codex Exec exited with code \d+:/.test(error);
       if (!(codexExit && (run.outcome.error || run.outcome.limit))) {
-        const modelRan = !!run.outcome.lastText && run.outcome.failure?.code !== 'model_not_found';
-        run.outcome.error = turnErrorText(error, run.refusal ?? null, run.stderrTail?.text(), modelRan);
+        run.outcome.error = turnErrorText(error, run.refusal ?? null, run.stderrTail?.text(), run.outcome.failure?.kind === 'transient');
         // The wrapper refused to start the agent: this machine's setup. What the engine said before stays (a
         // structured failure of the turn); else Dreamshift's own code may have thrown.
         if (run.refusal) run.outcome.failure = { kind: 'setup', text: run.outcome.error, source: 'structured' };

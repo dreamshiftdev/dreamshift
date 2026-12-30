@@ -1542,12 +1542,12 @@ export function refusedModel(error: string | null | undefined): string | null {
 }
 
 /** Claude Code prints the same "[claude-code:unrecognized_model]" line as a mere notice for a Claude model newer than
- *  itself and for every other company's model, and runs it. With a model we list, or one that `ran` in this turn, the line
- *  is never why the turn failed: without it the real reason shows, and a bare crash is one again (crashRetryDelay). */
-export function dropModelNotice(error: string, ran = false): string {
+ *  itself and for every other company's model, and runs it. With a model we list, or when the provider had an `outage`,
+ *  the line is never why the turn failed: without it the real reason shows, and a bare crash is one again (crashRetryDelay). */
+export function dropModelNotice(error: string, outage = false): string {
   const rest = error.replace(/\[claude-code:unrecognized_model\] (\{[^\n]*\})\s*/g, (line, json: string) => {
     const model = json.match(/"model"\s*:\s*"([^"\\\n]+)"/)?.[1];
-    return ran || (model && (KINDS.claude.models.includes(model) || CLAUDE_PINNED.includes(model))) ? '' : line;
+    return outage || (model && (KINDS.claude.models.includes(model) || CLAUDE_PINNED.includes(model))) ? '' : line;
   });
   return rest === error ? error : rest.replace(/\. stderr:\s*$/, '').trim();
 }
