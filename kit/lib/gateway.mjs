@@ -422,7 +422,8 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, clientId: ho
   const verifier = crypto.randomBytes(32).toString('base64url')
   const state = crypto.randomBytes(16).toString('base64url')
   const u = new URL(m.authorization_endpoint)
-  u.search = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: m.resource, ...(m.scopes?.length ? { scope: m.scopes.join(' ') } : {}) }).toString()
+  // The address may carry a query of its own, which stays (RFC 6749 3.1).
+  for (const [k, v] of Object.entries({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: m.resource, ...(m.scopes?.length ? { scope: m.scopes.join(' ') } : {}) })) u.searchParams.set(k, v)
   const pending = Object.fromEntries(Object.entries(readJson(PENDING, {})).filter(([, p]) => p.expiresAt > now && p.connector !== name))
   pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), ...(c.oauthClient?.id && c.oauthClient.secret ? { ownSecret: true } : {}), tokenEndpoint: m.token_endpoint, resource: m.resource, expiresAt: now + PENDING_MS }
   writeJson(PENDING, pending)
