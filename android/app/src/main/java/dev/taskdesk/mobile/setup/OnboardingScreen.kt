@@ -488,7 +488,7 @@ private fun GithubScreen(api: Api, onDone: () -> Unit, onSkip: () -> Unit) {
                 scope.launch {
                     runCatching { Onboarding.parse(api.call("/api/github/login", "POST", mapOf("star" to false))) }
                         .onSuccess { terminal = it.str("terminalId").ifEmpty { null }; code = ""; if (terminal == null) note = tr("The sign-in did not finish. Try again.") }
-                        .onFailure { note = it.message }
+                        .onFailure { note = it.message?.let { m -> tr(m) } }
                     starting = false
                 }
             }

@@ -1408,7 +1408,7 @@ internal fun GithubPage(call: SettingsCall, offline: Boolean, openUrl: (String) 
         scope.launch {
             runCatching { (json.parseToJsonElement(call("/api/github/login", "POST", mapOf("star" to false))) as? JsonObject)?.get("terminalId")?.let { (it as? JsonPrimitive)?.contentOrNull }?.takeIf { it.isNotBlank() } ?: error(tr("The sign-in did not finish. Try again.")) }
                 .onSuccess { code = it to null }
-                .onFailure { note = Note(false, "GitHub: ${it.message}") } // i18n-ignore: a name
+                .onFailure { note = Note(false, "GitHub: ${tr(it.message.orEmpty())}") } // i18n-ignore: a name
         }
     }
     LaunchedEffect(code?.first) {

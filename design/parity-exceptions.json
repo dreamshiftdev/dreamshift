@@ -195,7 +195,7 @@
       "PairPhone"
     ],
     "decision": "TAS-298 Tailscale removal 2026-12-17: ⇧I Phone app QR dialog stays computer-only for the Taskdesk network phone join code; phones add another phone in Settings › Environments › Taskdesk network",
-    "review": "2026-12-28 (phone audit): the reason still holds with today's names: ⇧I is a computer shortcut for the Dreamshift network's phone code, and the phones add another phone in Settings › Environments › Add › Add phone (the Taskdesk network section is gone). GET /api/mobile/pair and the ⇧I dialog are unchanged."
+    "review": "2026-12-31 (WSL refusals): GET /api/mobile/pair only words its refusal of an agent anew; who may pair and the ⇧I dialog are unchanged. The phones still add another phone in Settings › Environments › Add › Add phone."
   },
   "settings.places.disconnect-web": {
     "on": [

@@ -588,7 +588,7 @@ struct OnboardingView: View {
             ghPoll?.cancel()
             ghPoll = Task { await pollGithub(api, id) }
         } catch {
-            self.error = error.localizedDescription
+            self.error = tr(error.localizedDescription)
         }
     }
 

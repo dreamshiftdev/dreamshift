@@ -260,7 +260,7 @@ struct GithubSettingsView: View {
             code = (id, nil)
             poll?.cancel()
             poll = Task { await pollSignIn(api, id) }
-        } catch { note = (false, "GitHub: \(error.localizedDescription)") } // i18n-ignore: a name
+        } catch { note = (false, "GitHub: \(tr(error.localizedDescription))") } // i18n-ignore: a name
     }
 
     /// The sign-in's state every 2 s until it ends; five failed reads in a row (it is gone) end it too.

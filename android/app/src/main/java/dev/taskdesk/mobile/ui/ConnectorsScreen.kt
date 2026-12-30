@@ -209,7 +209,7 @@ fun ConnectorsScreen(
         busy = "github"
         runCatching { api.githubLogin() }
             .onSuccess { githubCode = it to null }
-            .onFailure { note = Note(false, "GitHub: ${it.message}") } // i18n-ignore: a name
+            .onFailure { note = Note(false, "GitHub: ${tr(it.message.orEmpty())}") } // i18n-ignore: a name
         busy = null
     }
     LaunchedEffect(githubCode?.first) {

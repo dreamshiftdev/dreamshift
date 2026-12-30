@@ -28,6 +28,10 @@ final class I18nTests: XCTestCase {
             let dict = L10n.load(lang, bundle: Bundle(for: Store.self))
             XCTAssertFalse((dict["Settings"] ?? "").isEmpty, lang.rawValue)
             XCTAssertEqual(translate(lang, "Settings", dict: dict), dict["Settings"])
+            // What the server answers to a refused sign-in: the sign-in screens show it through tr().
+            for e in ["The sign-in is the person’s own.", "The GitHub sign-in is the person's own: put the command on a card instead."] {
+                XCTAssertNotEqual(translate(lang, e, dict: dict), e, lang.rawValue)
+            }
             XCTAssertEqual(Lang(rawValue: lang.rawValue), lang)
         }
         XCTAssertEqual(translate(Lang(rawValue: "es")!, "Archive##verb", dict: L10n.load(Lang(rawValue: "es")!, bundle: Bundle(for: Store.self))), "Archivar")
