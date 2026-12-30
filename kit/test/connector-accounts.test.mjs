@@ -11,7 +11,7 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckacct-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 process.env.TASKDESK_KIT_SECRETS = 'file'
-const { accountRename, addConnector, annotate, loadConnectors, renameConnector, saveConnectors, serviceOf } = await import('../lib/connectors.mjs')
+const { accountRename, addConnector, annotate, loadConnectors, NAME_RULE, renameConnector, saveConnectors, serviceOf } = await import('../lib/connectors.mjs')
 
 test('an --account name with no Latin letter or digit is refused, and the existing connector stays as it was', async () => {
   const linear = { source: 'recipe', recipe: 'linear', type: 'http', url: 'https://mcp.linear.app/mcp', headers: { Authorization: 'Bearer ${LINEAR_API_KEY}' }, email: 'first@example.com' }
@@ -94,4 +94,12 @@ test('rename by account: the name and the account follow, the keys stay as they 
   // A pasted address: its service is the name without its account.
   assert.equal(serviceOf('docs-a', { source: 'url', account: 'a' }), 'docs')
   assert.equal(serviceOf('weather-2', { source: 'registry' }), 'weather-2')
+})
+
+test('rename by account: an imported name is slugged, so renameConnector accepts it', () => {
+  // An MCP server imported from ~/.claude.json keeps its name, underscores and all (#7165).
+  saveConnectors({ brave_search: { source: 'import', type: 'http', url: 'https://mcp.example.com/mcp' } })
+  const renamed = accountRename('brave_search', 'work')
+  assert.equal(renamed, 'brave-search-work')
+  assert.ok(NAME_RULE.test(renamed), 'a name renameConnector accepts; before the fix it was brave_search-work and was refused')
 })
