@@ -130,16 +130,18 @@ export function shellTokens(line: string): ShellTok[] {
   // quotes have escapes. Outside quotes a backslash keeps the next character in the word (`it\'s` opens no string).
   const re = /(\s+)|((?<![^\s|;&<>])#.*$)|((?<=\$)'(?:[^'\\]|\\[\s\S]?)*'?|'[^']*'?|"(?:[^"\\]|\\[\s\S]?)*"?)|(\|\||&&|[|;&()]|>>?|<)|(\$\{?\w+\}?)|((?:[^\s|;&<>()'"\\]|\\.?)+)/g;
   let start = true;
+  let assign = false; // inside `NAME=value`: the command comes after it, also when the value is quoted
   for (let m = re.exec(line); m; m = re.exec(line)) {
     const [s, ws, com, str, op, v, word] = m;
+    if (ws || op) assign = false;
     if (ws) out.push({ t: s });
     else if (com) out.push({ t: s, k: "com" });
-    else if (str) (out.push({ t: s, k: "str" }), (start = false));
+    else if (str) (out.push({ t: s, k: "str" }), (start &&= assign));
     else if (op) (out.push({ t: s, k: "op" }), (start = /^(?:\|\|?|&&?|;)$/.test(s) || (s === "(" && !/[=(]$/.test(out.at(-2)?.t ?? ""))));
-    else if (v) (out.push({ t: s, k: "var" }), (start = false));
+    else if (v) (out.push({ t: s, k: "var" }), (start &&= assign));
     else if (word) {
-      if (start && /^(sudo|env|time|exec|nohup)$/.test(word)) out.push({ t: s, k: "sudo" });
-      else if (start && /^\w+=/.test(word)) out.push({ t: s, k: "var" });
+      if (start && (assign || /^\w+=/.test(word))) (out.push({ t: s, k: "var" }), (assign = true));
+      else if (start && /^(sudo|env|time|exec|nohup)$/.test(word)) out.push({ t: s, k: "sudo" });
       else if (start) (out.push({ t: s, k: "cmd" }), (start = /^(?:if|then|else|elif|while|until|do|!|\{)$/.test(word)));
       else out.push({ t: s, k: /^--?[\w-]/.test(word) ? "flag" : undefined });
     }

@@ -123,3 +123,10 @@ test("arithmetic shifts with spaces start no heredoc", () => {
   assert.equal(commandOf("$ echo $(( a << b )) && cat <<EOF\nbody\nEOF\nok", "console"), "echo $(( a << b )) && cat <<EOF\nbody\nEOF");
   assert.equal(commandOf("$ echo $(cat <<'EOF')\nbody\nEOF\nok", "console"), "echo $(cat <<'EOF')\nbody\nEOF");
 });
+
+test("the command after a variable with a quoted value is still the command", () => {
+  const cmds = (line: string) => shellTokens(line).filter((x) => x.k === "cmd").map((x) => x.t);
+  assert.deepEqual(cmds('DATABASE_URL="postgres://localhost/app" npx prisma migrate deploy'), ["npx"]);
+  assert.deepEqual(cmds(`A='x'/y B="$HOME" make all`), ["make"]);
+  assert.deepEqual(cmds('"./my tool" run'), []);
+});
