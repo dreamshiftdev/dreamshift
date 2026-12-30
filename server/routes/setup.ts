@@ -65,6 +65,7 @@ import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor
 import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
 import { kitLink } from '../kitcmd.ts';
 import { personServerNames } from '../mcp.ts';
+import { CONNECTOR_NAME as GITHUB_CONNECTOR } from '../../kit/lib/github.mjs';
 
 /** The messenger item (id 'whatsapp'): WhatsApp's cheap summary of `GET /api/whatsapp` and every other messenger's
  *  `GET /api/channels/<id>`; done once any of them is linked with someone allowed. */
@@ -86,6 +87,10 @@ function mailState(person: string | null, connections: string[]): Detected {
   if (!open.length && !prot.length) return { ok: false };
   return { ok: true, detail: [...prot.map((e) => `${e} (protected)`), ...open].join(', ') };
 }
+const isChromeConnector = (c: string) => /chrome-devtools/i.test(c);
+const isCuaConnector = (c: string) => /cua/i.test(c);
+/** Dreamshift's own connector and those another checklist item sets up (GitHub, Chrome for agents, Cua Driver): they do not tick Connectors. */
+const setUpElsewhere = (c: string) => /^taskdesk$/i.test(c) || c === GITHUB_CONNECTOR || isChromeConnector(c) || isCuaConnector(c);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /** The real checks. What has none (notifications: only the browser knows) stays on the stored marks. */
@@ -113,7 +118,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   // A shared server: the person's own connectors, from their kit (the service's ~/.claude.json holds none of them).
   const me = isMultiplayer() ? ctxPerson(ctx) : undefined;
   const names = me ? ((await personServerNames(me)) ?? []) : s.connections;
-  const conns = names.filter((c) => !/^taskdesk$/i.test(c));
+  const conns = names.filter((c) => !setUpElsewhere(c));
   const wa = messengersState(person);
   const phones = phonesOf(person);
   const ui = s.caps;
@@ -147,10 +152,10 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     const failed = mac.macs.find((m) => m.online && m.info?.cuaFailed)?.info?.cuaFailed ?? null;
     out.cua = serverCuaState({ failed, allowed: getSettings(ctx.person ?? null).features.computerUse === true, computer: mac.macs.length > 0, cua: mac.macs.some((m) => m.online && !!m.info?.caps.includes('cua')), mac: cuaMacs.find((c) => c.accessibility && c.screenRecording) ?? cuaMacs[0] ?? null });
   } else {
-    out.chrome = s.chrome ? (s.connections.some((c) => /chrome-devtools/i.test(c)) ? { ok: true, detail: 'Chrome and its connector' } : { ok: false, detail: 'Connector not added (Settings › Connectors: Chrome DevTools)' }) : { ok: false, detail: 'Google Chrome is not installed' };
+    out.chrome = s.chrome ? (s.connections.some(isChromeConnector) ? { ok: true, detail: 'Chrome and its connector' } : { ok: false, detail: 'Connector not added (Settings › Connectors: Chrome DevTools)' }) : { ok: false, detail: 'Google Chrome is not installed' };
     // Cua Driver is not touched before the person's yes to computer use: running it (even its read-only status) makes
     // macOS attribute app access to Dreamshift, and its notice came in the middle of the first-start tour.
-    out.cua = getSettings(ctx.person ?? null).features.computerUse === true ? await cuaState(s.connections.some((c) => /cua/i.test(c))) : { ok: false, detail: 'Waiting for your yes to computer use' };
+    out.cua = getSettings(ctx.person ?? null).features.computerUse === true ? await cuaState(s.connections.some(isCuaConnector)) : { ok: false, detail: 'Waiting for your yes to computer use' };
   }
   return out;
 }
