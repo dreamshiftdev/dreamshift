@@ -233,5 +233,11 @@ test('a server that needs a session gets one per approval, and a new one when it
   assert.equal(hubOpened, 3);
   // A server that needs none is never asked for one.
   assert.ok(!seen.some((s) => s.url !== '/u/ann/mcp/hub' && (s.body.method === 'initialize' || s.headers['mcp-session-id'])));
+  // The approval's end drops the session of the free tool list too: the next list starts without one.
+  v.setKitAsk('ann', 'hub', false);
+  v.setKitAsk('ann', 'hub', true);
+  const before = hub().length;
+  await handleVaultMcp(t.id, 'hub', { jsonrpc: '2.0', id: 5, method: 'tools/list' });
+  assert.equal(hub()[before].headers['mcp-session-id'], undefined);
   v.setKitAsk('ann', 'hub', false);
 });

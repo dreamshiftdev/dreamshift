@@ -133,7 +133,9 @@ function dropAt(person: string, port: number, account: string, grantId: string) 
 }
 onGrantChange((g) => {
   if (g.state === 'active' || g.state === 'pending') return;
-  for (const k of sessions.keys()) if (k.endsWith(`/${g.id}`)) sessions.delete(k);
+  // Its own session, and the one its connector's free tool list was read in.
+  const list = `/${g.person}/${g.account.replace(/^kit_/, '')}/`;
+  for (const k of sessions.keys()) if (k.endsWith(`/${g.id}`) || k.endsWith(list)) sessions.delete(k);
   for (const k of handed) {
     if (!k.endsWith(`/${g.id}`)) continue;
     handed.delete(k);
