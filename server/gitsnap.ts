@@ -48,10 +48,17 @@ const ignoredThen = (commit: string) => [
   `GIT_INDEX_FILE="$idx" git update-index -z --force-remove --stdin < "$tmp/ignored" &&`,
   // A folder that was a git checkout of its own is in the snapshot as a commit id only, without its files. If its .git
   // is gone since, they look newly created: it stays as it is, so none of them is listed or deleted.
-  `git diff-tree -r -z --diff-filter=A "$cur" ${commit} -- "\${sub:-.}" > "$tmp/nested" &&`,
+  `git diff-tree -r -z --no-renames --diff-filter=AT "$cur" ${commit} -- "\${sub:-.}" > "$tmp/nested" &&`,
   `while IFS= read -r -d '' m && IFS= read -r -d '' f; do`,
   `  set -- $m`,
-  `  if [ "$2" = 160000 ] && [ -d "$f" ]; then GIT_INDEX_FILE="$idx" git update-index --add --replace --cacheinfo "$2,$4,$f" || { echo "${MARK} failed nested"; exit 0; }; fi`,
+  `  if [ "$2" = 160000 ] && [ -d "$f" ]; then`,
+  `    GIT_INDEX_FILE="$idx" git update-index --add --replace --cacheinfo "$2,$4,$f" || { echo "${MARK} failed nested"; exit 0; }`,
+  // In the other direction, checkout-index -f would erase a new checkout, including its .git. Git sees
+  // a type change at the checkout itself or an added file above it, never the work inside it.
+  `  elif [ -d "$f" ] && [ ! -L "$f" ]; then`,
+  `    nested=$(find "./$f" -name .git -prune -print) || { echo "${MARK} failed nested"; exit 0; }`,
+  `    if [ -n "$nested" ]; then printf '${MARK} blocked %q\\n' "$f"; exit 0; fi`,
+  `  fi`,
   `done < "$tmp/nested" &&`,
   `cur=$(GIT_INDEX_FILE="$idx" git write-tree) || { echo "${MARK} failed ignore"; exit 0; }`,
 ];
