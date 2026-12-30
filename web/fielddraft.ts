@@ -13,3 +13,22 @@ export const followSaved = (d: FieldDraft, saved: string): FieldDraft => (d.text
 /** The field lost the focus: the text to save, or null when there is nothing to save. A field the person did not change
  *  (or changed back) saves nothing, so it never puts its older text over a newer save. */
 export const draftToSave = (d: FieldDraft, saved: string): string | null => (d.text === d.from || d.text === saved ? null : d.text);
+
+/** Keep a typed field as a draft until its save succeeds; leave it unchanged on a failed save or reload. */
+export async function saveFieldDraft(
+  d: FieldDraft,
+  saved: string,
+  save: (text: string) => Promise<unknown>,
+  settled: (text: string) => void,
+): Promise<boolean> {
+  const text = draftToSave(d, saved);
+  if (text === null) return true;
+  try {
+    const ok = await save(text);
+    if (ok === false) return false;
+    settled(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
