@@ -390,6 +390,21 @@ export function noPeerWhy(owner: number | undefined, self: number | undefined): 
   if (owner === 0) return 'the connection belongs to root, not to this user (on WSL: its localhost relay from Windows, see docs/windows-wsl.md)';
   return `the connection belongs to another user (uid ${owner})`;
 }
+
+const LOG_AGAIN_MS = 60_000;
+/** Whether to log a failed lookup's line now: once a minute per line, as every request of such a caller looks again. */
+export function failedCallerLog(): (line: string, now?: number) => boolean {
+  const last = new Map<string, number>();
+  return (line, now = Date.now()) => {
+    for (const [l, at] of last) if (now - at >= LOG_AGAIN_MS) last.delete(l);
+    if (last.has(line)) return false;
+    last.set(line, now);
+    return true;
+  };
+}
+/** The service's one: its TCP port, the phone listener and the unix sockets. */
+export const logsFailedCaller = failedCallerLog();
+
 function lookupOf(sock: net.Socket, platform: NodeJS.Platform): Promise<Found | null> {
   const { remoteAddress, remotePort, localAddress, localPort } = sock;
   if (platform === 'linux') return lookupLinux(remoteAddress!, remotePort!, localAddress!, localPort!);

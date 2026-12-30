@@ -65,7 +65,7 @@ import { isServer } from './mode.ts';
 import { handleLiveView, planBrowsers, startBrowsers, stopBrowsers } from './browser.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
 import { checksLocalCaller, ctxOfCaller, forwardedHost, fromThisMachine, localRefused, resolveCtx, viaUnixSocket } from './identity.ts';
-import { callerOf, unixCallerKnown, unixCallerOf } from './localcaller.ts';
+import { callerOf, logsFailedCaller, unixCallerKnown, unixCallerOf } from './localcaller.ts';
 import { callerRules, exactCtx } from './localctx.ts';
 import { getPerson, isMultiplayer, listPeople, onPersonRemoved, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
@@ -1044,7 +1044,8 @@ function afterPeer(req: http.IncomingMessage, go: () => void) {
   const p = unixCallerOf(req.socket, callerRules);
   if (!p || unixCallerKnown(req.socket)) return go();
   void p.then((c) => {
-    if (c.kind === 'agent' && c.failed) console.log(`[callers] a connection on a unix socket acts as an agent: ${c.why}`);
+    const line = c.kind === 'agent' && c.failed ? `[callers] a connection on a unix socket acts as an agent: ${c.why}` : null;
+    if (line && logsFailedCaller(line)) console.log(line);
     go();
   });
 }

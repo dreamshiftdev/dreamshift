@@ -14,7 +14,7 @@ import type http from 'node:http';
 import { isThisMachine } from '../kit/lib/localaddr.mjs';
 import type { Ctx } from './ctx.ts';
 import { LOCAL_AGENT, LOCAL_CTX } from './ctx.ts';
-import { type Caller, type Rules, callerOf, agentPeer } from './localcaller.ts';
+import { type Caller, type Rules, callerOf, agentPeer, logsFailedCaller } from './localcaller.ts';
 import { isServer } from './mode.ts';
 import { ownAddresses } from './netaddr.ts';
 import { isMultiplayer, personByLogin } from './people.ts';
@@ -120,12 +120,13 @@ export const ctxOfCaller = (c: Caller): Ctx => (c.kind === 'agent' ? { ...LOCAL_
 
 const logged = new WeakSet<object>();
 /** `ctx` (resolveCtx's answer) made exact for a local caller. */
-export async function withLocalCaller(req: http.IncomingMessage, ctx: Ctx, rules: () => Rules, o: { trustRoot?: boolean } = {}): Promise<Ctx> {
+export async function withLocalCaller(req: http.IncomingMessage, ctx: Ctx, rules: () => Rules, o: Parameters<typeof callerOf>[2] = {}): Promise<Ctx> {
   if (ctx !== LOCAL_CTX || !checksLocalCaller(req)) return ctx;
   const c = await callerOf(req.socket, rules, o);
-  if (c.kind === 'agent' && (c.failed || !logged.has(req.socket))) {
-    logged.add(req.socket);
-    console.log(`[callers] a local call from pid ${c.pid ?? '?'} acts as an agent${c.task ? ` (task ${c.task})` : ''}: ${c.why}`);
+  if (c.kind === 'agent') {
+    const line = `[callers] a local call from pid ${c.pid ?? '?'} acts as an agent${c.task ? ` (task ${c.task})` : ''}: ${c.why}`;
+    if (c.failed ? logsFailedCaller(line) : !logged.has(req.socket)) console.log(line);
+    if (!c.failed) logged.add(req.socket);
   }
   return ctxOfCaller(c);
 }
