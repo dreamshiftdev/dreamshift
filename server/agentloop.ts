@@ -30,7 +30,7 @@ export type ToolCall = { id: string; type: 'function'; function: { name: string;
 export type Msg =
   | { role: 'system'; content: string }
   | { role: 'user'; content: string }
-  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[]; reasoning_details?: unknown[] }
+  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[]; reasoning_details?: unknown[]; reasoning_content?: string }
   | { role: 'tool'; tool_call_id: string; content: string };
 
 export type Session = {
@@ -174,10 +174,10 @@ export function repair(messages: Msg[]): Msg[] {
 
 // ---- the model call ----
 
-type Delta = { content?: string | null; /** the model's words when it declines (OpenAI, OpenRouter), in place of content */ refusal?: string | null; reasoning_details?: unknown[]; /** plain reasoning text (DeepSeek, Ollama, LM Studio, vLLM): shown, never sent back */ reasoning?: string | null; reasoning_content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] };
+type Delta = { content?: string | null; /** the model's words when it declines (OpenAI, OpenRouter), in place of content */ refusal?: string | null; reasoning_details?: unknown[]; /** plain reasoning text (DeepSeek, Kimi, Ollama, LM Studio, vLLM): shown; `reasoning_content` also goes back */ reasoning?: string | null; reasoning_content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] };
 type Chunk = { id?: string; model?: string; choices?: { delta?: Delta; message?: Delta; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number }; cost?: number }; error?: string | { message?: string; code?: number | string } };
 
-type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null; finish: string | null; reasoningDetails: unknown[]; /** plain reasoning text, for the chat's thinking step */ reasoning: string; refusal?: string };
+type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null; finish: string | null; reasoningDetails: unknown[]; /** plain reasoning text, for the chat's thinking step */ reasoning: string; /** the server's own `reasoning_content`, sent back with the message */ reasoningContent?: string; refusal?: string };
 
 /** For the request body: a string cut through an emoji (a long command output or file line cut to size) ends in half
  *  of a surrogate pair, which JSON.stringify writes as a lone `\ud83c`. That is not valid JSON for every API (the
@@ -446,6 +446,7 @@ async function readStream(res: Response, model: string): Promise<Answer> {
       // Reasoning models (OpenRouter): reasoning_details go back with the assistant message, else some refuse the
       // next call (thought signatures) or lose their thread.
       if (Array.isArray(d?.reasoning_details)) for (const r of d.reasoning_details) mergeDetail(ans.reasoningDetails, r);
+      if (typeof d?.reasoning_content === 'string') ans.reasoningContent = (ans.reasoningContent ?? '') + d.reasoning_content;
       const plain = d?.reasoning ?? d?.reasoning_content;
       if (typeof plain === 'string' && ans.reasoning.length < 200_000) ans.reasoning += plain;
       for (const t of d?.tool_calls ?? []) {
@@ -991,9 +992,9 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
     // A truncated completion is incomplete even if its tool arguments parse. Drop its calls from the session too.
     const toolCalls = wasCut ? [] : ans.toolCalls;
     const text = ans.content.trim() + (wasCut ? CUT_NOTE : '');
-    // OpenRouter's reasoning_details (thought signatures) go back with the message; plain reasoning text does not
-    // (servers that do not know the field may refuse it).
-    const reasoning = ans.reasoningDetails.length ? { reasoning_details: ans.reasoningDetails } : {};
+    // OpenRouter's reasoning_details (thought signatures) go back with the message, else the reasoning_content of a server
+    // that sent one: DeepSeek and Kimi refuse the next call without it. Others never get a field they may not know.
+    const reasoning = ans.reasoningDetails.length ? { reasoning_details: ans.reasoningDetails } : ans.reasoningContent !== undefined ? { reasoning_content: ans.reasoningContent } : {};
     // An empty answer without tool calls is not kept: APIs refuse an assistant message without content.
     if (toolCalls.length) s.messages.push({ role: 'assistant', content: ans.content || null, tool_calls: toolCalls, ...reasoning });
     else if (ans.content) s.messages.push({ role: 'assistant', content: ans.content, ...reasoning });

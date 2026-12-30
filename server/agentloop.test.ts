@@ -460,6 +460,19 @@ test('Stop ends a tool call that hangs', async () => {
   assert.ok(Date.now() - t0 < 5000);
 });
 
+test('reasoning_content goes back with every answer, also in the next turn (DeepSeek and Kimi answer 400 without it)', async () => {
+  const s = await fakeServer([
+    { raw: [{ choices: [{ delta: { reasoning_content: 'I need ' } }] }, { choices: [{ delta: { reasoning_content: 'the date.' } }] }], calls: [{ name: 'Bash', args: { command: 'date' } }] },
+    { raw: [{ choices: [{ delta: { reasoning_content: 'Got it.' } }] }], text: 'Today.' },
+    { text: 'Bye.' },
+  ]);
+  await runLoop(base(s.url, 'reasoning'), 'what day is it?', 'loop-r');
+  await runLoop(base(s.url, 'reasoning'), 'thanks', 'loop-r');
+  await s.close();
+  const sent = s.seen[2].req.messages.flatMap((m) => (m.role === 'assistant' ? [m.reasoning_content] : []));
+  assert.deepEqual(sent, ['I need the date.', 'Got it.']);
+});
+
 test('answers: an empty one is not saved, a cut one says so, reasoning_details go back, index-less tool deltas', async () => {
   const s = await fakeServer([
     { raw: [

@@ -58,7 +58,7 @@ and its caps, so the UI hides what the engine cannot do.
 - An answer without text and tool calls is not saved (APIs refuse an assistant message without content; `repair`
   drops such messages from older sessions). An answer cut at the output limit (`finish_reason: length`) says so in the
   chat. OpenRouter's `reasoning_details` (thought signatures; streamed pieces merged, `mergeDetail`) go back with the
-  assistant message. A streamed tool-call piece without an `index` starts a new call when it brings a new id, else
+  assistant message, else the `reasoning_content` of a server that sent one (DeepSeek and Kimi refuse the next call without it). A streamed tool-call piece without an `index` starts a new call when it brings a new id, else
   continues the last one.
 - Step: model call → its text becomes a chat message → each tool call runs → results go back → next call, until an
   answer without tool calls (or 150 steps).
