@@ -9213,21 +9213,35 @@ export function tick() {
 /**
  * "Run now" for one scheduled job (a Bot's routine on the iPhone or the web): starts its run at once, without the gate
  * (the person asked for it), when the task is free. The job's own schedule stays as it is. Returns an error text.
+ * `reason`: something outside asked, not the person (an incoming webhook), and this is why. Then the job's pause, the
+ * Bot's AI limit and the gate count as for a scheduled run, and the reason goes into the run's start note. With a gate,
+ * null means the gate was asked: it may still say no.
  */
-export function runJobNow(taskId: string, jobId: string): string | null {
+export function runJobNow(taskId: string, jobId: string, reason?: string): string | null {
   const t = getTask(taskId);
   const job = t?.workflow?.jobs.find((j) => j.id === jobId);
   if (!t || !job) return 'No such scheduled run.';
   if (job.paused && metrics(t.bot).some(g => g.id === jobId)) return 'Resume goal checks before running one.';
+  if (reason !== undefined && job.paused) return 'This routine is paused.';
   if (!freeForRun(t) || gating.has(t.id)) return 'It is busy now. Try again when this run has ended.';
-  const cur = t.workflow!.jobs;
+  if (reason !== undefined && t.bot?.aiLimit && botAiLimitReached(t)) {
+    noteAiLimitPaused(t, Date.now());
+    return 'Its AI usage limit is reached.';
+  }
   // A run its gate already said yes to goes along: its output is not lost, and the run does not start twice.
   const yes = waitingYes(t.id, job);
+  if (reason !== undefined && job.gate && !yes) {
+    gating.add(t.id);
+    void gated(t, job, runGate, (id, current, note) => startRun(id, current, `${note}\n\n${reason}`)).finally(() => gating.delete(t.id));
+    return null;
+  }
+  const cur = t.workflow!.jobs;
   const at = Date.now();
   // A waiting run that goes now also ends its wait: its next time as usual, so tick does not ask the gate again for it.
   const nextRunAt = job.nextRunAt <= at ? nextTime(t, job, at) : job.nextRunAt;
   updateTask(t.id, { workflow: { jobs: cur.map((j) => (j.id === job.id ? { ...j, lastRunAt: at, nextRunAt } : j)) } });
-  startRun(t.id, job, `${yes?.note ?? ''}\n\n[${ownerName(t)} started this run by hand ("Run now"); the gate was not asked.]`);
+  const why = reason ?? `[${ownerName(t)} started this run by hand ("Run now"); the gate was not asked.]`;
+  (yes?.launch ?? startRun)(t.id, job, `${yes?.note ?? ''}\n\n${why}`);
   return null;
 }
 

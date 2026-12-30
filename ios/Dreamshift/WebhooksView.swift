@@ -11,20 +11,32 @@ struct WebhookItem: Decodable, Equatable, Identifiable {
     var prefix: String
     var cwd: String?
     var allowReply: Bool
+    var wake: WebhookWake?
     var useCount: Int
 }
-private struct WebhookList: Decodable { var webhooks: [WebhookItem]; var basePublic: Bool? }
+struct WebhookWake: Decodable, Hashable { var taskId: String; var jobId: String }
+/// A Bot's routine a webhook can wake, with the names to show.
+struct WebhookRoutine: Decodable, Equatable {
+    var taskId: String
+    var jobId: String
+    var bot: String
+    var routine: String
+    var wake: WebhookWake { WebhookWake(taskId: taskId, jobId: jobId) }
+    var label: String { "\(bot) · \(routine)" }
+}
+private struct WebhookList: Decodable { var webhooks: [WebhookItem]; var routines: [WebhookRoutine]?; var basePublic: Bool? }
 private struct WebhookCreated: Decodable { var webhook: WebhookItem; var url: String; var `public`: Bool? }
 private struct WebhookOne: Decodable { var webhook: WebhookItem }
 
 extension API {
-    func webhooks() async throws -> (items: [WebhookItem], basePublic: Bool?) {
+    func webhooks() async throws -> (items: [WebhookItem], routines: [WebhookRoutine], basePublic: Bool?) {
         let r = try JSONDecoder().decode(WebhookList.self, from: await send("/api/webhooks", timeout: 20))
-        return (r.webhooks, r.basePublic)
+        return (r.webhooks, r.routines ?? [], r.basePublic)
     }
-    func createWebhook(name: String, cwd: String?, allowReply: Bool) async throws -> (webhook: WebhookItem, url: String, isPublic: Bool?) {
+    func createWebhook(name: String, cwd: String?, allowReply: Bool, wake: WebhookWake?) async throws -> (webhook: WebhookItem, url: String, isPublic: Bool?) {
         var b: [String: Any] = ["name": name, "allowReply": allowReply]
         if let cwd { b["cwd"] = cwd }
+        if let wake { b["wake"] = ["taskId": wake.taskId, "jobId": wake.jobId] }
         let r = try JSONDecoder().decode(WebhookCreated.self, from: await send("/api/webhooks", method: "POST", body: b, timeout: 20))
         return (r.webhook, r.url, r.public)
     }
@@ -45,6 +57,9 @@ struct WebhooksView: View {
     @State private var name = ""
     @State private var cwd = ""
     @State private var allowReply = false
+    @State private var routines: [WebhookRoutine] = []
+    /// The routine the new webhook wakes; nil starts a chat.
+    @State private var wake: WebhookWake?
     @State private var busy = false
     @State private var error: String?
     @State private var working: String?
@@ -83,10 +98,12 @@ struct WebhooksView: View {
                 ForEach(items) { item in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.name)
-                        Text("\(item.prefix)…" + (item.cwd.map { " · \($0)" } ?? "") + " · " + (plural("1 use", "{n} uses", item.useCount))).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text("\(item.prefix)…" + (item.cwd.map { " · \($0)" } ?? "") + wakes(item) + " · " + (plural("1 use", "{n} uses", item.useCount))).font(.caption.monospaced()).foregroundStyle(.secondary)
                         HStack {
-                            Button(item.allowReply ? tr("Replies: on") : tr("Replies: off")) { Task { await toggle(item) } }
-                                .buttonStyle(.bordered).controlSize(.small).disabled(working != nil)
+                            if item.wake == nil {
+                                Button(item.allowReply ? tr("Replies: on") : tr("Replies: off")) { Task { await toggle(item) } }
+                                    .buttonStyle(.bordered).controlSize(.small).disabled(working != nil)
+                            }
                             Spacer()
                             Button(working == item.id + ":revoke" ? tr("Revoking…") : tr("Revoke"), role: .destructive) { Task { await revoke(item) } }
                                 .buttonStyle(.bordered).controlSize(.small).disabled(working != nil)
@@ -106,13 +123,22 @@ struct WebhooksView: View {
                         Text(tr(W.name) + " · " + tr("Shown on chats started by this webhook")).font(.caption).foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        TextField(tr("~/code/app (optional)"), text: $cwd).textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced())
-                            .accessibilityLabel(tr(W.folder))
-                        Text(tr(W.folder) + " · " + tr("Optional folder when the payload does not pass one")).font(.caption).foregroundStyle(.secondary)
+                        Picker(tr(W.starts), selection: $wake) {
+                            Text(tr("A new chat")).tag(WebhookWake?.none)
+                            ForEach(routines, id: \.wake) { r in Text(r.label).tag(WebhookWake?.some(r.wake)) }
+                        }
+                        Text(tr("A new chat, or a routine of one of your Bots. A Bot that is busy skips the event; its next scheduled run catches up.")).font(.caption).foregroundStyle(.secondary)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Toggle(tr(W.allowReply), isOn: $allowReply).tint(Palette.live)
-                        Text(tr("Off by default so an external payload cannot inject messages into unrelated active chats.")).font(.caption).foregroundStyle(.secondary)
+                    if wake == nil {
+                        VStack(alignment: .leading, spacing: 2) {
+                            TextField(tr("~/code/app (optional)"), text: $cwd).textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced())
+                                .accessibilityLabel(tr(W.folder))
+                            Text(tr(W.folder) + " · " + tr("Optional folder when the payload does not pass one")).font(.caption).foregroundStyle(.secondary)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Toggle(tr(W.allowReply), isOn: $allowReply).tint(Palette.live)
+                            Text(tr("Off by default so an external payload cannot inject messages into unrelated active chats.")).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                     HStack {
                         Text(tr(W.token))
@@ -133,6 +159,12 @@ struct WebhooksView: View {
         .refreshable { await load() }
     }
 
+    private func wakes(_ item: WebhookItem) -> String {
+        guard let wake = item.wake else { return "" }
+        guard let r = routines.first(where: { $0.wake == wake }) else { return " · " + tr("Its routine is gone") }
+        return " · " + tr("Wakes {routine}", ["routine": r.label])
+    }
+
     private func copy(_ text: String, _ done: String) {
         UIPasteboard.general.string = text
         store.show(done, undo: nil, reopen: nil)
@@ -145,6 +177,7 @@ struct WebhooksView: View {
         do {
             let r = try await api.webhooks()
             items = r.items
+            routines = r.routines
             privateBase = r.basePublic == false
             loadError = nil
         } catch {
@@ -160,7 +193,7 @@ struct WebhooksView: View {
         defer { busy = false }
         do {
             let c = cwd.trimmingCharacters(in: .whitespaces)
-            let r = try await api.createWebhook(name: n, cwd: c.isEmpty ? nil : c, allowReply: allowReply)
+            let r = try await api.createWebhook(name: n, cwd: wake != nil || c.isEmpty ? nil : c, allowReply: wake == nil && allowReply, wake: wake)
             items.insert(r.webhook, at: 0)
             created = (r.webhook.name, r.url)
             adding = false
@@ -168,6 +201,7 @@ struct WebhooksView: View {
             name = ""
             cwd = ""
             allowReply = false
+            wake = nil
         } catch {
             self.error = error.localizedDescription
         }

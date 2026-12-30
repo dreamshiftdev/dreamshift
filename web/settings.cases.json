@@ -226,6 +226,7 @@
       ] },
       { "title": "Create webhook", "rows": [
         { "label": "Name" },
+        { "label": "What it starts" },
         { "label": "Default folder" },
         { "label": "May reply to existing chats" },
         { "label": "Secret token" }

@@ -81,9 +81,15 @@ import kotlinx.serialization.Serializable
 /** Settings › Webhooks (GET /api/webhooks, server/routes/webhooks.ts). The token is in `url` once, at creation. */
 @Serializable data class WebhookItem(
     val id: String = "", val name: String = "", val prefix: String = "", val cwd: String? = null,
-    val allowReply: Boolean = false, val useCount: Int = 0,
+    val allowReply: Boolean = false, val wake: WebhookWake? = null, val useCount: Int = 0,
 )
-@Serializable data class WebhooksPage(val webhooks: List<WebhookItem> = emptyList(), val basePublic: Boolean? = null)
+@Serializable data class WebhookWake(val taskId: String = "", val jobId: String = "")
+/** A Bot's routine a webhook can wake, with the names to show. */
+@Serializable data class WebhookRoutine(val taskId: String = "", val jobId: String = "", val bot: String = "", val routine: String = "") {
+    val key get() = "$taskId/$jobId"
+    val label get() = "$bot · $routine"
+}
+@Serializable data class WebhooksPage(val webhooks: List<WebhookItem> = emptyList(), val routines: List<WebhookRoutine> = emptyList(), val basePublic: Boolean? = null)
 @Serializable data class WebhookCreated(val webhook: WebhookItem = WebhookItem(), val url: String = "", val public: Boolean? = null)
 @Serializable data class WebhookUpdated(val webhook: WebhookItem = WebhookItem())
 

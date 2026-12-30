@@ -78,6 +78,7 @@ import dev.taskdesk.mobile.api.SensitiveSites
 import dev.taskdesk.mobile.api.HomeIpStatus
 import dev.taskdesk.mobile.api.WebhookCreated
 import dev.taskdesk.mobile.api.WebhookItem
+import dev.taskdesk.mobile.api.WebhookRoutine
 import dev.taskdesk.mobile.api.WebhookUpdated
 import dev.taskdesk.mobile.api.WebhooksPage
 import dev.taskdesk.mobile.api.WhatsAppInvite
@@ -1241,23 +1242,36 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
     var name by rememberSaveable { mutableStateOf("") }
     var cwd by rememberSaveable { mutableStateOf("") }
     var allowReply by rememberSaveable { mutableStateOf(false) }
+    var routines by remember { mutableStateOf<List<WebhookRoutine>>(emptyList()) }
+    // The routine the new webhook wakes (WebhookRoutine.key); "" starts a chat.
+    var starts by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<Note?>(null) }
     var working by remember { mutableStateOf<String?>(null) }
     suspend fun load() {
         runCatching { call.read<WebhooksPage>("/api/webhooks") }
-            .onSuccess { items = it.webhooks; privateBase = it.basePublic == false; loadError = null }
+            .onSuccess { items = it.webhooks; routines = it.routines; privateBase = it.basePublic == false; loadError = null }
             .onFailure { loadError = it.message ?: tr("Failed.") }
     }
     LaunchedEffect(Unit) { load() }
+    fun wakes(item: WebhookItem): String {
+        val wake = item.wake ?: return ""
+        val r = routines.firstOrNull { it.taskId == wake.taskId && it.jobId == wake.jobId } ?: return " · " + tr("Its routine is gone")
+        return " · " + tr("Wakes {routine}", "routine" to r.label)
+    }
     fun copy(text: String, done: String) { clip.setText(AnnotatedString(text)); note = Note(true, done) }
     fun create() {
         if (name.isBlank() || busy) return
         busy = true; error = null
         scope.launch {
-            runCatching { call.send<WebhookCreated>("/api/webhooks", buildMap { put("name", name.trim()); if (cwd.isNotBlank()) put("cwd", cwd.trim()); put("allowReply", allowReply) }) }
-                .onSuccess { r -> items = listOf(r.webhook) + items.orEmpty(); created = NewWebhook(r.webhook.name, r.url); adding = false; if (r.public == false) privateBase = true; name = ""; cwd = ""; allowReply = false }
+            runCatching { call.send<WebhookCreated>("/api/webhooks", buildMap {
+                put("name", name.trim())
+                // As picked, also before the list is back: the server refuses a routine that is gone, it never becomes a chat.
+                if (starts.isNotEmpty()) put("wake", mapOf("taskId" to starts.substringBefore('/'), "jobId" to starts.substringAfter('/')))
+                else { if (cwd.isNotBlank()) put("cwd", cwd.trim()); put("allowReply", allowReply) }
+            }) }
+                .onSuccess { r -> items = listOf(r.webhook) + items.orEmpty(); created = NewWebhook(r.webhook.name, r.url); adding = false; if (r.public == false) privateBase = true; name = ""; cwd = ""; allowReply = false; starts = "" }
                 .onFailure { error = it.message }
             busy = false
         }
@@ -1283,17 +1297,19 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
             loadError != null -> LabeledRow(loadError!!) { OutlinedButton(onClick = { scope.launch { load() } }) { Text(tr("Try again")) } }
             list!!.isEmpty() -> InfoRow(tr("No incoming webhooks yet"), tr("Off"))
             else -> list.forEach { item ->
-                LabeledRow(item.name, "${item.prefix}…${item.cwd?.let { " · $it" } ?: ""} · ${plural("1 use", "{n} uses", item.useCount)}")
+                LabeledRow(item.name, "${item.prefix}…${item.cwd?.let { " · $it" } ?: ""}${wakes(item)} · ${plural("1 use", "{n} uses", item.useCount)}")
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        working = item.id
-                        scope.launch {
-                            runCatching { call.send<WebhookUpdated>("/api/webhooks/${enc(item.id)}", mapOf("allowReply" to !item.allowReply), "PATCH") }
-                                .onSuccess { r -> items = items?.map { if (it.id == item.id) r.webhook else it }; note = Note(true, if (r.webhook.allowReply) tr("Replies enabled for “{name}”", "name" to item.name) else tr("Replies disabled for “{name}”", "name" to item.name)) }
-                                .onFailure { note = failed(it) }
-                            working = null
-                        }
-                    }, enabled = working != item.id && !offline) { Text(if (item.allowReply) tr("Replies: on") else tr("Replies: off")) }
+                    if (item.wake == null) {
+                        OutlinedButton(onClick = {
+                            working = item.id
+                            scope.launch {
+                                runCatching { call.send<WebhookUpdated>("/api/webhooks/${enc(item.id)}", mapOf("allowReply" to !item.allowReply), "PATCH") }
+                                    .onSuccess { r -> items = items?.map { if (it.id == item.id) r.webhook else it }; note = Note(true, if (r.webhook.allowReply) tr("Replies enabled for “{name}”", "name" to item.name) else tr("Replies disabled for “{name}”", "name" to item.name)) }
+                                    .onFailure { note = failed(it) }
+                                working = null
+                            }
+                        }, enabled = working != item.id && !offline) { Text(if (item.allowReply) tr("Replies: on") else tr("Replies: off")) }
+                    }
                     TextButton(onClick = {
                         working = item.id
                         scope.launch {
@@ -1314,9 +1330,13 @@ internal fun WebhooksPage(call: SettingsCall, offline: Boolean, onBack: () -> Un
             SetFoot(tr("POST JSON with text (required), plus optional title, cwd, taskId, and source. Limited to 10 requests per minute per valid token and 64 KiB per payload; text is marked as untrusted input for the agent."))
             Field(name, { name = it.take(80) }, tr(W.NAME), tr("GitHub CI, Sentry alerts…"), onDone = { create() })
             SetFoot(tr("Shown on chats started by this webhook"))
-            Field(cwd, { cwd = it }, tr(W.DEFAULT_FOLDER), tr("~/code/app (optional)"), mono = true, onDone = { create() })
-            SetFoot(tr("Optional folder when the payload does not pass one"))
-            SwitchRow(tr(W.MAY_REPLY), tr("Off by default so an external payload cannot inject messages into unrelated active chats."), allowReply, true) { allowReply = it }
+            Box(Modifier.padding(horizontal = 16.dp)) { PickRow(tr(W.STARTS), listOf("" to tr("A new chat")) + routines.map { it.key to it.label }, starts) { starts = it } }
+            SetFoot(tr("A new chat, or a routine of one of your Bots. A Bot that is busy skips the event; its next scheduled run catches up."))
+            if (starts.isEmpty()) {
+                Field(cwd, { cwd = it }, tr(W.DEFAULT_FOLDER), tr("~/code/app (optional)"), mono = true, onDone = { create() })
+                SetFoot(tr("Optional folder when the payload does not pass one"))
+                SwitchRow(tr(W.MAY_REPLY), tr("Off by default so an external payload cannot inject messages into unrelated active chats."), allowReply, true) { allowReply = it }
+            }
             LabeledRow(tr(W.SECRET_TOKEN), error) {
                 TextButton(onClick = { adding = false }) { Text(tr("Cancel")) }
                 Button(onClick = { create() }, enabled = !busy && name.isNotBlank() && !offline) { Text(if (busy) tr("Creating…") else tr("Create webhook")) }

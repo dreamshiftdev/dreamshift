@@ -1,15 +1,17 @@
 // Settings › Webhooks: create, configure, and revoke per-person incoming webhook URLs (server/routes/webhooks.ts).
 // Tokens are shown once on creation and never retrievable afterwards.
 import { useEffect, useState } from "react";
-import { api, type WebhookItem } from "./api.ts";
+import { api, type WebhookItem, type WebhookRoutine, type WebhookWake } from "./api.ts";
 import { useT, plural } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { Badge, Button, InfoTip, Notice, SkeletonRows } from "./ui.tsx";
+import { Badge, Button, InfoTip, Notice, Select, SkeletonRows } from "./ui.tsx";
 
 function curlExample(url: string): string {
   return `curl -X POST '${url}' -H 'Content-Type: application/json' -d '{"title":"CI failed","text":"Build #42 failed on main"}'`;
 }
+
+const routineKey = (w: WebhookWake) => `${w.taskId}/${w.jobId}`;
 
 export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
   const tr = useT();
@@ -18,6 +20,9 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
   const [name, setName] = useState("");
   const [cwd, setCwd] = useState("");
   const [allowReply, setAllowReply] = useState(false);
+  const [routines, setRoutines] = useState<WebhookRoutine[]>([]);
+  // The routine the new webhook wakes (routineKey); "" starts a chat.
+  const [starts, setStarts] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Why the list could not load: shown in the list itself, so a failed load never reads as "no webhooks".
@@ -36,6 +41,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
       .webhooks()
       .then((res) => {
         setItems(res.webhooks);
+        setRoutines(res.routines ?? []);
         setPrivateBase(res.basePublic === false);
         setLoadError(null);
       })
@@ -53,7 +59,9 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.createWebhook({ name: trimmed, ...(cwd.trim() ? { cwd: cwd.trim() } : {}), allowReply });
+      // As picked, also when the list changed since: the server refuses a routine that is gone, it never becomes a chat.
+      const [taskId, jobId] = starts.split("/");
+      const res = await api.createWebhook({ name: trimmed, ...(starts ? { wake: { taskId, jobId } } : { ...(cwd.trim() ? { cwd: cwd.trim() } : {}), allowReply }) });
       setItems((prev) => [res.webhook, ...prev]);
       setCreated({ name: res.webhook.name, url: res.url });
       setAdding(false);
@@ -61,6 +69,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
       setName("");
       setCwd("");
       setAllowReply(false);
+      setStarts("");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -103,6 +112,12 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
     } catch {
       onFlash(tr("Could not copy to clipboard"));
     }
+  };
+
+  const wakes = (item: WebhookItem) => {
+    if (!item.wake) return "";
+    const r = routines.find((x) => routineKey(x) === routineKey(item.wake!));
+    return ` · ${r ? tr("Wakes {routine}", { routine: `${r.bot} · ${r.routine}` }) : tr("Its routine is gone")}`;
   };
 
   return (
@@ -175,17 +190,19 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
             <SetRow
               key={item.id}
               label={item.name}
-              status={`${item.prefix}…${item.cwd ? ` · ${item.cwd}` : ""} · ${plural("1 use", "{n} uses", item.useCount)}`}
+              status={`${item.prefix}…${item.cwd ? ` · ${item.cwd}` : ""}${wakes(item)} · ${plural("1 use", "{n} uses", item.useCount)}`}
             >
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={updating === item.id}
-                tip={tr("Toggle whether this webhook may reply to existing chats via taskId")}
-                onClick={() => void toggleReply(item)}
-              >
-                {item.allowReply ? tr("Replies: on") : tr("Replies: off")}
-              </Button>
+              {!item.wake && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={updating === item.id}
+                  tip={tr("Toggle whether this webhook may reply to existing chats via taskId")}
+                  onClick={() => void toggleReply(item)}
+                >
+                  {item.allowReply ? tr("Replies: on") : tr("Replies: off")}
+                </Button>
+              )}
               <Button variant="danger" size="sm" disabled={revoking === item.id} onClick={() => void revoke(item)}>
                 {revoking === item.id ? tr("Revoking…") : tr("Revoke")}
               </Button>
@@ -218,26 +235,38 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
             }}
           />
         </SetRow>
-        <SetRow label={tr("Default folder")} sub={tr("Optional folder when the payload does not pass one")}>
-          <Input
-            className="set-input mono"
-            type="text"
-            value={cwd}
-            placeholder={tr("~/code/app (optional)")}
-            aria-label={tr("Default folder")}
-            spellCheck={false}
-            onChange={(e) => setCwd(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void create();
-            }}
+        <SetRow label={tr("What it starts")} tip={tr("A new chat, or a routine of one of your Bots. A Bot that is busy skips the event; its next scheduled run catches up.")}>
+          <Select
+            ariaLabel={tr("What it starts")}
+            value={starts}
+            onChange={setStarts}
+            options={[{ value: "", label: tr("A new chat") }, ...routines.map((r) => ({ value: routineKey(r), label: `${r.bot} · ${r.routine}` }))]}
           />
         </SetRow>
-        <SetSwitch
-          label={tr("May reply to existing chats")}
-          tip={tr("Off by default. When on, a delivery that names a link one of your open chats made (its pull request, its deploy) goes into that chat instead of starting one.")}
-          on={allowReply}
-          onChange={setAllowReply}
-        />
+        {!starts && (
+          <>
+            <SetRow label={tr("Default folder")} sub={tr("Optional folder when the payload does not pass one")}>
+              <Input
+                className="set-input mono"
+                type="text"
+                value={cwd}
+                placeholder={tr("~/code/app (optional)")}
+                aria-label={tr("Default folder")}
+                spellCheck={false}
+                onChange={(e) => setCwd(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void create();
+                }}
+              />
+            </SetRow>
+            <SetSwitch
+              label={tr("May reply to existing chats")}
+              tip={tr("Off by default. When on, a delivery that names a link one of your open chats made (its pull request, its deploy) goes into that chat instead of starting one.")}
+              on={allowReply}
+              onChange={setAllowReply}
+            />
+          </>
+        )}
         <SetRow label={tr("Secret token")} status={error || undefined}>
           <Button variant="primary" size="sm" disabled={busy || !name.trim()} onClick={() => void create()}>
             {busy ? tr("Creating…") : tr("Create webhook")}

@@ -353,6 +353,22 @@ test('Run now on a run its gate said yes to: the run takes the output, the next 
   assert.equal(after.tally?.checks, 1, 'the gate was asked once');
 });
 
+test('a webhook on a run its gate said yes to: the run takes both along, the gate is not asked again', async () => {
+  const news = path.join(dir, 'news-webhook');
+  fs.writeFileSync(news, 'three new mails');
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', title: 'Mail watch, by webhook' });
+  store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'a', cron: '0 9 * * *', prompt: 'mail', nextRunAt: Date.now() - 1000, gate: `test -s ${news} && cat ${news} && : > ${news}`, fresh: true }] } });
+  tick();
+  store.updateTask(t.id, { busy: true });
+  await until('the gate answered', () => store.getTask(t.id)!.workflow!.jobs[0].tally?.checks);
+  store.updateTask(t.id, { busy: false });
+  assert.equal(runJobNow(t.id, 'a', 'checkout is down'), null);
+  const ran = store.getTask(t.id)!;
+  store.deleteTask(t.id);
+  assert.match(ran.freshRun?.input ?? '', /three new mails[\s\S]*checkout is down/);
+  assert.equal(ran.workflow!.jobs[0].tally?.checks, 1, 'the gate was asked once');
+});
+
 test('after a restart a run its gate said yes to starts once the chat is free, without its output and without the gate', () => {
   // As stored before the restart: the check marked at the due time, no run since; the output was only in memory.
   const due = Date.now() - 60_000;
