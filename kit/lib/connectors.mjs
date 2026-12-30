@@ -256,7 +256,7 @@ export async function addConnector(input, { name: wanted, account, email, client
   const guessed = !m || (m.source !== 'dreamshift' && m.auth.kind === 'oauth')
   const kindOf = login => (guessed && c.type !== 'stdio' && !secretsOf(c).length && login ? KIND_OF_LOGIN[login] : m.auth.kind)
   if (plan) {
-    const keys = secretsOf(c)
+    const keys = secretsOf(c).filter(k => !missingVars.includes(k))
     const login = guessed && c.type !== 'stdio' && !keys.length && !missingVars.length ? await loginMethod(c.url) : null
     return { name, kind: kindOf(login) ?? 'oauth', keys, vars: (m?.vars ?? []).map(v => v.name), accounts, missing: { keys: keys.filter(k => !hasSecret(k)), vars: missingVars } }
   }

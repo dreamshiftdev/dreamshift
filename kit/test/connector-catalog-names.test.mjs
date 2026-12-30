@@ -60,3 +60,12 @@ test('a server.json from an address never overwrites a registry connector or sha
   assert.equal(loadConnectors().weather.env.API_KEY, '${MCP_WEATHER_API_KEY}')
   assert.equal(loadConnectors()['weather-2'].env.API_KEY, '${MCP_WEATHER_2_API_KEY}')
 })
+
+test('--plan names a value the person gives under vars, never as a key', async t => {
+  const server = { name: 'com.example/jira-mcp', title: 'Jira', version: '1.0.0', packages: [{ registryType: 'npm', identifier: '@example/jira-mcp', version: '1.0.0', transport: { type: 'stdio' }, environmentVariables: [{ name: 'JIRA_BASE_URL', isRequired: true }, { name: 'JIRA_PAT', isRequired: true, isSecret: true }] }] }
+  t.mock.method(globalThis, 'fetch', async url => Response.json({ servers: new URL(url).hostname.startsWith('registry.') ? [{ server }] : [], metadata: {} }))
+  saveConnectors({})
+  const plan = await addConnector(server.name, { plan: true, quiet: true })
+  assert.deepEqual(plan.keys, ['MCP_JIRA_JIRA_PAT'])
+  assert.deepEqual(plan.missing, { keys: ['MCP_JIRA_JIRA_PAT'], vars: ['JIRA_BASE_URL'] })
+})
