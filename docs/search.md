@@ -21,8 +21,9 @@ overlap on the server). `ios/Dreamshift/SearchMatch.swift` and
   (U+064B to U+065F, U+0670) drop like accents, and the letters Arabic and Persian keyboards type differently fold
   to one (ی and ى → ي, ک → ك, ة → ه). Then lower case. Every whitespace becomes a plain space. Kana voicing marks stay as
   they are. Modern Hangul syllables stay whole: canonically equivalent decomposed jamo are composed so NFC and NFD
-  forms match. `foldMap` keeps the way back to the original text, so a highlight lands on the original letters (the
-  "ss" of "ß" marks the ß).
+  forms match. The same in every script for a vowel sign or voicing mark written as characters of its own (Bengali
+  ে + া as ো, kana カ + ゛ as ガ). `foldMap` keeps the way back to the original text, so a highlight lands on the
+  original letters (the "ss" of "ß" marks the ß).
 - **terms(query)** cuts the folded query at whitespace. A "quoted phrase" (also “…” or „…“, as phone keyboards
   type them) is one term. An empty query has no terms and filters nothing: everything shows.
 - **matches(fields, query)**: every term is in at least one of the fields. Word order does not count: "deploy mac"

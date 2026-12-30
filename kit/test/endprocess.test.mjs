@@ -119,6 +119,14 @@ test('endProcess with group: a leader that ends on SIGTERM does not end it while
   }
 })
 
+test('signalGroup 0: EPERM means the group is still there (macOS, while its last process is ending)', { skip: !posix }, (t) => {
+  const answer = (code) => t.mock.method(process, 'kill', () => { throw Object.assign(new Error(code), { code }) })
+  answer('EPERM')
+  assert.equal(signalGroup({ pid: 4242 }, 0), true)
+  answer('ESRCH')
+  assert.equal(signalGroup({ pid: 4242 }, 0), false)
+})
+
 test('signalGroup never signals a pid below 2 (kill(-1) would reach every process)', () => {
   let asked = 0
   assert.equal(signalGroup({ pid: 1 }, 'SIGTERM'), false)

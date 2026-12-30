@@ -8253,8 +8253,11 @@ export function App() {
     tasks: tasks.filter((t) => (t.openTodos?.length || t.doneTodos?.length) && (!mp || isMine(t))),
     all: tasks,
     onOpen: (t: Task) => {
-      const full = tasks.find((x) => x.id === t.id);
+      const existing = tasks.find((x) => x.id === t.id);
+      // A chat just started from a to-do (Let an agent do it) is not in the list yet: put it in now (as buildBot).
+      const full = existing ?? (t.status ? t : undefined);
       if (!full) return flash(tr("That chat is gone."));
+      if (!existing) setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
       setCreating(false);
       leaveListPage();
       setTab(viewFor(full, isMultiplayer() ? myId() : null, Date.now()));

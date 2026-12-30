@@ -24,6 +24,16 @@ const toneFirst = (s) => s.replace(/([\u0e4d\u0ecd])([\u0e48-\u0e4b\u0ec8-\u0ecb
  *  these are dropped: the kana's voicing marks and other scripts' signs change the letter, so they stay. */
 const isAccent = (u) => (u >= 0x300 && u <= 0x36f) || (u >= 0x64b && u <= 0x65f) || u === 0x670
 
+/** A vowel sign or voicing mark, not an accent that is dropped anyway. */
+const SIGN = /(?![\u0300-\u036f\u064b-\u065f\u0670])\p{M}/u
+/** `piece` and the sign after it as the one letter NFC makes of them (ে + া as ো, カ + ゛ as ガ), or null when they stay
+ *  two: some keyboards and file systems write such a letter as two characters. */
+function joined(piece, sign) {
+  if (!sign || !SIGN.test(sign)) return null
+  const one = (piece + sign).normalize('NFC')
+  return one.length === String.fromCodePoint(one.codePointAt(0)).length ? one : null
+}
+
 /** Invisible format characters (Unicode Cf: the zero-width non-joiner and joiner, bidi marks, the soft hyphen) and
  *  the Arabic tatweel ـ, which only stretches a word: dropped in every script, so می‌خواهم finds میخواهم. */
 const FORMAT = /\p{Cf}/u
@@ -98,6 +108,10 @@ export function foldMap(original, collapseSpaces = false) {
       piece += s[end]
       end++
     }
+    // A vowel sign or voicing mark typed as a character of its own, in any script (Sinhala ෝ is up to three).
+    for (let one; end < s.length && (one = joined(piece, String.fromCodePoint(s.codePointAt(end)))); piece = one) {
+      end += s.codePointAt(end) > 0xffff ? 2 : 1
+    }
     const out = foldChar(piece)
     if (!out) {
       // A lone accent: it belongs to the letter before it.
@@ -115,8 +129,8 @@ export function foldMap(original, collapseSpaces = false) {
 }
 
 /** A modern vowel or trailing jamo can compose with the preceding character, a half-width voicing mark with the
- *  katakana before it; use the same grouping as foldMap. */
-const GROUPED = /[\u1161-\u1175\u11a8-\u11c2\uff9e\uff9f]/u
+ *  katakana before it, a vowel sign with the sign before it; use the same grouping as foldMap. */
+const GROUPED = /[\u1161-\u1175\u11a8-\u11c2\uff9e\uff9f]|(?![\u0300-\u036f\u064b-\u065f\u0670])\p{M}/u
 /** What `fold` changes beyond ASCII lower case: every character past ASCII, and the ASCII whitespace that is not a space. */
 const SLOW = /[^\x00-\x7f]|[\t-\r]/gu
 

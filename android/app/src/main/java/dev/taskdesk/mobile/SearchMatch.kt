@@ -30,6 +30,16 @@ object SearchMatch {
      *  only these are dropped (kit/lib/fold.mjs isAccent). */
     private fun isAccent(u: Int) = u in 0x300..0x36F || u in 0x64B..0x65F || u == 0x670
 
+    private val MARKS = setOf(Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(), Character.ENCLOSING_MARK.toInt())
+
+    /** `piece` and the vowel sign or voicing mark after it as the one letter NFC makes of them (ে + া as ো, カ + ゛ as ガ),
+     *  or null when they stay two; an accent is dropped instead (kit/lib/fold.mjs joined). */
+    private fun joined(piece: String, sign: Int): String? {
+        if (Character.getType(sign) !in MARKS || isAccent(sign)) return null
+        val one = Normalizer.normalize(piece + String(Character.toChars(sign)), Normalizer.Form.NFC)
+        return one.takeIf { it.codePointCount(0, it.length) == 1 }
+    }
+
     /** Invisible format characters (Cf: zero-width non-joiner and joiner, bidi marks, soft hyphen) and the Arabic
      *  tatweel, dropped in every script (kit/lib/fold.mjs isInvisible). */
     private fun isInvisible(u: Int) = u == 0x640 || Character.getType(u) == Character.FORMAT.toInt()
@@ -103,6 +113,12 @@ object SearchMatch {
             if (cp in 0xFF66..0xFF9D && (mark == 0xFF9E || mark == 0xFF9F)) {
                 piece += s[end]
                 end++
+            }
+            // A vowel sign or voicing mark typed as a character of its own, in any script (Sinhala ෝ is up to three).
+            while (end < s.length) {
+                val sign = s.codePointAt(end)
+                piece = joined(piece, sign) ?: break
+                end += Character.charCount(sign)
             }
             val out = foldPiece(piece)
             if (out.isEmpty()) {

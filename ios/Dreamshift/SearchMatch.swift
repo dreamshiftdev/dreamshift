@@ -34,6 +34,19 @@ enum SearchMatch {
     /// these are dropped (kit/lib/fold.mjs isAccent).
     private static func isAccent(_ u: UInt32) -> Bool { (0x300...0x36F).contains(u) || (0x64B...0x65F).contains(u) || u == 0x670 }
 
+    /// `piece` and the vowel sign or voicing mark after it as the one letter NFC makes of them (ে + া as ো, カ + ゛ as ガ),
+    /// or nil when they stay two; an accent is dropped instead (kit/lib/fold.mjs joined).
+    private static func joined(_ piece: [Unicode.Scalar], _ sign: Unicode.Scalar) -> Unicode.Scalar? {
+        switch sign.properties.generalCategory {
+        case .nonspacingMark, .spacingMark, .enclosingMark: break
+        default: return nil
+        }
+        if isAccent(sign.value) { return nil }
+        // Taken apart first: Foundation leaves a composed Kannada ೊ and the length mark after it as two (ೋ, like the web's).
+        let one = Array(string(piece + [sign]).decomposedStringWithCanonicalMapping.precomposedStringWithCanonicalMapping.unicodeScalars)
+        return one.count == 1 ? one[0] : nil
+    }
+
     /// Invisible format characters (Cf: zero-width non-joiner and joiner, bidi marks, soft hyphen) and the Arabic
     /// tatweel, dropped in every script (kit/lib/fold.mjs isInvisible).
     private static func isInvisible(_ s: Unicode.Scalar) -> Bool { s.value == 0x640 || s.properties.generalCategory == .format }
@@ -110,6 +123,12 @@ enum SearchMatch {
             if (0xFF66...0xFF9D).contains(cp), let mark = next, mark.value == 0xFF9E || mark.value == 0xFF9F {
                 piece.append(mark)
                 end += mark.utf16.count
+                next = scalars.next()
+            }
+            // A vowel sign or voicing mark typed as a character of its own, in any script (Sinhala ෝ is up to three).
+            while let sign = next, let one = joined(piece, sign) {
+                piece = [one]
+                end += sign.utf16.count
                 next = scalars.next()
             }
             let out = foldPiece(piece)

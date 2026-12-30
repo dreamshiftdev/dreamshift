@@ -55,8 +55,10 @@ function signalGroup(child, signal, opts = {}) {
     if (!(pid > 1)) throw new Error('no group')
     process.kill(-pid, signal)
     return true
-  } catch {
-    return canKill && signal !== 0 ? alone() : false
+  } catch (err) {
+    // macOS answers EPERM while the last process of the group is ending: it is there until ESRCH.
+    if (signal === 0) return err.code === 'EPERM'
+    return canKill ? alone() : false
   }
 }
 
