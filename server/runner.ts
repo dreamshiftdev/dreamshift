@@ -9378,7 +9378,13 @@ function gateAway(t: Task): typeof runGate | null {
       // and an error, which is no answer of the gate.
       let lost = '';
       proc.on('error', (e: Error) => (lost = e.message));
-      const r = await gateResult(proc, timeout, () => proc.kill('SIGKILL'));
+      let held = false;
+      const r = await gateResult(proc, timeout, () => {
+        proc.kill('SIGKILL');
+        // Ended at once: it still waited for the Computer guard's approval, so the gate never ran.
+        held = proc.done;
+      });
+      if (held) return unreachable('the Computer guard has not approved it yet');
       return lost && !r.timedOut ? unreachable(lost) : r;
     };
   }
