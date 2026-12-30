@@ -25,6 +25,18 @@ test('a send that failed on the way back but reached the service goes when its e
   assert.deepEqual(settle(msgs, [user('x', 'hi')], 100, null, true).map((m) => m.ev.text), ['later']);
 });
 
+test('a kept message still ignores an echo that settled its sibling before a reload (#8956)', () => {
+  const restored: PendingMsg = {
+    ...local('yes', 'failed', 100),
+    ev: { ...local('yes', 'failed', 100).ev, id: 'local-second' },
+    seen: new Set(['e0']),
+    after: 10,
+  };
+  const echoed = user('e0', 'yes', { at: 20 });
+  assert.deepEqual(settle([restored], [echoed], 200, null, true), [restored]);
+  assert.deepEqual(settle([restored], [], 201, null, true), [restored]);
+});
+
 test('one server event cannot settle two identical local sends, even across repeated syncs', () => {
   const first = local('yes', 'sending', 100);
   const second = { ...local('yes', 'failed', 101), ev: { ...first.ev, id: 'local-second' } };

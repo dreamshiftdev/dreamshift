@@ -75,3 +75,29 @@ test("the outbox keeps a message whose request went out without an answer, and b
   // Each gets its own id: a new message of the reloaded page is local-1 again, as an old one was.
   assert.deepEqual(back.map((m) => m.ev.id), ["local-kept-k-a", "local-kept-k-b"]);
 });
+
+test("the outbox keeps which server copy already settled a sibling, across a reload (#8956)", async () => {
+  const { settle } = await import("./unsent.ts");
+  const { outboxOf, restoreOutbox } = await import("./optimistic.ts");
+  const user = (id: string, text: string, at: number) => ({ id, at, kind: "user" as const, text, by: "person" as const, mode: "continue" as const });
+  const mk = (key: string) => ({
+    ev: { id: `local-${key}`, at: 1, kind: "user" as const, text: "yes", by: "person" as const, mode: "continue" as const, local: true as const },
+    seen: new Set<string>(),
+    after: 10,
+    state: "failed" as const,
+    at: 1,
+    call: async () => ({}),
+    key,
+    firstAt: 1,
+    req: { method: "POST" as const, url: "/api/tasks/t1/reply", body: { text: "yes", mode: "continue" } },
+  });
+  const echoed = user("e0", "yes", 20);
+  const once = settle([mk("a"), mk("b")], [echoed], 100, null, true);
+  assert.deepEqual(once.map((m) => m.key), ["b"]);
+  assert.ok(once[0].seen.has("e0"));
+  const roundTrip = restoreOutbox(outboxOf({ t1: { msgs: once as never, patches: {} } })).t1.msgs;
+  assert.deepEqual(roundTrip.map((m) => m.key), ["b"]);
+  assert.ok(roundTrip[0].seen.has("e0"));
+  assert.deepEqual(settle(roundTrip as never, [echoed], 200, null, true).map((m) => m.key), ["b"]);
+  assert.deepEqual(settle(roundTrip as never, [echoed], 300, null, true), settle(roundTrip as never, [echoed], 300, null, true));
+});

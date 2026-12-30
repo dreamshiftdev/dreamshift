@@ -35,6 +35,16 @@ class TextOutboxTest {
     }
 
     @Test
+    fun oneServerCopyCannotSettleTwoIdenticalKeptMessagesOnRepeatedReads() {
+        val list = listOf(item("a", "yes"), item("b", "yes"))
+        val ev = listOf(ChatEvent(id = "e0", at = 20.0, kind = "user", text = "yes", by = "person"))
+        val afterFirst = TextOutbox.settled(list, "t", ev)
+        assertEquals(listOf("b"), afterFirst.map { it.id })
+        assertEquals(listOf("e0"), afterFirst.single().seen)
+        assertEquals(listOf("b"), TextOutbox.settled(afterFirst, "t", ev).map { it.id })
+    }
+
+    @Test
     fun aSendThatFailedWhileTheReadThatBroughtTheConnectionBackStillWaitedGoesAgain() {
         // Seen live: the list read started at 0 and retried through the outage; the voice message gave up at 5 s; the
         // read got its answer at 12 s. The connection came back at 12 s, so the failure at 5 s was not on it.

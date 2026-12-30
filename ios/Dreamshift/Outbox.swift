@@ -133,6 +133,8 @@ final class MessageOutbox: ObservableObject {
         var refused: String?
         /// The screenshots' sample: never sent, never saved.
         var demo: Bool?
+        /// Server event ids that already settled another kept message in this chat (#8956).
+        var seen: [String] = []
 
         var event: ChatEvent {
             ChatEvent(id: MessageOutbox.prefix + id, at: at, kind: "user", text: text, by: "person", mode: mode, person: person)
@@ -256,11 +258,22 @@ final class MessageOutbox: ObservableObject {
     func settle(taskId: String, events: [ChatEvent]) {
         let mine = items(for: taskId)
         guard !mine.isEmpty else { return }
-        let ev = events.filter { $0.kind == "user" }.map { OutboxRules.Event($0) }
-        let left = Set(OutboxRules.stillKept(mine.map(\.msg), ev).map { mine[$0].id })
-        let gone = Set(mine.map(\.id)).subtracting(left)
-        // Only when one went: `items` is @Published, and the chat calls this on every poll.
-        if !gone.isEmpty { items.removeAll { gone.contains($0.id) } }
+        let user = events.filter { $0.kind == "user" }
+        var consumed = Set<String>()
+        var kept: [String: Item] = [:]
+        for var item in mine {
+            let seen = Set(item.seen)
+            if let echo = user.first(where: { e in
+                !consumed.contains(e.id) && !seen.contains(e.id) && OutboxRules.isEcho(item.msg, OutboxRules.Event($0))
+            }) {
+                consumed.insert(echo.id)
+            } else {
+                item.seen = Array(Set(item.seen).union(consumed))
+                kept[item.id] = item
+            }
+        }
+        let next = items.compactMap { it in it.taskId == taskId ? kept[it.id] : it }
+        if next != items { items = next }
     }
 
     /// A load of the task's chat that began at `started` got the service's chat (settled before): what is due goes now.

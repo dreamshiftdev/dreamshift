@@ -118,6 +118,20 @@ final class MessageOutboxTests: XCTestCase {
         XCTAssertNil(box.item(a.id))
     }
 
+    /// One server copy settles one kept reply; reading the same chat again does not clear the other (#8956).
+    func testOneEchoDoesNotSettleTwiceOnRepeatedReads() {
+        let box = MessageOutbox(file: file)
+        let a = add(box, "yes", after: 10)
+        let b = add(box, "yes", after: 10)
+        let echo = ChatEvent(id: "e0", at: 20, kind: "user", text: "yes", by: "person")
+        box.settle(taskId: "t1", events: [echo])
+        XCTAssertEqual(box.items.map(\.id), [b.id])
+        XCTAssertEqual(box.items.first?.seen, ["e0"])
+        box.settle(taskId: "t1", events: [echo])
+        XCTAssertEqual(box.items.map(\.id), [b.id])
+        XCTAssertNil(box.item(a.id))
+    }
+
     /// Sent again only after the connection came back and the chat loaded since, once per connection, at most a day old.
     func testDue() {
         var it = MessageOutbox.Item(id: "a", taskId: "t1", text: "x", reply: "x", mode: "continue", askId: nil, note: nil, key: "k",

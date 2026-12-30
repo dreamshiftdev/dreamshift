@@ -196,7 +196,16 @@ type LocalChat = { msgs: LocalMsg[]; patches: Record<string, LocalPatch> };
 // ---- The outbox (docs/mesh.md "The outbox", outbox.ts): messages without an answer stay on this device ----
 
 /** One kept message in local storage: enough to show it again and to send the same request with the same key. */
-export type StoredMsg = { taskId: string; ev: Extract<ChatEvent, { kind: "user" }>; key: string; req: KeptRequest; firstAt: number; after: number };
+export type StoredMsg = {
+  taskId: string;
+  ev: Extract<ChatEvent, { kind: "user" }>;
+  key: string;
+  req: KeptRequest;
+  firstAt: number;
+  after: number;
+  /** Server event ids that already settled another message in this chat (unsent.ts `settle`, #8956). */
+  seen?: string[];
+};
 const OUTBOX_KEY = "outbox:v1";
 const OUTBOX_DAYS = 7;
 function readOutbox(): StoredMsg[] {
@@ -229,7 +238,7 @@ export function restoreOutbox(list: StoredMsg[]): Record<string, LocalChat> {
     l.msgs.push({
       // Its own id (the key): a new message of this page is local-1, local-2 …, as the old page's were.
       ev: { ...m.ev, id: `local-kept-${m.key}`, local: true },
-      seen: new Set(),
+      seen: new Set(m.seen ?? []),
       after: m.after,
       state: "failed",
       at: Date.now(),
@@ -251,7 +260,8 @@ export function outboxOf(local: Record<string, LocalChat>): StoredMsg[] {
       const req = m.req ?? keptRequest(m.key);
       if (!req) continue;
       const { local: _l, sendState: _s, ...ev } = m.ev as typeof m.ev & { sendState?: unknown };
-      out.push({ taskId, ev, key: m.key, req, firstAt: m.firstAt, after: m.after ?? -1 });
+      const seen = m.seen.size ? [...m.seen] : undefined;
+      out.push({ taskId, ev, key: m.key, req, firstAt: m.firstAt, after: m.after ?? -1, ...(seen ? { seen } : {}) });
     }
   return out;
 }

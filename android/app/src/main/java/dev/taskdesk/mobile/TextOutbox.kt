@@ -48,6 +48,8 @@ object TextOutbox {
         val failedAt: Long = 0,
         /** The saved server it was written for (SavedServers): it only ever goes there. */
         val server: String? = null,
+        /** Server event ids that already settled another kept message in this chat (OutboxRules, #8956). */
+        val seen: List<String> = emptyList(),
     ) {
         val failed: Boolean get() = state == OutboxRules.State.FAILED.id
         val msg: OutboxRules.Msg get() = OutboxRules.Msg(text, person, after)
@@ -84,8 +86,19 @@ object TextOutbox {
     fun settled(list: List<Item>, taskId: String, events: List<ChatEvent>): List<Item> {
         val mine = list.filter { it.taskId == taskId }
         if (mine.isEmpty()) return list
-        val left = OutboxRules.stillKept(mine.map { it.msg }, events.map { OutboxRules.Event(it.kind, it.by, it.text, it.at, it.person) }).map { mine[it].id }.toSet()
-        return list.filter { it.taskId != taskId || it.id in left }
+        val user = events.filter { it.kind == "user" }
+        val consumed = HashSet<String>()
+        val kept = HashMap<String, Item>()
+        for (item in mine) {
+            val seen = item.seen.toSet()
+            val echo = user.firstOrNull { e ->
+                e.id !in consumed && e.id !in seen &&
+                    OutboxRules.isEcho(item.msg, OutboxRules.Event(it.kind, it.by, it.text, it.at, it.person))
+            }
+            if (echo != null) consumed.add(echo.id)
+            else kept[item.id] = item.copy(seen = (item.seen + consumed).distinct())
+        }
+        return list.mapNotNull { if (it.taskId != taskId) it else kept[it.id] }
     }
 
     /** A try of a kept message ran on the connection that came back at `backAt`: an automatic one, or it became "Not
