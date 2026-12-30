@@ -67,7 +67,7 @@ import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
 import { checksLocalCaller, ctxOfCaller, forwardedHost, fromThisMachine, localRefused, resolveCtx, viaUnixSocket } from './identity.ts';
 import { callerOf, unixCallerKnown, unixCallerOf } from './localcaller.ts';
 import { callerRules, exactCtx } from './localctx.ts';
-import { getPerson, isMultiplayer, listPeople, onPersonRemoved, personByLogin } from './people.ts';
+import { getPerson, isMultiplayer, listPeople, nobodyListed, onPersonRemoved, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { isLocalBrowserPath, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
@@ -896,10 +896,12 @@ const onListening = () => {
   startOverlap();
   // Sessions that resume now wait for the server browser (browserReady in runner.ts), so they keep their browser tools.
   if (isServer() && !DEMO) planBrowsers();
-  recover();
+  // Nobody in people.json (a typo): no chat can run as its owner, so none resumes and the clock stays off.
+  const held = nobodyListed();
+  if (!held) recover();
   // Before the timers: a reminder that came due while the service was off fires in their first tick and must notify.
   if (!DEMO) startPush();
-  startTimers();
+  if (!held) startTimers();
   // A new device on a person's Dreamshift network is told to them on all their devices (meshwatch.ts).
   if (!DEMO && meshConfig()) startMeshWatch({ nodes: allMeshNodes, file: path.join(DATA_DIR, 'mesh-seen.json'), notify: (p, t, b) => notifyPerson(p, t, b, null), broadcast });
   // Open previews reload when the agent writes their file again (server/previewwatch.ts).

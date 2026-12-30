@@ -7,6 +7,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { until } from './testuntil.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** Below 32768: from there on Linux gives out ports to every connection and listen(0) of the tests running beside this one. */
@@ -40,6 +41,34 @@ test('startup gives old tasks to the first admin when people.json exists', async
   } finally {
     child.kill('SIGTERM');
     await new Promise((r) => (child.exitCode !== null ? r(null) : child.once('exit', r)));
+    fs.rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test('a typo in people.json: the chats keep their session and routines, and a due routine does not end the service', async () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-startup-'));
+  fs.writeFileSync(path.join(data, 'people.json'), '{ "people": [,] }');
+  const job = { id: 'j1', cron: '0 9 * * *', prompt: 'p', nextRunAt: 1, createdAt: 1 };
+  const chat = { id: 'c1', owner: 'sam', title: 'c', prompt: 'p', cwd: '/tmp', model: 'opus', status: 'input', busy: false, pending: 'reply', sessionId: 's1', workflow: { jobs: [job] }, autoTurns: 0, costUsd: 0, createdAt: 1, updatedAt: 1, queue: [] };
+  fs.writeFileSync(path.join(data, 'tasks.json'), JSON.stringify([chat]));
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TASKDESK_|CLAUDE_CODE_OAUTH_TOKEN)/.test(k)));
+  const port = randomPort();
+  const child = spawn(process.execPath, ['--no-warnings', path.join(here, 'index.ts')], {
+    cwd: here,
+    env: { ...clean, TASKDESK_MODE: 'server', TASKDESK_DATA: data, TASKDESK_PORT: String(port), TASKDESK_MOBILE: '0', TASKDESK_BROWSER: 'off', TASKDESK_ACCOUNT_USAGE: 'off', TASKDESK_RETRO: 'off' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let log = '';
+  child.stdout.on('data', (d) => (log += d));
+  child.stderr.on('data', (d) => (log += d));
+  try {
+    await until('the service to answer', () => fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false), 20_000, { detail: () => log });
+    child.kill('SIGTERM');
+    await new Promise((r) => (child.exitCode !== null ? r(null) : child.once('exit', r)));
+    const [t] = JSON.parse(fs.readFileSync(path.join(data, 'tasks.json'), 'utf8'));
+    assert.deepEqual([t.sessionId, t.pending, t.workflow.jobs], ['s1', 'reply', [job]]);
+  } finally {
+    child.kill('SIGKILL');
     fs.rmSync(data, { recursive: true, force: true });
   }
 });
