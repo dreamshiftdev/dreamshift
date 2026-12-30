@@ -17,12 +17,13 @@ import { serverText, useT, useTN } from './i18n.ts';
 import { pastedJoin } from './joinpaste.ts';
 import { ProviderLogo } from './providerlogos.tsx';
 import { helpPrompt, setupAgentPrompt, troubleshootProgressPrompt } from './setupprompt.ts';
-import { inOverlay, isTyping } from './typing.ts';
+import { inOverlay, isTyping, escUsed } from './typing.ts';
 import { RENT, KEY_SETUP, company, recommendedHost, inEurope, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 import { setupApp, type CreateView, type PhoneJoin, type SetupModel, type SetupProvider } from './setupapp.ts';
 import { QrCode } from './QrCode.tsx';
 import { DEMO_OPEN_URL, demoHere, tryKey } from './demolink.ts';
 import { keyStepStart, keyTaken } from './keystep.ts';
+import { numberKey } from './keys.ts';
 
 /** S2: the hosting companies Dreamshift rents a server at (electron/cloudcreate.cjs), with one line each. */
 const HOSTS: { id: string; name: string; note: string }[] = [
@@ -395,7 +396,8 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
   const pickKeys = <T extends string>(e: KeyboardEvent, list: T[], cur: T, set: (x: T) => void) => {
     if (!plain(e) || isTyping(e)) return false;
     const i = list.indexOf(cur);
-    const n = /^[1-9]$/.test(e.key) ? Number(e.key) - 1 : e.key === 'ArrowDown' || e.key.toLowerCase() === 'j' ? i + 1 : e.key === 'ArrowUp' || e.key.toLowerCase() === 'k' ? i - 1 : -2;
+    const digit = numberKey(e);
+    const n = digit ? digit - 1 : e.key === 'ArrowDown' || e.key.toLowerCase() === 'j' ? i + 1 : e.key === 'ArrowUp' || e.key.toLowerCase() === 'k' ? i - 1 : -2;
     if (n === -2 || !list[n]) return false;
     e.preventDefault();
     set(list[n]);
@@ -468,7 +470,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
       keys: (e) => {
         if (pickKeys(e, ['rent', 'existing'], where, setWhere)) return true;
         if (!plain(e) || isTyping(e)) return false;
-        if (e.key === '3') {
+        if (numberKey(e) === 3) {
           e.preventDefault();
           void copyAgentPrompt();
           return true;
@@ -1146,7 +1148,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
       if (inOverlay(e)) return;
       e.stopPropagation();
       if (e.key === 'Escape' && isTyping(e)) {
-        e.preventDefault();
+        escUsed(e);
         (document.activeElement as HTMLElement | null)?.blur();
         return;
       }

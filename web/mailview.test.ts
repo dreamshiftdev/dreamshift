@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fileSize, firstName, formatAddr, linkify, matchLabels, proxyCss, parseAddrs, recipientsLine, replyRecipients, styledHtml, trimText } from "./mailview.ts";
+import { firstName, formatAddr, isProse, linkify, matchLabels, proxyCss, parseAddrs, recipientsLine, replyRecipients, styledHtml, trimText } from "./mailview.ts";
 
 test("parseAddrs keeps quoted commas and bare addresses", () => {
   assert.deepEqual(parseAddrs('"Stecher, Stefanie - LBV" <s@example.com>, jakob@example.com'), [
@@ -41,6 +41,17 @@ test("recipientsLine: a title or degree is no first name, as in a snippet's {fir
   assert.equal(firstName({ name: "Doe, Jane", email: "j@example.com" }), "Jane");
   assert.equal(firstName({ name: "Jane (Sales)", email: "j@example.com" }), "Jane");
   assert.equal(firstName({ name: "", email: "noreply@example.com" }), "Noreply");
+});
+
+test("isProse: a sentence ends with any script's full stop, a colon ends none", () => {
+  assert.equal(isProse("Ուղարկեք մինչև Ուրբաթ։"), true, "the Armenian full stop");
+  assert.equal(isProse("Bitte bis Freitag!"), true);
+  assert.equal(isProse("Kontakt: Jane Doe:"), false);
+  assert.equal(isProse("Jane Doe, Head of Sales"), false);
+  // A lower-case word ends with the same stops: "dir。" and "du؟" are words, as "dir." and "du?" are.
+  assert.equal(isProse("Danke dir。"), true);
+  assert.equal(isProse("Und du؟"), true);
+  assert.equal(isProse("Ich melde mich…"), true, "an ellipsis ends it too");
 });
 
 test("trimText folds the tail after the sign-off and drops cid lines", () => {
@@ -100,12 +111,12 @@ test("plain-text mail folds English business sign-offs: Thanks & Regards, Yours 
 });
 
 test("plain-text mail folds more sign-offs with the name on the same line", () => {
-  for (const signoff of ["Warm regards, Jane", "Best wishes, Jane Doe", "All the best, Jane", "Sincerely, Jane Doe", "Mit freundlichen Grüßen, Jakob", "Mit freundlichen Gruessen Jakob Muster", "Schöne Grüße, Jakob"]) {
+  for (const signoff of ["Warm regards, Jane", "Best wishes, Jane Doe", "All the best, Jane", "Sincerely, Jane Doe", "Mit freundlichen Grüßen, Jakob", "Mit freundlichen Gruessen Jakob Muster", "Schöne Grüße, Jakob", "Viele LG Jakob"]) {
     const t = `Hi Max,\n\nsee below.\n\n${signoff}\nHead of Sales\nAcme Inc`;
     assert.equal(trimText(t).rest, "Head of Sales\nAcme Inc", signoff);
   }
   // A sentence that starts like one is no sign-off.
-  for (const line of ["All the best Christmas Markets", "Warm regards to Jane", "Mit freundlichen Grüßen an alle"]) {
+  for (const line of ["All the best Christmas Markets", "All The Best Christmas Markets", "Warm regards to Jane", "Mit freundlichen Grüßen an alle", "Beste Freunde", "Danke Google"]) {
     assert.equal(trimText(`Hi Max,\n\nsee below.\n\n${line}\nHead of Sales`).rest, "", line);
   }
 });
@@ -137,6 +148,20 @@ test("linkify: mixed-case schemes keep the whole URL and its original path", () 
   assert.deepEqual(linkify(reset), [{ text: reset, href: reset }]);
   assert.deepEqual(linkify("Open<HtTp://example.com/Report>"), [{ text: "Open", href: "HtTp://example.com/Report" }]);
   assert.deepEqual(linkify("<MAILTO:jane@example.com>"), [{ text: "jane@example.com", href: "MAILTO:jane@example.com" }]);
+});
+
+test("linkify: a bare www. address links with an https href (#8102)", () => {
+  assert.deepEqual(linkify("see www.example.com/careers today"), [
+    { text: "see " },
+    { text: "www.example.com/careers", href: "https://www.example.com/careers" },
+    { text: " today" },
+  ]);
+  assert.deepEqual(linkify("(see www.example.com/careers)."), [
+    { text: "(see " },
+    { text: "www.example.com/careers", href: "https://www.example.com/careers" },
+    { text: ")." },
+  ]);
+  assert.deepEqual(linkify("www. is not a link"), [{ text: "www. is not a link" }]);
 });
 
 test("linkify: brackets that belong to an address stay in it, the ones around it do not", () => {
@@ -178,6 +203,7 @@ test("linkify: an apostrophe inside an address stays in it, one around it does n
   assert.deepEqual(links("D'Angelo: d'angelo@example.com."), ["mailto:d'angelo@example.com"]);
   assert.deepEqual(links("'jane@example.com'"), ["mailto:jane@example.com"]);
   assert.deepEqual(links("it's jane@example.com"), ["mailto:jane@example.com"]);
+  assert.deepEqual(links("https://example.com'jo@example.com"), ["https://example.com", "mailto:jo@example.com"]);
   assert.equal(linkify("Write to sean.o'brien@example.com please").map((x) => x.text).join(""), "Write to sean.o'brien@example.com please");
 });
 
@@ -228,13 +254,11 @@ test("plain-text mail folds the standard signature separator with CRLF line endi
   });
 });
 
-test("fileSize: an attachment just under 1 MB reads 1.0 MB, not 1024 KB", () => {
-  assert.equal(fileSize(0), "");
-  assert.equal(fileSize(512), "512 B");
-  assert.equal(fileSize(1023 * 1024), "1023 KB");
-  assert.equal(fileSize(1023.5 * 1024), "1.0 MB");
-  assert.equal(fileSize(1024 * 1024 - 1), "1.0 MB");
-  assert.equal(fileSize(1.5 * 1024 * 1024), "1.5 MB");
+test("trimText keeps follow-up questions in scripts without letter case after a sign-off", () => {
+  for (const line of ["请在今天下午三点前确认报价，可以吗？", "오늘 오후 3시까지 확인해 주실 수 있나요?", "هل يمكنك التأكيد اليوم؟"]) {
+    const body = `Updated the quote.\nThanks!\n${line}`;
+    assert.deepEqual(trimText(body), { body, rest: "" });
+  }
 });
 
 test("linkify: an address with an accented letter links whole, Chinese or Hindi right before one stays text", () => {

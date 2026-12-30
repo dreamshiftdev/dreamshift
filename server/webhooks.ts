@@ -15,7 +15,8 @@ import type http from 'node:http';
 import path from 'node:path';
 import { DATA_DIR, getTask, lastEventAt, linksIn, producedLinks, tasksFor, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const WEBHOOK_PREFIX = '/webhook/';
 export const WEBHOOK_BODY_LIMIT = 64 * 1024;
@@ -86,7 +87,7 @@ function loadRecords(): WebhookRecord[] {
     if (!Array.isArray(parsed)) throw new Error('not a list');
   } catch (e) {
     // Only a missing file starts empty; a file that does not read is kept aside, not saved over.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(storePath(), e);
+    setAside(storePath(), e);
     return [];
   }
   return parsed
@@ -107,22 +108,7 @@ function loadRecords(): WebhookRecord[] {
 }
 
 function saveRecords(records: WebhookRecord[]): void {
-  const file = storePath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  const fd = fs.openSync(tmp, 'wx', 0o600);
-  try {
-    fs.writeSync(fd, JSON.stringify(records, null, 2) + '\n');
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  try {
-    fs.chmodSync(tmp, 0o600);
-  } catch {
-    // ignore on filesystems without POSIX modes
-  }
-  fs.renameSync(tmp, file);
+  writeFileAtomic(storePath(), JSON.stringify(records, null, 2) + '\n', { mode: 0o600 });
 }
 
 export function hasAnyWebhooks(): boolean {
@@ -334,7 +320,6 @@ export function parseWebhookPayload(
   ev: WebhookEvent | null = null,
 ): { ok: true; payload: WebhookPayload } | { ok: false; error: string } {
   const ct = contentType.split(';')[0].trim().toLowerCase();
-  raw = raw.replace(/^\uFEFF/, ''); // a file saved on Windows may start with a byte order mark: JSON.parse refuses it
   if (ct === 'text/plain') {
     const text = raw.trim();
     if (!text) return { ok: false, error: 'Webhook text is required.' };
@@ -342,22 +327,13 @@ export function parseWebhookPayload(
     return { ok: true, payload: { text } };
   }
   let parsed: unknown;
-  if (ct === 'application/x-www-form-urlencoded' && !ev) {
-    // A form (an HTML form, a form service, curl --data-urlencode) sends the same fields as the JSON body; `links`
-    // may come once per link.
-    const form = new URLSearchParams(raw);
-    parsed = { ...Object.fromEntries(form), ...(form.getAll('links').length > 1 ? { links: form.getAll('links') } : {}) };
-  } else {
-    // GitHub's default content type: the JSON comes as the form field `payload`.
-    if (ev && ct === 'application/x-www-form-urlencoded') raw = new URLSearchParams(raw).get('payload') ?? '';
-    else if (ct && ct !== 'application/json') {
-      return { ok: false, error: 'Content-Type must be application/json, application/x-www-form-urlencoded or text/plain.' };
-    }
-    try {
-      parsed = raw.trim() ? JSON.parse(raw) : {};
-    } catch {
-      return { ok: false, error: 'Invalid JSON body.' };
-    }
+  // GitHub's default content type: the JSON comes as the form field `payload`.
+  if (ev && ct === 'application/x-www-form-urlencoded') raw = new URLSearchParams(raw).get('payload') ?? '';
+  else if (ct && ct !== 'application/json') return { ok: false, error: 'Content-Type must be application/json or text/plain.' };
+  try {
+    parsed = raw.trim() ? JSON.parse(raw) : {};
+  } catch {
+    return { ok: false, error: 'Invalid JSON body.' };
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { ok: false, error: 'JSON body must be an object.' };

@@ -8,6 +8,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { removeServiceDirs, req, startService } from './testservice.ts';
 import { devScript, devUnit, devUrl, listDevServers, parseLaunch, portAnswers, readLaunch, safeRel, shq, startDevServer, stopDevServer } from './devservers.ts';
+import { until } from './testuntil.ts';
 
 test('parseLaunch reads the configurations', () => {
   const r = parseLaunch(JSON.stringify({
@@ -89,6 +90,10 @@ test('devUrl: the config url, else localhost', () => {
   const [c] = parseLaunch(JSON.stringify({ configurations: [{ name: 'w', runtimeExecutable: 'x', port: 5774 }] })).configs;
   assert.equal(devUrl(c, 5774), 'http://localhost:5774');
   assert.equal(devUrl({ ...c, url: 'http://app.example.com:5774/x' }, 5775), 'http://app.example.com:5775/x');
+  assert.equal(devUrl({ ...c, url: 'http://app.example.com:5774' }, 5775), 'http://app.example.com:5775');
+  assert.equal(devUrl({ ...c, url: 'http://[::1]:5774/x' }, 5775), 'http://[::1]:5775/x');
+  assert.equal(devUrl({ ...c, url: 'http://app.example.com:57740/x' }, 5775), 'http://app.example.com:57740/x');
+  assert.equal(devUrl({ ...c, url: 'http://app.example.com/item:5774' }, 5775), 'http://app.example.com/item:5774');
   assert.equal(devUrl({ ...c, port: undefined }, undefined), null);
 });
 
@@ -168,12 +173,11 @@ test('a detached dev-server spawn failure is reported without crashing the calle
   }
 });
 
+/** Below 32768: from there on Linux gives out ports to every connection and listen(0) of the tests running beside this one. */
+const randomPort = () => 20000 + Math.floor(Math.random() * 12_000);
+
 test('stopDevServer ends the server too when its wrapper is gone first', { skip: process.platform === 'win32' }, async () => {
-  const probe = net.createServer().listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const { port } = probe.address() as net.AddressInfo;
-  probe.close();
-  await once(probe, 'close');
+  const port = randomPort();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devstop-'));
   // The wrapper ends at SIGTERM; the server it started ignores it (and ends by itself after 30 s, should Stop miss it).
   const server = `process.on('SIGTERM', () => {}); require('node:net').createServer().listen(${port}, '127.0.0.1'); setTimeout(() => process.exit(), 30000)`;
@@ -192,11 +196,7 @@ test('stopDevServer ends the server too when its wrapper is gone first', { skip:
 });
 
 test('autoPort: chats that start a server while another still boots each get their own port', { skip: process.platform === 'win32' }, async () => {
-  const probe = net.createServer().listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const { port } = probe.address() as net.AddressInfo;
-  probe.close();
-  await once(probe, 'close');
+  const port = randomPort();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devport-'));
   fs.mkdirSync(path.join(root, '.taskdesk'));
   // Runs without listening, like a server that still compiles.
@@ -213,12 +213,29 @@ test('autoPort: chats that start a server while another still boots each get the
   }
 });
 
+test('a fixed port another chat’s server still boots on is not given to a second chat', { skip: process.platform === 'win32' }, async () => {
+  const port = randomPort();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devfixed-'));
+  fs.mkdirSync(path.join(root, '.taskdesk'));
+  // Listens only after a while, like a server that still compiles.
+  fs.writeFileSync(path.join(root, 'srv.mjs'), `import http from 'node:http'; setTimeout(() => http.createServer().listen(${port}, '127.0.0.1'), 2000);`);
+  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: process.execPath, runtimeArgs: ['srv.mjs'], port }] }));
+  const [a, b] = ['a', 'b'].map((x) => ({ id: `fixed-port-${x}`, cwd: root }) as Parameters<typeof readLaunch>[0]);
+  try {
+    const first = startDevServer(a, 'web');
+    await until('chat A’s server boots', async () => (await listDevServers(a)).servers[0]?.running);
+    const second = await startDevServer(b, 'web');
+    assert.equal(second.ok, false, 'chat B was told chat A’s server is its own');
+    assert.equal((await first).ok, true);
+  } finally {
+    await stopDevServer(a, 'web');
+    await stopDevServer(b, 'web');
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('listDevServers does not report another chat’s running server as this chat’s own', { skip: process.platform === 'win32' }, async () => {
-  const probe = net.createServer().listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const { port } = probe.address() as net.AddressInfo;
-  probe.close();
-  await once(probe, 'close');
+  const port = randomPort();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devlist-'));
   fs.mkdirSync(path.join(root, '.taskdesk'));
   fs.writeFileSync(path.join(root, 'srv.mjs'), "import http from 'node:http'; http.createServer((_, r) => r.end('ok')).listen(Number(process.env.PORT), '127.0.0.1');");
@@ -235,6 +252,29 @@ test('listDevServers does not report another chat’s running server as this cha
   } finally {
     await stopDevServer(a, 'web');
     await stopDevServer(b, 'web');
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('listDevServers does not report a stopped sibling server in the same chat as running', { skip: process.platform === 'win32' }, async () => {
+  const port = randomPort();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devsib-'));
+  fs.mkdirSync(path.join(root, '.taskdesk'));
+  fs.writeFileSync(path.join(root, 'srv.mjs'), "import http from 'node:http'; http.createServer((_, r) => r.end('ok')).listen(Number(process.env.PORT), '127.0.0.1');");
+  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({
+    configurations: [
+      { name: 'dev', runtimeExecutable: process.execPath, runtimeArgs: ['srv.mjs'], port },
+      { name: 'preview', runtimeExecutable: process.execPath, runtimeArgs: ['srv.mjs'], port },
+    ],
+  }));
+  const task = { id: 'list-same-chat-sib', cwd: root } as Parameters<typeof listDevServers>[0];
+  try {
+    assert.equal((await startDevServer(task, 'dev')).ok, true);
+    const { servers } = await listDevServers(task);
+    assert.equal(servers.find((s) => s.name === 'dev')?.running, true);
+    assert.equal(servers.find((s) => s.name === 'preview')?.running, false);
+  } finally {
+    await stopDevServer(task, 'dev');
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

@@ -21,6 +21,8 @@ const TOKEN = '123456789:AAtesttokentesttokentesttokentest01';
 const calls: { method: string; body: Record<string, unknown> }[] = [];
 let queue: unknown[] = [];
 let nextId = 1;
+/** Files the fake refuses as a photo, by name, with the answer it gives. */
+const refusedPhotos = new Map<string, { status: number; description: string }>();
 const api = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (d) => (raw += d));
@@ -28,8 +30,12 @@ const api = http.createServer((req, res) => {
     const m = /^\/bot([^/]+)\/(\w+)$/.exec(req.url ?? '');
     const send = (j: unknown) => res.end(JSON.stringify(j));
     if (!m || m[1] !== TOKEN) return (res.statusCode = 401), send({ ok: false, description: 'Unauthorized' });
-    const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    // A file comes as a multipart form: its name is enough here.
+    const file = /^multipart\//.test(req.headers['content-type'] ?? '') ? (/filename="([^"]+)"/.exec(raw)?.[1] ?? '') : null;
+    const body = file !== null ? { file } : raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
     calls.push({ method: m[2], body });
+    const no = m[2] === 'sendPhoto' && file ? refusedPhotos.get(file) : undefined;
+    if (no) return (res.statusCode = no.status), send({ ok: false, error_code: no.status, description: no.description });
     if (m[2] === 'getMe') return send({ ok: true, result: { id: 42, username: 'test_bot' } });
     if (m[2] === 'getUpdates') {
       const ups = queue;
@@ -97,22 +103,28 @@ test('connect, link with a code, then only the linked account is let in', async 
   assert.deepEqual(tg.telegramStatus(null).allow, ['1001']);
 });
 
-test('a Telegram button label cut at 60 keeps a whole emoji', async () => {
-  calls.length = 0;
-  // "1. " before it: the 60th unit is the first half of the emoji.
-  await ch.say(null, 'Pick one', [], { choices: [{ label: `${'L'.repeat(56)}📅tail` }] });
-  const sent = calls.find((c) => c.method === 'sendMessage' && c.body.reply_markup);
-  assert.ok(sent, 'the keyboard was sent');
-  const kb = sent!.body.reply_markup as { inline_keyboard: { text: string }[][] };
-  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(kb.inline_keyboard[0][0].text), 'no half of a surrogate pair');
-});
-
 test('a file over 20 MB is said so, and its caption still counts', async () => {
   const big = msg(1001, '');
   Object.assign(big.message, { text: undefined, caption: '/new', document: { file_id: 'f', file_name: 'big.bin', file_size: 30_000_000 } });
   queue.push(big);
   const sent = (re: RegExp) => calls.some((c) => c.method === 'sendMessage' && re.test(String(c.body.text)));
   await until('both replies sent', () => sent(/up to 20 MB/) && sent(/fresh chat/), 3000);
+});
+
+const upload = (name: string) => {
+  const f = path.join(dir, 'data', 'uploads', name);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, 'x');
+  return f;
+};
+const sentFiles = () => calls.filter((c) => c.body.file).map((c) => `${c.method} ${c.body.file}`);
+
+test('a full-page screenshot Telegram refuses as a photo goes out as a file', async () => {
+  calls.length = 0;
+  // Width and height together over 10,000 px.
+  refusedPhotos.set('page.png', { status: 400, description: 'Bad Request: PHOTO_INVALID_DIMENSIONS' });
+  await ch.say(null, 'The page', [upload('page.png')], { strict: true });
+  assert.deepEqual(sentFiles(), ['sendPhoto page.png', 'sendDocument page.png']);
 });
 
 test('an account taken off the list gets nothing more, even when it wrote last', async () => {

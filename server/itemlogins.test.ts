@@ -386,17 +386,11 @@ test('a family-account vault syncs at most hourly, and a rate limit pauses it', 
   mac._resetSyncClock();
 });
 
-test('vault ids drop accents instead of splitting the word', async () => {
+test('vault ids: every case of web/vaultslug.cases.json (the desktop app, iPhone and Android run the same)', async () => {
   const { slugOf } = await import('./onepass.ts');
-  assert.equal(slugOf('Privat · geschützt'), 'privat-geschutzt');
-  assert.equal(slugOf('Acme (Freigabe)'), 'acme-freigabe');
-});
-
-test('a vault whose name only gives the same id is another vault, not the same one set up again', async () => {
-  const { slugOf, sameVaultName } = await import('./onepass.ts');
-  assert.equal(slugOf('Личное'), slugOf('Работа'));
-  assert.equal(sameVaultName('Личное', 'Работа'), false);
-  assert.equal(sameVaultName('Privat', ' privat '), true);
+  const { slugs } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'web', 'vaultslug.cases.json'), 'utf8')) as { slugs: { name: string; slug: string }[] };
+  assert.ok(slugs.length > 20);
+  for (const c of slugs) assert.equal(slugOf(c.name), c.slug, JSON.stringify(c.name));
 });
 
 // ---------- what is shown is what is signed (review of #367, 28.11.) ----------
@@ -527,6 +521,19 @@ test('two vaults of the same name in two 1Password accounts do not mix on the Ma
   restoreMac();
 });
 
+test('a vault whose name only gives another vault\'s id never replaces it; the same vault set up again does', async () => {
+  const { vaultClash } = await import('./onepass.ts');
+  assert.equal(vaultClash({ name: 'Личное' }, 'Работа'), true);
+  assert.equal(vaultClash({ name: 'Work (old)' }, 'Work old'), true);
+  assert.equal(vaultClash({ name: 'Work', slug: 'privat' }, 'Privat'), true, 'renamed since: it keeps its id');
+  assert.equal(vaultClash({ name: 'Личное' }, 'Work'), false, 'another id');
+  assert.equal(vaultClash({ name: 'Личный' }, ` ${'личный'.normalize('NFD')}`), false, 'the same name');
+  assert.equal(vaultClash({ name: 'Личное', title: 'Работа' }, 'Работа'), false, 'the same vault by its new name');
+  fs.writeFileSync(process.env.TASKDESK_LOGINS_TOKENS!, JSON.stringify({ vaults: [{ name: 'Личное', account: 'my.1password.eu', role: 'item' }] }));
+  await assert.rejects(mac.putToken({ name: 'Работа', account: 'my.1password.eu', token: `ops_${'Z'.repeat(60)}`, role: 'item' }), /"Личное" is set up here already with the same id/);
+  restoreMac();
+});
+
 test('the Mac\'s on-request dialog shows the slug of the box it opens next to a name that does not fit it', async () => {
   const lm = await import('./loginsmac.ts');
   const box = { v: 2, epk: 'AAAA', box: 'BBBB', kid: 'x' };
@@ -537,7 +544,7 @@ test('the Mac\'s on-request dialog shows the slug of the box it opens next to a 
   assert.equal(lm.readAsk({ ...base, vaultNames: {} }), null);
 });
 
-test('server/shown.cases.json (the iPhone draws the same lines in Swift) is current', async () => {
+test('server/shown.cases.json (both phones draw the same lines: ShownTests.swift, ShownTest.kt) is current', async () => {
   const { execFileSync } = await import('node:child_process');
   const out = path.join(dir, 'shown.cases.json');
   execFileSync(process.execPath, [path.join(import.meta.dirname, '..', 'scripts', 'shown-cases.ts'), out]);
@@ -670,12 +677,12 @@ test('vaultops: logins, cards, and changes in the SDK shapes', async () => {
   const lc = { items: { list: async () => [{ id: 'cccccccccc00000001', title: 'C', category: 'CreditCard', updatedAt: 5 }, { id: 'llllllllll00000001', title: 'L', category: 'Login', updatedAt: 5 }], getAll: async (_v: string, ids: string[]) => (listed.push(ids), { individualResponses: [] }) } };
   await ops.listing(lc, 'v', { cccccccccc00000001: { version: 5, kind: 'card', meta: {} }, llllllllll00000001: { version: 5, kind: 'login', meta: {}, reader: ops.LOGIN_READER } });
   assert.deepEqual(listed, [['cccccccccc00000001']]);
-  // A move: copy with the target vault's own client, then the old one goes.
+  // A move: copy with the target vault's own client, then the old one goes to the Archive (its files stay there).
   const log: string[] = [];
-  const client = (name: string) => ({ items: { get: async () => ({ id: 'i', title: 'T', category: 'Login', fields: [], sections: [], notes: '', tags: [], websites: [] }), create: async (p: { vaultId: string }) => (log.push(`${name} create ${p.vaultId}`), { id: 'new' }), delete: async (v: string, id: string) => void log.push(`${name} delete ${v}/${id}`) } });
+  const client = (name: string) => ({ items: { get: async () => ({ id: 'i', title: 'T', category: 'Login', fields: [], sections: [], notes: '', tags: [], websites: [] }), create: async (p: { vaultId: string }) => (log.push(`${name} create ${p.vaultId}`), { id: 'new' }), archive: async (v: string, id: string) => void log.push(`${name} archive ${v}/${id}`) } });
   const r = await ops.change({}, { a: { client: client('A'), vaultId: 'va' }, b: { client: client('B'), vaultId: 'vb' } }, { op: 'move', vault: 'a', item: 'i', to: 'b' }, {});
   assert.deepEqual(r, { ok: true, item: 'new' });
-  assert.deepEqual(log, ['B create vb', 'A delete va/i']);
+  assert.deepEqual(log, ['B create vb', 'A archive va/i']);
   assert.deepEqual(await ops.change({}, {}, { op: 'delete', vault: 'x', item: 'i', archive: true }, {}), { ok: false, error: 'No 1Password vault for x here.' });
 });
 

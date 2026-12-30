@@ -49,7 +49,7 @@ test('undo of an archive puts back the reminder\'s follow-up and its card (#3662
 });
 
 // A follow-up names who set it when it is due (remindThen.by, #3784), not the task's owner. Undo keeps that from the
-// server's own record of the ended reminder (endedRemindThen), whatever name the request sends (#4866).
+// server's own record of the ended reminder (undo.remind), whatever name the request sends (#4866).
 test('undo of archive or Remove reminder keeps who set the follow-up, not who the request names', async () => {
   for (const action of ['archive', 'unremind']) {
     const until = Date.now() + 3_600_000;
@@ -69,4 +69,38 @@ test('undo of archive or Remove reminder keeps who set the follow-up, not who th
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/unremind`, {});
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/restore`, { status: 'input', pending: 'done', remindAt: until + 60_000, remindThen: { reply: 'Check again' } });
   assert.deepEqual(store.getTask(t.id)!.remindThen, { reply: 'Check again' });
+});
+
+test('undo of a reminder split off from a scheduled chat deletes the chat it made', async () => {
+  for (const undo of ['restore', 'unremind']) { // the web's Undo, the phones'
+    const until = Date.now() + 3_600_000;
+    const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
+    store.updateTask(t.id, { status: 'input', pending: 'done', workflow: { jobs: [{ id: 'j1', cron: '7 * * * *', prompt: 'watch', nextRunAt: until }] } });
+    const { newTaskId } = (await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { until, reply: 'Cancel the contract' })).body as { newTaskId: string };
+    assert.ok(store.getTask(newTaskId), 'split off');
+    await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/${undo}`, { status: 'input', pending: 'done', resume: false });
+    assert.equal(store.getTask(newTaskId), undefined, undo);
+  }
+});
+
+test('Undo of a new chat keeps an answer that arrived after the client checked (#8962)', async () => {
+  const { undoNewChat } = await import('../web/undo.ts');
+  const { id } = store.createTask({ prompt: 'First', cwd: dir, model: 'opus' });
+  store.addEvent(id, { kind: 'user', by: 'person', mode: 'continue', text: 'First' });
+  const calls = {
+    events: async () => {
+      const snapshot = store.getEvents(id);
+      store.addEvent(id, { kind: 'assistant', text: 'Finished' });
+      return snapshot;
+    },
+    action: async (taskId: string, action: string) => {
+      const res = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${taskId}/${action}`, {});
+      if (res.status !== 200) throw new Error((res.body as { error: string }).error);
+    },
+  };
+  await assert.rejects(undoNewChat(id, calls, (_, run) => run()), /has work in it now/);
+  assert.ok(store.getTask(id));
+  assert.equal(store.getEvents(id).at(-1)?.kind, 'assistant');
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/delete`, {})).status, 200);
+  assert.equal(store.getTask(id), undefined);
 });

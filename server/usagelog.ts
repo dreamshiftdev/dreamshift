@@ -15,6 +15,8 @@ import { DATA_DIR, getEvents, getTask, listTasks, onChange } from './store.ts';
 import { isClaude, priceFor, priceIn, priceList, type ModelPrice, type Price } from './prices.ts';
 import { wallOf } from '../web/wallclock.ts';
 import { firstJsonObject } from './modeljson.ts';
+import { HOME_DIRS } from './secretmask.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type UsageKind = 'task' | 'workflow' | 'subagent' | 'orchestrator' | 'taskdesk' | 'outside';
 export const KINDS: UsageKind[] = ['task', 'workflow', 'subagent', 'orchestrator', 'taskdesk', 'outside'];
@@ -85,15 +87,17 @@ function reportDayList(from: number, to: number, tz?: string | null): string[] {
 
 // ---- cost ----
 
-type Row = Pick<UsageRow, 'm' | 'i' | 'o' | 'cr' | 'cw' | 'c1'>;
+type Row = Pick<UsageRow, 'm' | 'i' | 'o' | 'cr' | 'cw' | 'c1' | 'v'>;
 
-/** The price of one call (prices.ts: the fetched list, else the built-in Claude table); null when nobody lists it. */
+/** The price of one call (prices.ts: the fetched list, else the built-in Claude table); null when nobody lists it or it ran on a
+ *  local model: those are free, also when the list has a hosted model of the same name. */
 function priceOfRow(r: Row): Price | null {
+  if (r.v && LOCAL_KINDS.has(r.v)) return null;
   const mp = priceIn(priceList(), r.m);
   return mp ? priceFor(mp, r.i + r.cr + r.cw) : null;
 }
 
-/** List-price $ of one row, any provider's model; 0 for a model no price list names (a local model). */
+/** List-price $ of one row, any provider's model; 0 for a local model and for one no price list names. */
 export function costOf(r: Row): number {
   const c = costPartsOf(r);
   return c.input + c.output + c.cacheRead + c.cacheWrite;
@@ -449,10 +453,7 @@ export function forgetDeletedChats(): void {
 }
 
 function writeCategories(): void {
-  fs.mkdirSync(usageDir(), { recursive: true });
-  const tmp = `${catFile()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(cats));
-  fs.renameSync(tmp, catFile());
+  writeFileAtomic(catFile(), JSON.stringify(cats));
   catMtime = fs.statSync(catFile()).mtimeMs;
 }
 
@@ -490,7 +491,7 @@ function itemOf(taskId: string): { id: string; title: string; folder: string; fi
   if (!t) return null;
   const first = getEvents(taskId).find((e) => e.kind === 'user');
   const text = first && 'text' in first ? String(first.text) : '';
-  return { id: taskId, title: t.title, folder: t.cwd.replace(/^\/(?:home|Users)\/[^/]+\//, '~/'), first: text.replace(/\s+/g, ' ').slice(0, 400) };
+  return { id: taskId, title: t.title, folder: t.cwd.replace(HOME_DIRS, '~'), first: text.replace(/\s+/g, ' ').slice(0, 400) };
 }
 
 let classifying: Promise<void> | null = null;
@@ -504,7 +505,8 @@ async function classifyBatch(items: { id: string; title: string; folder: string;
     const res = await fetchImpl('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'x-title': 'Dreamshift' },
-      body: JSON.stringify({ model: CLASSIFIER_MODEL, reasoning: { effort: 'low' }, max_tokens: 4000, messages: [{ role: 'user', content: classifyPrompt(items) }] }),
+      // data_collection deny: only providers that neither store nor train on the titles (OpenRouter's default is allow).
+      body: JSON.stringify({ model: CLASSIFIER_MODEL, reasoning: { effort: 'low' }, max_tokens: 4000, messages: [{ role: 'user', content: classifyPrompt(items) }], provider: { data_collection: 'deny' } }),
       signal: AbortSignal.timeout(90_000),
     });
     if (!res.ok) throw new Error(`OpenRouter ${res.status}`);
@@ -519,7 +521,13 @@ async function classifyBatch(items: { id: string; title: string; folder: string;
 export function classifyMissing(taskIds: string[], key: string | null, fetchImpl: typeof fetch = fetch): Promise<void> {
   if (classifying || !key) return classifying ?? Promise.resolve();
   const have = categories();
-  const todo = taskIds.filter((id) => !have[id] && getTask(id)).slice(0, 100);
+  // Private chats never leave the server for the sorter: Inbox, messenger and assistant chats (a channel, also listed
+  // and on a computer for one person, where a chat has no owner) and incognito chats.
+  const sortable = (id: string) => {
+    const t = getTask(id);
+    return !!t && !t.incognito && !t.channel;
+  };
+  const todo = taskIds.filter((id) => !have[id] && sortable(id)).slice(0, 100);
   if (!todo.length) return Promise.resolve();
   classifying = (async () => {
     for (let i = 0; i < todo.length; i += 20) {

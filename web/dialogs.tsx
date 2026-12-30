@@ -1,7 +1,7 @@
 import { ProviderEmailForm } from './ProviderEmail.tsx';
 import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 import { useCodexSignIn } from './CodexSignIn.tsx';
-import { ariaKeys, keyText, modKey } from './keys.ts';
+import { ariaKeys, keyText, modKey, numberKey } from './keys.ts';
 import { paletteKeys } from './keymap.ts';
 import { fold, rankBy } from './search.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -13,12 +13,14 @@ import { I } from './icons.tsx';
 import { Badge, Button, Empty, Highlight, InfoTip, Notice, Progress, SearchEmpty, SearchField, Shimmer, Skeleton, Kbd } from './ui.tsx';
 import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type SwitchMode, type Task, type Use, type UsageWindow } from './api.ts';
 import { record } from './undo.ts';
+import { useAfterUndo } from './useAfterUndo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
-import { AUTO_PICK, isAutoPick, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
+import { isAutoPick, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
+import { taskPick } from './defaultModel.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
-import { resetDay } from './ago.ts';
+import { agoText, resetDay } from './ago.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
@@ -29,9 +31,10 @@ import { SecretLink } from './secretlink.tsx';
 import { ProviderCard, type KeyHint } from './ProviderCard.tsx';
 import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
-import { serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
+import { serverText, uiLocale, t, useT, whenAt, plural } from './i18n.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
-import { inOverlay } from './typing.ts';
+import { escUsed, ownEnter } from './typing.ts';
+import { useKeys } from './Team.tsx';
 import { accountLabel, agentIdOf, capHit, statusLoader } from './provideraccount.ts';
 import { inUseFromStatuses, rowInUse, type InUse } from './inuse.ts';
 import { roomOf } from './suborder.ts';
@@ -180,11 +183,6 @@ function UsageTime({ at }: { at: number }) {
   return <span className="ubar-reset usage-checked">{tr('checked {when}', { when })}</span>;
 }
 
-const minutesAgo = (at: number) => {
-  const m = Math.round((Date.now() - at) / 60_000);
-  // Hours rounded before the comparison: "2 days ago", never "48 h ago".
-  return m < 1 ? t('just now') : m < 60 ? t('{n} min ago', { n: m }) : Math.round(m / 60) < 48 ? t('{n} h ago', { n: Math.round(m / 60) }) : t('{n} days ago', { n: Math.round(m / 1440) });
-};
 
 export const KIND_INFO: { kind: ProviderKind; label: string; hint: string; baseUrl?: string; key?: string; keyOptional?: boolean }[] = [
   { kind: 'openrouter', label: 'OpenRouter', hint: 'Any model on OpenRouter, also open-source models (Qwen, Kimi, GLM, DeepSeek). Pay per token with an API key.', key: 'OPENROUTER_API_KEY' }, // i18n-ignore: tr() at render
@@ -376,6 +374,8 @@ export function AccountSwitch({
       .catch((e) => setError((e as Error).message));
   }, [loadProviders]);
   useEffect(load, [load]);
+  // Z of a new account order (the undo table's step): the list reads again.
+  useAfterUndo('providers', loadProviders);
 
   // "In use": the one account across every agent that new tasks take (inuse.ts, the server's rule), worked out once
   // every status is in; while one is still loading the last answer stays.
@@ -405,7 +405,7 @@ export function AccountSwitch({
     onClose();
     (first ? first() : Promise.resolve())
       .then(() => api.useForNew(agent, account))
-      .then((r) => (setPreferred({ agent, account }), setUse(r.use), load(), void refreshModels(), onSwitched(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}` : ''}`)))
+      .then((r) => (setPreferred({ agent, account }), setUse(r.use), load(), void refreshModels(), onSwitched(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${plural('{n} chat goes on.', '{n} chats go on.', r.resumed)}` : ''}`)))
       .catch((e) => (load(), void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
   };
   const pickAccount = (a: Account) => {
@@ -493,8 +493,7 @@ export function AccountSwitch({
     const before = (p.accounts ?? []).map((a) => a.id);
     if (order.join() === before.join()) return;
     setProviders((l) => l.map((x) => (x.id === p.id && x.accounts ? { ...x, accounts: order.map((id) => x.accounts!.find((a) => a.id === id)).filter((a): a is ProviderStatus => !!a), accountIds: order } : x)));
-    record(tr('Changed the order of the {name} accounts', { name: p.name }), () => api.providerAccountOrder(p.id, before).then(loadProviders));
-    api.providerAccountOrder(p.id, order).then(loadProviders, (e) => (setError((e as Error).message), loadProviders()));
+    api.providerAccountOrder(p.id, order, { name: p.name, order: before }).then(loadProviders, (e) => (setError((e as Error).message), loadProviders()));
   };
   const removeAccountOf = (p: ProviderStatus, a: ProviderStatus) => {
     setProviders((l) => l.map((x) => (x.id === p.id && x.accounts ? { ...x, accounts: x.accounts.filter((y) => y.id !== a.id), accountIds: x.accountIds?.filter((id) => id !== a.id) } : x)));
@@ -542,7 +541,7 @@ export function AccountSwitch({
     onClose();
     api
       .use(p.id, model)
-      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}`)))
+      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${plural('{n} chat goes on.', '{n} chats go on.', r.resumed)}`)))
       .catch((e) => (void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
   };
 
@@ -554,41 +553,45 @@ export function AccountSwitch({
     } else pickProvider(r.p);
   };
 
-  useEffect(() => {
-    if (googleLogin.dialog || codexLogin.dialog || emailFor || choose || adding || keyFor || newEmail !== null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (keyAway() || rowMenuOpen() || inOverlay(e)) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const cur = rows[active];
-      const prov = cur?.type === 'prov' || cur?.type === 'pacct' ? cur.p : null;
-      const acct = cur?.type === 'acct' && !server ? cur.a : null;
-      const tokenAcct = acct?.token ? acct : null;
-      if (/^[1-9]$/.test(e.key)) pick(rows[Number(e.key) - 1]);
-      else if (e.key === 'ArrowDown' || e.key === 'j') setActive((i) => Math.min(rows.length - 1, i + 1));
-      else if (e.key === 'ArrowUp' || e.key === 'k') setActive((i) => Math.max(0, i - 1));
-      else if (e.key === 'Enter') pick(cur);
-      else if (e.key === 'c' && !server) setChrome((c) => !c);
-      else if (e.key === 'o' && !providersOnly) orderRef.current?.toggle();
-      else if (e.key === 'a') setAdding(true);
-      // N adds an account in the section under the keyboard: another Codex or Antigravity sign-in on its rows, else a
-      // Claude account (one key for every agent with accounts).
-      else if (e.key === 'n' && prov && accountKinds.includes(prov.kind)) setAdding(prov.kind);
-      else if (e.key === 'n' && canAddAccount) setNewEmail('');
-      else if (e.key === 'n' && accountAgents.length > 0) setAdding(accountAgents.length === 1 ? accountAgents[0].kind : true);
-      else if (e.key === 'y' && prov?.key) terminal(prov, 'key');
-      else if (e.key === 's' && cur?.type === 'pacct' && cur.a.loginCommand) terminal(cur.a, 'login');
-      else if (e.key === 's' && prov?.loginCommand && !prov.accounts) terminal(prov, 'login');
-      else if (e.key === 's' && acct && !acct.token) signIn(acct.email, false);
-      else if (e.key === 'Backspace' && tokenAcct) removeAccount(tokenAcct);
-      else if (e.key === 'Backspace' && prov && !prov.accounts && amAdmin()) removeProvider(prov);
-      else if (e.key === 'r' && !busy) load();
-      else if (e.key === 'Escape' && !busy) onClose();
-      else return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+  useKeys((e) => {
+    if (googleLogin.dialog || codexLogin.dialog || emailFor || adding || keyFor || newEmail !== null) return false;
+    if (choose) {
+      if (e.key !== 'Escape') return false;
+      setChoose(null);
+      return true;
+    }
+    if (rowMenuOpen() || ownEnter(e)) return false;
+    if (e.key === 'Escape') {
+      if (busy) return false;
+      onClose();
+      return true;
+    }
+    const cur = rows[active];
+    const prov = cur?.type === 'prov' || cur?.type === 'pacct' ? cur.p : null;
+    const acct = cur?.type === 'acct' && !server ? cur.a : null;
+    const tokenAcct = acct?.token ? acct : null;
+    const digit = numberKey(e);
+    if (digit) pick(rows[digit - 1]);
+    else if (e.key === 'ArrowDown' || e.key === 'j') setActive((i) => Math.min(rows.length - 1, i + 1));
+    else if (e.key === 'ArrowUp' || e.key === 'k') setActive((i) => Math.max(0, i - 1));
+    else if (e.key === 'Enter') pick(cur);
+    else if (e.key === 'c' && !server) setChrome((c) => !c);
+    else if (e.key === 'o' && !providersOnly) orderRef.current?.toggle();
+    else if (e.key === 'a') setAdding(true);
+    // N adds an account in the section under the keyboard: another Codex or Antigravity sign-in on its rows, else a
+    // Claude account (one key for every agent with accounts).
+    else if (e.key === 'n' && prov && accountKinds.includes(prov.kind)) setAdding(prov.kind);
+    else if (e.key === 'n' && canAddAccount) setNewEmail('');
+    else if (e.key === 'n' && accountAgents.length > 0) setAdding(accountAgents.length === 1 ? accountAgents[0].kind : true);
+    else if (e.key === 'y' && prov?.key) terminal(prov, 'key');
+    else if (e.key === 's' && cur?.type === 'pacct' && cur.a.loginCommand) terminal(cur.a, 'login');
+    else if (e.key === 's' && prov?.loginCommand && !prov.accounts) terminal(prov, 'login');
+    else if (e.key === 's' && acct && !acct.token) signIn(acct.email, false);
+    else if (e.key === 'Backspace' && tokenAcct) removeAccount(tokenAcct);
+    else if (e.key === 'Backspace' && prov && !prov.accounts && amAdmin()) removeProvider(prov);
+    else if (e.key === 'r' && !busy) load();
+    else return false;
+    return true;
   });
 
   if (googleLogin.dialog) return googleLogin.dialog;
@@ -669,7 +672,7 @@ export function AccountSwitch({
                 {busy === a.email && <Badge><Shimmer>{tr('Switching…')}</Shimmer></Badge>}
               </>
             }
-            aside={a.usage && a.source === 'cached' ? tr('checked {when}', { when: minutesAgo(a.usage.at) }) : undefined}
+            aside={a.usage && a.source === 'cached' ? tr('checked {when}', { when: agoText(a.usage.at, Date.now()) }) : undefined}
             sub={[a.org, a.plan, a.token ? tr('added in the app, for chats only') : ''].filter(Boolean).join(' · ')}
             note={
               a.usage
@@ -712,8 +715,7 @@ export function AccountSwitch({
             onChange={(e) => setNewEmail(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
+                escUsed(e);
                 setNewEmail(null);
               }
             }}
@@ -872,17 +874,11 @@ export function AccountSwitch({
         title="AI providers" // i18n-ignore: SetTitle translates it
         sub={
           noModel && noModel === waiting
-            ? waiting > 1
-              ? tr('No AI model is connected yet, so {n} chats wait. Connect one below, then reply to go on.', { n: waiting })
-              : tr('No AI model is connected yet, so 1 chat waits. Connect one below, then reply to go on.')
+            ? plural('No AI model is connected yet, so 1 chat waits. Connect one below, then reply to go on.', 'No AI model is connected yet, so {n} chats wait. Connect one below, then reply to go on.', waiting)
             : loginExpired && loginExpired === waiting
-              ? waiting > 1
-                ? tr('The Claude login expired, so {n} chats wait. Sign in again (S on the account) or pick another account, then reply to go on.', { n: waiting })
-                : tr('The Claude login expired, so 1 chat waits. Sign in again (S on the account) or pick another account, then reply to go on.')
+              ? plural('The Claude login expired, so 1 chat waits. Sign in again (S on the account) or pick another account, then reply to go on.', 'The Claude login expired, so {n} chats wait. Sign in again (S on the account) or pick another account, then reply to go on.', waiting)
               : waiting
-                ? waiting > 1
-                  ? tr('{n} chats wait for a usage limit. Pick an account or a model and they go on.', { n: waiting })
-                  : tr('{n} chat waits for a usage limit. Pick an account or a model and it goes on.', { n: waiting })
+                ? plural('{n} chat waits for a usage limit. Pick an account or a model and it goes on.', '{n} chats wait for a usage limit. Pick an account or a model and they go on.', waiting)
                 : providersOnly
                   ? tr('Google Antigravity, OpenAI Codex, OpenRouter, local models or a custom endpoint. Pick one and new chats run on it.')
                   : tr('New chats run on the account or provider you pick.')
@@ -937,7 +933,7 @@ export function AccountSwitch({
             onChange={(e) => setKeyValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') (e.preventDefault(), saveKey());
-              else if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), setKeyFor(null));
+              else if (e.key === 'Escape') (escUsed(e), setKeyFor(null));
             }}
             placeholder={tr('Your {name} key ({key})', { name: keyFor.name, key: keyFor.key ?? '' })}
             autoComplete="off"
@@ -977,7 +973,7 @@ export function AccountSwitch({
         <CloseButton onClose={() => !busy && onClose()} />
       </div>
         {choose && (
-          <div className="acct-models">
+          <div className="acct-models" onMouseDown={(e) => e.target === e.currentTarget && setChoose(null)}>
             <ModelPicker
               className="pick"
               models={models}
@@ -1009,14 +1005,12 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
             incognito={task.incognito}
             place={task.place}
             auto
-            current={task.route ? AUTO_PICK : { provider: task.provider ?? 'claude', model: task.model }}
+            current={taskPick(task)}
             onClose={onClose}
             onPick={(m) => {
               // Instant: closes and says so at once; a failure is flashed.
               onDone(tr('Model: {model}.', { model: modelName(models, providers, m) }));
-              const was = task.route ? { provider: 'auto', model: 'auto' } : { provider: task.provider ?? 'claude', model: task.model };
-              record(tr('Model {model} for “{title}”', { model: modelName(models, providers, m), title: task.title.slice(0, 40) }), () => api.setModel(task.id, was.provider, was.model));
-              api.setModel(task.id, m.provider, m.model).catch((e) => onDone(tr('Could not change the model: {error}', { error: (e as Error).message })));
+              api.setModel(task.id, m.provider, m.model, taskPick(task)).catch((e) => onDone(tr('Could not change the model: {error}', { error: (e as Error).message })));
             }}
           />
         </div>
@@ -1075,12 +1069,12 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(listRef.current) || e.isComposing || e.defaultPrevented) return;
+      if (keyAway(listRef.current) || e.defaultPrevented) return;
       const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
       const up = e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p');
       if (down) setActive((i) => Math.max(0, Math.min(shown.length - 1, i + 1)));
       else if (up) setActive((i) => Math.max(0, i - 1));
-      else if (e.key === 'Enter' && (e.target === searchRef.current || !(e.target instanceof HTMLButtonElement))) run(shown[active]);
+      else if (e.key === 'Enter' && !ownEnter(e)) run(shown[active]);
       else if (e.key === 'Escape' && q) {
         setQ('');
         searchRef.current?.focus();
@@ -1180,7 +1174,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   const inputRef = useRef<HTMLInputElement>(null);
   const q = custom.trim().toLowerCase();
   // Autocomplete: "2d" → In 2 days; an unclear "2" or "fri 3" lists every reading, each with its time.
-  const typed = useMemo(() => (q ? suggestWhen(q, now) : []), [q, now]);
+  const typed = useMemo(() => (q ? suggestWhen(q, now, 8, tr, uiLocale()) : []), [q, now, tr]);
   type Row = { key: string; label: string; hint: string; run: () => void };
   const rows = useMemo(() => {
     const out: Row[] = typed.map((t, i) => ({ key: `typed-${i}`, label: t.label, hint: whenAt(t.at, now), run: () => onPick(t.at) }));
@@ -1199,7 +1193,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(inputRef.current)) return;
+      if (keyAway(inputRef.current) || ownEnter(e)) return;
       if (picker.current?.contains(e.target as Node) && e.key !== 'Escape') return;
       if (e.key === 'Tab' && !e.shiftKey && e.target === inputRef.current) {
         e.preventDefault();
@@ -1209,6 +1203,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
       // ⌘ (Ctrl outside the Mac) keys belong to the app; Ctrl+N/P/J/K move the pick only on the Mac, where Ctrl is free.
       if (modKey(e) || e.altKey) return;
       if (e.key === 'Escape') {
+        escUsed(e);
         if (custom) setCustom('');
         else onClose();
       } else if (e.key === 'ArrowDown' || (e.ctrlKey && (e.key === 'n' || e.key === 'j')) || (e.key === 'Tab' && !e.shiftKey))

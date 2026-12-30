@@ -18,7 +18,7 @@
   <a href="https://github.com/dreamshiftdev/dreamshift/releases/latest"><img alt="Latest stable release" src="https://img.shields.io/github/v/release/dreamshiftdev/dreamshift?label=stable&color=brightgreen"></a>
   <img alt="Runs on Linux, Windows, macOS, iOS and Android" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-lightgrey">
   <a href="https://github.com/dreamshiftdev/dreamshift/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/dreamshiftdev/dreamshift?style=flat&logo=github"></a>
-  <a href="https://discord.gg/2MFMbFEd"><img alt="Join the Discord server" src="https://img.shields.io/badge/chat-Discord-5865F2?logo=discord&logoColor=white"></a>
+  <a href="https://discord.gg/HBYMAQYcGu"><img alt="Join the Discord server" src="https://img.shields.io/badge/chat-Discord-5865F2?logo=discord&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -183,7 +183,7 @@ Found a bug or want a feature? Open an [issue](https://github.com/dreamshiftdev/
 
 `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` runs your checkout, `pnpm watch` rebuilds the UI on save,
 `pnpm typecheck && pnpm test` before you commit. See [CONTRIBUTING.md](CONTRIBUTING.md). Questions and ideas:
-[Discussions](https://github.com/dreamshiftdev/dreamshift/discussions) or the [Discord server](https://discord.gg/2MFMbFEd). Security issues: [SECURITY.md](SECURITY.md).
+[Discussions](https://github.com/dreamshiftdev/dreamshift/discussions) or the [Discord server](https://discord.gg/HBYMAQYcGu). Security issues: [SECURITY.md](SECURITY.md).
 
 ## License
 

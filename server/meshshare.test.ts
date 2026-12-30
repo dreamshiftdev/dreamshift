@@ -330,6 +330,31 @@ test('proxyShare forwards on isolated origin without prefix and sandboxes same-o
   }
 });
 
+test('proxyShare: a redirect to the app\'s own loopback address stays in the share, every other address is left alone', async () => {
+  let location = '';
+  const upstream = http.createServer((_req, res) => void res.writeHead(307, { location }).end());
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const port = (upstream.address() as { port: number }).port;
+  const share = createShare({ port, label: 'FastAPI', owner: 'alice' });
+  const front = http.createServer((req, res) => proxyShare(req, res, share, '/items', '', { prefix: req.url === '/prefixed' }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  const through = async (to: string, page = '/') => {
+    location = to;
+    const res = await fetch(`http://127.0.0.1:${(front.address() as { port: number }).port}${page}`, { redirect: 'manual' });
+    return res.headers.get('location');
+  };
+  try {
+    for (const host of ['127.0.0.1', 'localhost', '[::1]']) assert.equal(await through(`http://${host}:${port}/items/?q=1#top`), '/items/?q=1#top');
+    assert.equal(await through(`http://127.0.0.1:${port}/items/`, '/prefixed'), `/s/${share.id}/items/`);
+    for (const other of ['https://login.example.com/start', `http://127.0.0.1:${port + 1}/`, `http://127.0.0.1:${port}//example.com/`, 'next?x=1']) {
+      assert.equal(await through(other), other);
+    }
+  } finally {
+    front.close();
+    upstream.close();
+  }
+});
+
 test('deep link: taskdesk://netshare/<id>, the older taskdesk://share/<id> still reads, the share extension\'s does not', () => {
   const id = '0123456789abcdef';
   assert.equal(shareDeepLink(id), `taskdesk://netshare/${id}`);
@@ -436,8 +461,52 @@ test('an open stream through a share ends when the share is deleted or its perso
     const more = aliceOnB.next();
     for (const r of streams) if (!r.destroyed) r.write('data: more\n\n');
     await more;
-    endShareConnections({ id: b.id });
+    assert.equal(pauseShare(b.id), true);
     await aliceOnB.ended;
+  } finally {
+    front.closeAllConnections();
+    front.close();
+    upstream.closeAllConnections();
+    upstream.close();
+  }
+});
+
+test('an open stream through a share ends for a person removed when re-sharing', { timeout: 5_000 }, async () => {
+  const streams: http.ServerResponse[] = [];
+  const upstream = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: hello\n\n');
+    streams.push(res);
+  });
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const port = (upstream.address() as { port: number }).port;
+  const front = http.createServer((req, res) => proxyShare(req, res, getShare(req.headers['x-share'] as string)!, '/', '', { prefix: false, person: req.headers['x-person'] as string }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  const open = (share: string, person: string) =>
+    new Promise<{ ended: Promise<void>; next: () => Promise<void> }>((ready) =>
+      http.get({ host: '127.0.0.1', port: (front.address() as { port: number }).port, headers: { 'x-share': share, 'x-person': person } }, (res) => {
+        const ended = new Promise<void>((done) => res.on('close', done));
+        res.on('error', () => {});
+        res.once('data', () => ready({ ended, next: () => new Promise<void>((got) => res.once('data', () => got())) }));
+      }),
+    );
+  try {
+    const share = createShare({ port, label: 'Shared', owner: 'alice', people: ['bob', 'carol'] });
+    const alice = await open(share.id, 'alice');
+    const bob = await open(share.id, 'bob');
+    const carol = await open(share.id, 'carol');
+
+    createShare({ port, label: 'Shared', owner: 'alice', people: ['carol'] });
+    await bob.ended;
+
+    // The owner and remaining people keep their open streams.
+    const aliceMore = alice.next();
+    const carolMore = carol.next();
+    for (const r of streams) if (!r.destroyed) r.write('data: more\n\n');
+    await Promise.all([aliceMore, carolMore]);
+
+    endShareConnections({ id: share.id });
+    await Promise.all([alice.ended, carol.ended]);
   } finally {
     front.closeAllConnections();
     front.close();

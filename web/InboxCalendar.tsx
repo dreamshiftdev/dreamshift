@@ -4,6 +4,7 @@
 // leaves the row and opens over the list instead (InboxPage.tsx decides; css/inbox-calendar.css). The rules are in
 // inboxcalendar.ts.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { dateText } from "./dayyear.ts";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, CloseX, IconButton, Shimmer } from "./ui.tsx";
@@ -31,30 +32,29 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
   const tr = useT();
   const tz = localZone();
   const key = `${tz}|${day}`;
-  const dayRef = useRef(day);
-  dayRef.current = day;
   const [data, setData] = useState<Agenda | null>(() => kept.get(key)?.v ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // The newest request owns the data, the cache and the spinner: a slow first read must not overwrite a Refresh
-  // (the same day too, which the day check alone did not tell apart).
+  // The newest request owns the data, the cache and the spinner: a slow first read must not overwrite a Refresh of
+  // the same day, and an answer for a day left behind is dropped (another day or zone counts as a newer request).
   const seq = useRef(0);
   const load = (fresh = false) => {
-    const reqDay = day;
     const id = ++seq.current;
     const newest = () => id === seq.current;
     setBusy(true);
     setError(null);
-    api.inboxCalendar(reqDay, tz, fresh).then(
+    api.inboxCalendar(day, tz, fresh).then(
       (v) => {
         if (!newest()) return;
         kept.set(`${v.tz}|${v.day}`, { at: Date.now(), v });
-        if (v.day === dayRef.current) setData(v);
+        setData(v);
       },
-      (e) => { if (newest() && reqDay === dayRef.current) setError((e as Error).message); },
-    ).finally(() => { if (newest() && reqDay === dayRef.current) setBusy(false); });
+      (e) => { if (newest()) setError((e as Error).message); },
+    ).finally(() => { if (newest()) setBusy(false); });
   };
   useEffect(() => {
+    // Whatever is still on its way belongs to the day before.
+    seq.current++;
     const k = kept.get(key);
     setData(k?.v ?? null);
     // A cached day shows only its own state.
@@ -69,10 +69,9 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
   const range = dayRange(day, tz);
   const noon = (range[0] + range[1]) / 2;
   const weekday = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: tz }).format(noon);
-  const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: tz }).format(noon);
-  const short = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: tz }).format(noon);
-  const hm = (t: number) => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(t);
   const rel = relativeDay(day, today);
+  const date = dateText(noon, now, { weekday: rel ? "short" : undefined, day: "numeric", month: rel ? "short" : "long", timeZone: tz }, locale);
+  const hm = (t: number) => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(t);
 
   const events = data?.events ?? [];
   const many = (data?.accounts.length ?? 0) > 1;
@@ -174,7 +173,7 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
       <header className="ib-cal-head">
         <div className="ib-cal-day">
           <strong>{rel ? tr(rel) : weekday}</strong>
-          <span className="muted">{rel ? short : date}</span>
+          <span className="muted">{date}</span>
         </div>
         <span className="ib-sp" />
         {busy && data && <Shimmer className="muted">{tr("Loading…")}</Shimmer>}

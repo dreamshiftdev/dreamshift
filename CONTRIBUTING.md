@@ -4,7 +4,7 @@ Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 
 You do not need to write code to help: **an issue is enough.** The Dreamshift team reads every issue and fixes the bugs and builds the ideas we agree on. A pull request is welcome when you (or your agent) can make the change, but never required.
 
-- **Questions and setup help:** [Discussions](https://github.com/dreamshiftdev/dreamshift/discussions) or the [Discord server](https://discord.gg/2MFMbFEd).
+- **Questions and setup help:** [Discussions](https://github.com/dreamshiftdev/dreamshift/discussions) or the [Discord server](https://discord.gg/HBYMAQYcGu).
 - **Bugs and ideas:** open an issue with the templates.
 - **Security issues:** do not open a public issue. See [SECURITY.md](SECURITY.md).
 - **Bigger changes:** open an issue first, so we can agree on the approach before you spend time on it.
@@ -41,7 +41,7 @@ On Linux, `pnpm install` builds `node-pty` from source (it ships no Linux build)
 
 Open http://127.0.0.1:5271. The UI, settings and most pages work at once; agents need a model account (a Claude Code login, or another provider in Settings). `/tmp/td-dev` holds all data of this instance: delete it to start fresh. `TASKDESK_REPORT_URL=off` keeps its bug reports on this computer, so a dev instance never sends one to the Dreamshift team (without a GitHub login, the nightly check-up sends failure reports there by itself: [docs/care.md](docs/care.md#4-report-upstream)). `pnpm typecheck` and `pnpm test` (about a minute) need no Mac and no model login. Some tests call `jq`, `openssl`, `sqlite3`, `cmp`, `ps` and `unzip`, which a minimal install or a container may lack: `sudo apt install jq openssl sqlite3 diffutils procps unzip` or `sudo dnf install jq openssl sqlite diffutils procps-ng unzip`. Run the tests as a normal user, not root: a few check file ownership and fail as root.
 
-Looking for something to start with? Issues labelled [good first issue](https://github.com/dreamshiftdev/dreamshift/labels/good%20first%20issue) are small and name the files to look at. Comment on one so nobody else picks it, and ask in the issue when you are stuck.
+Looking for something to start with? Issues labelled [good first issue](https://github.com/dreamshiftdev/dreamshift/labels/good%20first%20issue) are small and name the files to look at. Claim one as described under [Pull requests](#pull-requests), and ask in the issue when you are stuck.
 
 ## Develop
 
@@ -61,11 +61,13 @@ env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_REPORT_URL=off TASKDESK
 
 `env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET` keeps a second instance off the running service's unix sockets (on a server they are in the service's environment). A test instance must never use them; give it socket paths of its own under a fresh tmp dir when you test the sockets. A test instance still runs as you and sees your own Claude Code setup (`~/.claude`, your memory); it never changes your `~/.claude/settings.json`, but only a separate `HOME` (`HOME=/tmp/td-home`) isolates it fully.
 
-[CLAUDE.md](CLAUDE.md) explains how the code base runs and its rules; [.claude/rules/](.claude/rules/) has one note per feature (Claude Code loads a note when an agent touches its files). Both are written for coding agents, but they are the best map for people too.
+[CLAUDE.md](CLAUDE.md) explains how the code base runs and its rules; [.claude/rules/](.claude/rules/) has one note per feature (Claude Code loads a note when an agent touches its files). Both are written for coding agents, but they are the best map for people too. A note holds a feature's rules, not the cases of one fix: the case goes into your test (see "Feature notes" in CLAUDE.md).
 
 ## What we merge from outside
 
 - **Bug fixes:** welcome without asking first. A fix needs one short test that fails on `master` and passes with the fix, and it should be a problem a person really runs into (not only after editing a file by hand).
+- **Edge cases in text handling** (one more cut that could split an emoji, a rare MIME or encoding shape, a rare Slack or Markdown markup): only with a report of a person who really ran into it (link the issue or report), and with a test of a few lines. A fix found only by reading the code or by trying unusual input is closed, even when it is correct.
+- **Document previews** (Excel number formats, CSV separators, chart axes and labels in `server/docview.ts` and `server/pptxchart.ts`): the fix needs a file that Excel, Google Sheets, LibreOffice or PowerPoint really writes that way. Say in the pull request which app and which steps made it; the test builds the same XML. A case only a hand-edited file has is not merged.
 - **Everything else** (features, new settings, UI changes, refactors, hardening against rare edge cases): open an issue first and wait for a "yes" from a maintainer before you build it. Pull requests of this kind without that yes are closed.
 - **At most 2 open pull requests per person.** When two of yours are open, wait until one is merged or closed before you open the next one. A pull request above that limit is closed by a bot with a short comment; open it again once one of your others is merged or closed.
 - **Say if you used AI.** Using AI tools is fine, we build Dreamshift with them too. Fill in the "AI use" part of the pull request template, and only open a pull request once you have read every changed line yourself and tried it. A pull request that hides heavy AI use, or that its author cannot explain when asked, is closed.
@@ -87,6 +89,7 @@ env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_REPORT_URL=off TASKDESK
 - UI changes: add a screenshot or a short video. Build with the shared parts and tokens ([docs/design-system.md](docs/design-system.md), the gallery at `#/design`); `pnpm design:check` runs in CI, and the "Design audit" workflow checks every page in a browser.
 - Keyboard first: every new action gets a key, shows it in its tooltip and is listed in the `?` help and the ⌘K palette.
 - No keys, tokens or personal data in code, tests or fixtures.
+- Code that only keeps an older app or server working gets an end date: a `COMPAT-UNTIL YYYY-MM-DD: <which older side>` comment next to it, dated by what it serves (the last day it may still be needed; older phone or desktop builds and older self-hosted servers: at least 2027-06-30; best a Monday or Tuesday: the check turns red the day after, so never a Sunday or Wednesday, since Monday and Thursday are the release days, nor a Friday or Saturday, red over the weekend). `pnpm typecheck` warns 30 days before and once the date has passed; CI's step "Compat paths within their end date" fails then. Data an older version saved is read with no end date.
 - Pull requests are squash-merged.
 
 ## License of contributions
