@@ -77,8 +77,8 @@ import { formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailv
 import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, type InboxAct } from "./inboxcommands.ts";
 import { SnippetBox } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
-import { INBOX_RESTORE, outboxPending, RemindControl, ScheduledView, sendTimed, setRestoreThreadHook, takeRestore, ThreadTiming, TimePicker, useOutbox, type Snapshot } from "./SendTiming.tsx";
-import { givenBackText, noReplyFirst, noReplyIds, replyComposeOf, type OutBody, type Remind, type ReplyCompose as Compose } from "./sendlater.ts";
+import { INBOX_RESTORE, outboxPending, RemindControl, ScheduledView, sendTimed, setRestoreThreadHook, takeRestore, ThreadTiming, TimePicker, useOutbox } from "./SendTiming.tsx";
+import { givenBackText, noReplyFirst, noReplyIds, type OutBody, type Remind, type ReplyCompose as Compose, type ReplySnapshot } from "./sendlater.ts";
 import { sizeText } from "./sizetext.ts";
 
 /** A part that opens and closes (shadcn's Collapsible, instead of <details>): a quiet button with a chevron, and its
@@ -1380,7 +1380,7 @@ export function InboxThreadPane(props: {
   }, [id]);
   // Undo of a send (Z, the toast's Undo, Edit of a send later, a failure): the compose comes back as it was at Send.
   // It waits for the conversation to load, so a newer draft (or text typed since) is known and kept (`givenBack` below).
-  const [back, setBack] = useState<{ id: string; body: OutBody; snap?: Snapshot } | null>(null);
+  const [back, setBack] = useState<{ id: string; body: OutBody; snap: ReplySnapshot } | null>(null);
   useEffect(() => {
     const restore = () => {
       const r = takeRestore(id);
@@ -1488,16 +1488,15 @@ export function InboxThreadPane(props: {
   useEffect(() => {
     if (!back || back.id !== id || (full?.id !== id && !error) || (isSlack && slackWait)) return;
     setBack(null);
-    const snap = (back.snap ?? {}) as { compose?: Compose; text?: string; fwdText?: string; remind?: Remind | null; broadcast?: boolean };
-    const b = back.body;
-    const c = snap.compose ?? replyComposeOf(b);
+    const { snap, body: b } = back;
+    const c = snap.compose;
     setCompose(c);
     // What the box holds now (text typed since, or a newer draft) stays under the text given back (givenBackText). A
     // draft the service keeps is in Slack's form like the send itself, so it is compared as the box would show it.
     if (c.mode === "forward") setFwdText(givenBackText(snap.fwdText ?? b.text ?? "", fwdText));
     else editReply(givenBackText(snap.text ?? asTyped(b.text ?? ""), dirty ? draft : asTyped(full?.draft?.text ?? "")));
-    setRemind(snap.remind ?? null);
-    setBroadcast(!!snap.broadcast);
+    setRemind(snap.remind);
+    setBroadcast(snap.broadcast);
     window.setTimeout(() => box.current?.focus(), 0);
   }, [back, id, full, error, dirty, draft, fwdText, isSlack, slackWait]);
   // Opening marks it read.
@@ -1535,7 +1534,7 @@ export function InboxThreadPane(props: {
     // newer one may be there by then (docs/inbox.md).
     const ms = threadOrder(full?.messages ?? t.messages);
     const of = isSlackDm(source?.channel, t.ext) ? slackDmTarget(ms, compose.msg) : answeredMessage(ms, compose.msg);
-    const snapshot = { compose: { ...compose, msg: of?.id }, text: draft, fwdText, remind, broadcast };
+    const snapshot: ReplySnapshot = { compose: { ...compose, msg: of?.id }, text: draft, fwdText, remind, broadcast };
     if (compose.mode === "forward") {
       const to = (compose.to ?? "").trim();
       if (!to.includes("@")) return flash(tr("Name who to forward it to.")), toBox.current?.focus();

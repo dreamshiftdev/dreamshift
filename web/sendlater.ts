@@ -5,6 +5,7 @@
 // One send that waits is an OutItem: the person's exact send (the text, recipients, mode), when it goes out (`sendAt`)
 // and where it is (waiting → sending → sent | failed; waiting → cancelled). It never goes from `sending` back to
 // `waiting`: a send that was in the middle when the service stopped is failed "Not sure it went out", never sent again.
+import type { MailDraft } from "./mailcompose.ts";
 import { holdsParagraph } from './draftmerge.ts';
 
 export const MIN = 60_000;
@@ -42,6 +43,13 @@ export function replyComposeOf(body: OutBody): ReplyCompose {
     ...(body.mode === "forward" && body.files !== undefined ? { files: body.files } : {}),
   };
 }
+
+/** What the reply box held at Send. Every key is required, so a rebuild that leaves one out fails the typecheck. */
+export type ReplySnapshot = { compose: ReplyCompose; /** Undefined: the box reads the body's text (Slack's form decoded). */ text: string | undefined; fwdText: string | undefined; remind: Remind | null; broadcast: boolean };
+type SavedSend = { source?: string; body: OutBody; remind?: Remind };
+/** The reply box and New mail, rebuilt from the saved send when the in-memory snapshot is gone (after a reload). */
+export const replySnapshotOf = ({ body: b, remind }: SavedSend): ReplySnapshot => ({ compose: replyComposeOf(b), text: undefined, fwdText: undefined, remind: remind ?? null, broadcast: !!b.broadcast });
+export const mailSnapshotOf = ({ source, body: b, remind }: SavedSend): Required<MailDraft> => ({ source: source ?? null, to: b.to ?? "", cc: b.cc ?? "", bcc: b.bcc ?? "", subject: b.subject ?? "", text: b.text ?? "", extra: !!(b.cc || b.bcc), remind: remind ?? null });
 
 /** Remind me if no reply: `after` the send (1 day, 3 days, 1 week), or at a time the person typed. */
 export type Remind = { after?: number; at?: number };

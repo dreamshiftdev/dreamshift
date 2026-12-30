@@ -16,7 +16,8 @@ import { INBOX_COMPOSE } from "./inboxcommands.ts";
 import { remindAtOf, suggestWhen } from "./when.ts";
 import { attemptKey, cancelInFlight, endAttempt, isNetworkError, restoreOnScheduleUndo, UNDO_DEFAULT } from "./sendlater.ts";
 import { SetRow } from "./Settings.tsx";
-import { failedList, localZone, REMIND_PRESETS, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, waitingFollowUp, type FollowUp, type OutBody, type OutItem, type OutKind, type Remind, type UndoSeconds } from "./sendlater.ts";
+import { failedList, localZone, REMIND_PRESETS, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, mailSnapshotOf, replySnapshotOf, waitingFollowUp, type FollowUp, type OutBody, type OutItem, type OutKind, type Remind, type ReplySnapshot, type UndoSeconds } from "./sendlater.ts";
+import type { MailDraft } from "./mailcompose.ts";
 import { channelName, type InboxSource, type InboxThread } from "./inbox-rules.ts";
 import { InboxListSkeleton } from "./skeletons.tsx";
 
@@ -76,7 +77,7 @@ const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math
 // ---- Sending ----
 
 /** What the compose looked like at Send (the page's own state), so Undo puts it back exactly. */
-export type Snapshot = Record<string, unknown>;
+export type Snapshot = ReplySnapshot | MailDraft;
 type SnapEntry = { item?: OutItem; snap?: Snapshot; kind: OutKind; thread?: string; source?: string; body: OutBody };
 const snaps = new Map<string, SnapEntry>();
 /** POST /api/inbox/outbox requests still in flight, keyed by the send's idempotency key. */
@@ -89,7 +90,7 @@ export function setRestoreThreadHook(fn: ((thread: string) => void) | null) {
   onRestoreThread = fn;
 }
 /** The restore waiting for its conversation to open (`takeRestore`). */
-const restores = new Map<string, { body: OutBody; snap?: Snapshot }>();
+const restores = new Map<string, { body: OutBody; snap: ReplySnapshot }>();
 export const takeRestore = (thread: string) => {
   const r = restores.get(thread);
   restores.delete(thread);
@@ -99,24 +100,22 @@ export const takeRestore = (thread: string) => {
 let openThread: ((id: string) => void) | null = null;
 
 /** The text of a cancelled or failed send back where it was written: its conversation's compose, or New mail. */
-function giveBackEntry(entry: Pick<SnapEntry, "kind" | "thread" | "source" | "body" | "snap">) {
+function giveBackEntry(entry: Pick<SnapEntry, "kind" | "thread" | "source" | "body" | "snap"> & { remind?: Remind }) {
   if (entry.kind === "reply" && entry.thread) {
     onRestoreThread?.(entry.thread);
-    restores.set(entry.thread, { body: entry.body, snap: entry.snap });
+    restores.set(entry.thread, { body: entry.body, snap: entry.snap && "compose" in entry.snap ? entry.snap : replySnapshotOf(entry) });
     openThread?.(entry.thread);
     window.dispatchEvent(new CustomEvent(INBOX_RESTORE, { detail: entry.thread }));
     return;
   }
-  const b = entry.body;
-  const draft = entry.snap ?? { source: entry.source, to: b.to ?? "", cc: b.cc ?? "", bcc: b.bcc ?? "", subject: b.subject ?? "", text: b.text ?? "", extra: !!(b.cc || b.bcc) };
   try {
-    localStorage.setItem("inbox:compose", JSON.stringify(draft));
+    localStorage.setItem("inbox:compose", JSON.stringify(entry.snap ?? mailSnapshotOf(entry)));
   } catch {}
   window.dispatchEvent(new Event(INBOX_COMPOSE));
 }
 
 function giveBack(item: OutItem) {
-  giveBackEntry({ kind: item.kind, thread: item.thread, source: item.source, body: item.body, snap: snaps.get(item.id)?.snap });
+  giveBackEntry({ ...item, snap: snaps.get(item.id)?.snap });
 }
 
 /** Undo of a send in its undo window: cancels the held send on the service, then restores the compose. Still in flight: cancelled by its key at once (`cancelInFlight`). */
@@ -141,7 +140,7 @@ async function undoHeld(id: string) {
  * optional "remind me". Shows the sending toast optimistically on frame 0 and runs the request in the background so
  * Send feels instant. On failure before the send is held, restores the compose and rejects.
  */
-export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string; source?: string; body: OutBody; sendAt?: number; remind?: Remind | null; what: string; snapshot?: Snapshot; key?: string; scope?: string }): Promise<{ item: OutItem; thread?: InboxThread }> {
+export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string; source?: string; body: OutBody; sendAt?: number; remind?: Remind | null; what: string; snapshot: Snapshot; key?: string; scope?: string }): Promise<{ item: OutItem; thread?: InboxThread }> {
   const request = {
     kind: o.kind,
     ...(o.thread ? { thread: o.thread } : {}),
