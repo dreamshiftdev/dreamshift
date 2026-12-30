@@ -181,6 +181,24 @@ test('restore stops before replacing a new checkout or its parent folder with a 
   }
 });
 
+test('restore never edits files inside a clone that replaced a tracked folder', () => {
+  const dir = repo();
+  const src = path.join(dir, 'src');
+  const snap = parseSnapshot(sh(snapshotScript(dir, 'tracked', 1)))!;
+  fs.rmSync(src, { recursive: true });
+  git(dir, 'clone', '-q', '.', 'src');
+  fs.writeFileSync(path.join(src, 'b.ts'), 'local edit\n');
+  fs.writeFileSync(path.join(src, 'notes'), 'untracked\n');
+
+  for (const dry of [true, false]) {
+    const result = parseRestore(sh(restoreScript(dir, snap.commit, dry)));
+    assert.equal(result.canRewind, false);
+    assert.match(result.error!, /checkout at src\./);
+    assert.equal(fs.readFileSync(path.join(src, 'b.ts'), 'utf8'), 'local edit\n');
+    assert.equal(fs.readFileSync(path.join(src, 'notes'), 'utf8'), 'untracked\n');
+  }
+});
+
 test('restore keeps the files of a folder that had its own .git when the snapshot was taken', () => {
   const dir = repo();
   const app = path.join(dir, 'app');
