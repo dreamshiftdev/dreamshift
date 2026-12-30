@@ -1973,7 +1973,7 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
               <RadioGroupItem key={c} value={c} style={{ background: c }} aria-label={tr("Colour {c}", { c })} />
             ))}
           </RadioGroup>
-          <Input className="is-inline-input" data-own-esc defaultValue={g.name} aria-label={tr("Name")} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== g.name && void save(g, { name: e.target.value })} onKeyDown={(e) => renameKeys(e, g.name)} />
+          <Input key={g.name} className="is-inline-input" data-own-esc defaultValue={g.name} aria-label={tr("Name")} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== g.name && void save(g, { name: e.target.value })} onKeyDown={(e) => renameKeys(e, g.name)} />
           {multi && (
             <span className="is-share">
               <Checkbox id={`is-share-${g.id}`} checked={g.shared} onCheckedChange={(v) => void save(g, { shared: v === true })} />
