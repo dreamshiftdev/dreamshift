@@ -1546,6 +1546,7 @@ function QuickAdd({ inputRef, onAdd, onClose, groupName, simple }: { inputRef: R
         bare
         ref={inputRef}
         value={v}
+        maxLength={500}
         // Read-only while it saves: keys typed then would be cleared with the saved title.
         readOnly={busy}
         onChange={(e) => setV(e.target.value)}
@@ -1629,6 +1630,7 @@ function InlineAdd({
           ref={inputRef}
           autoFocus
           value={v}
+          maxLength={500}
           readOnly={busy}
           placeholder={placeholder}
           aria-label={placeholder}
@@ -1750,6 +1752,7 @@ function Detail({
           bare
           className="is-d-title"
           value={title.text}
+          maxLength={500}
           rows={1}
           onChange={(e) => setTitle({ ...title, text: e.target.value.replace(/\n/g, " ") })}
           onBlur={saveTitle}
@@ -1761,7 +1764,7 @@ function Detail({
           }}
           aria-label={tr("Title")}
         />
-        <Textarea bare className="is-d-notes" value={notes.text} placeholder={tr("Add notes…")} onChange={(e) => setNotes({ ...notes, text: e.target.value })} onBlur={saveNotes} aria-label={tr("Notes")} />
+        <Textarea bare className="is-d-notes" value={notes.text} maxLength={20000} placeholder={tr("Add notes…")} onChange={(e) => setNotes({ ...notes, text: e.target.value })} onBlur={saveNotes} aria-label={tr("Notes")} />
         <div className="is-props">
           {!simple && <Prop label={tr("Status")}>
             <span className="is-pick">

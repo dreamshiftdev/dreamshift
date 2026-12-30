@@ -1386,11 +1386,13 @@ struct IssueEditor: View {
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(Palette.ink)
                         .focused($titleFocus)
+                        .onChange(of: text) { _, v in text = UndoText.clip(v, 500) }
                     if let addError { Text(addError).font(.footnote).foregroundStyle(Palette.danger) }
                     TextField(tr("Add notes…"), text: $notes, axis: .vertical)
                         .font(.body)
                         .foregroundStyle(Palette.inkMuted)
                         .lineLimit(2...12)
+                        .onChange(of: notes) { _, v in notes = UndoText.clip(v, 20_000) }
                     properties
                     if due != nil { timing }
                     if pickDay {
