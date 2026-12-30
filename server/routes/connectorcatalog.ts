@@ -47,6 +47,7 @@ import { kitCommandLine } from '../kitcmd.ts';
 import { accountName as foldAccount } from '../../kit/lib/letters.mjs';
 import { clip } from '../../shared/text/clip.ts';
 import { isEmail } from '../../kit/lib/mailaddr.mjs';
+import { githubApp } from '../github.ts';
 
 /** Where the server's own team manifests are (admins write them; every person's kit reads them, so on a server not in
  *  the data folder, which a person's Linux user cannot read). */
@@ -231,6 +232,9 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   if (!target) throw new Bad('Pick a connector of the catalog, or give an https address of an MCP server.');
   const who = [...(account ? ['--account', account] : []), ...(email ? ['--email', email] : [])];
   const plan = planOf(await kitJson(w.kit, ['add', target, ...who, '--plan'], { env: kitEnv(), timeoutMs: SLOW }));
+  // GitHub: its own device sign-in adds the connector (kit/lib/providers/github.mjs); `add` refuses before it.
+  const provider = plan.kind === 'account' ? (await inputsOf(w).catch(() => null))?.kit.find((e) => e.id === id || e.id === plan.name)?.auth?.provider : undefined;
+  if (provider === 'github' && !(await githubApp(w.person ?? undefined)).signedIn) return { status: 200, body: { name: plan.name, next: 'signin', device: 'github' } };
   // One rule for every connector (catalog entry or pasted address): never over a connector that works, and another
   // account of a connected service needs a name of its own. Without one, the 400's `missing.account` names the
   // accounts it has, so every app's form asks for the name (web, iPhone, Android alike). A connector of exactly this
@@ -301,7 +305,6 @@ async function connect(ctx: Ctx, req: http.IncomingMessage, w: Who, body: Record
   if (row?.state === 'ok') return { status: 200, body: { name, next: 'done' } };
   // A Microsoft account signs in with a code (POST /api/logins/device), GitHub with its own device sign-in.
   if (row?.codeLogin) return { status: 200, body: { name, next: 'signin', device: 'microsoft' } };
-  const provider = (await inputsOf(w).catch(() => null))?.kit.find((e) => e.id === id)?.auth?.provider;
   if (provider === 'github') return { status: 200, body: { name, next: 'signin', device: 'github' } };
   const s = await startSignin(ctx, req, p, { name, ...(body.app === true ? { app: true } : {}), ...(typeof body.redirect === 'string' ? { redirect: body.redirect } : {}) });
   // Added either way: a sign-in that cannot start says why, and the row's "Sign in" starts it later.
