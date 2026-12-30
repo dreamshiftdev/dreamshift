@@ -78,7 +78,12 @@ jobs:
       - name: Update the installed app and check it
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/mac-update-check.sh '${{ matrix.from }}' '${{ matrix.channel }}' ${{ matrix.args }}
+        run: |
+          code=0
+          bash scripts/mac-update-check.sh '${{ matrix.from }}' '${{ matrix.channel }}' ${{ matrix.args }} || code=$?
+          # Exit 3 is no verdict (GitHub rate-limited the runner), a warning here, not a failed update.
+          if [ "$code" -eq 3 ]; then exit 0; fi
+          exit "$code"
       - name: The app's logs
         if: failure()
         run: |

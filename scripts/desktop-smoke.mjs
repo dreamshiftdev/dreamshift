@@ -27,6 +27,7 @@ import {
   personDownload,
   releaseArch,
   selectReleasePair,
+  updateCheckOutcome,
   verifyPackageVersion,
   verifySmokeResult,
 } from './desktop-smoke-lib.mjs';
@@ -213,9 +214,20 @@ async function runMac({ target, previous, serverUrl, workDir }) {
 
   if (!SKIP_UPDATE && previous) {
     console.log(`--- macOS auto-update: ${previous.tag} → ${target.tag} (${CHANNEL})`);
-    run('bash', [path.join(ROOT, 'scripts', 'mac-update-check.sh'), previous.tag, CHANNEL, '--expect', target.technical], {
-      stdio: 'inherit',
-    });
+    const check = spawnSync(
+      'bash',
+      [path.join(ROOT, 'scripts', 'mac-update-check.sh'), previous.tag, CHANNEL, '--expect', target.technical],
+      { stdio: 'inherit' },
+    );
+    if (check.error) throw check.error;
+    const outcome = updateCheckOutcome(check.status);
+    if (outcome === 'no-verdict') {
+      console.log('::warning::macOS auto-update gave no verdict, so the updated-version checks are skipped');
+      return;
+    }
+    if (outcome === 'failed') {
+      throw new Error(`mac-update-check.sh exited with ${check.status ?? check.signal}`);
+    }
     const updatedApp = '/Applications/Taskdesk.app';
     checkInstalledPkg(path.join(updatedApp, 'Contents', 'Resources', 'app', 'package.json'), target, 'macOS updated');
     smokeAgainstServer(path.join(updatedApp, 'Contents', 'MacOS', 'Taskdesk'), [], { serverUrl, target, workDir, label: 'macOS updated' });

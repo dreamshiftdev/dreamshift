@@ -15,6 +15,7 @@ import {
   parseVersionTuple,
   releaseArch,
   selectReleasePair,
+  updateCheckOutcome,
   verifyPackageVersion,
   verifySmokeResult,
 } from './desktop-smoke-lib.mjs';
@@ -250,4 +251,12 @@ test('personDownload: the Dreamshift-named download the website links, next to t
   assert.deepEqual(personDownload('darwin', 'arm64'), { old: 'Taskdesk-arm64.dmg', name: 'Dreamshift-arm64.dmg' });
   assert.deepEqual(personDownload('darwin', 'x64'), { old: 'Taskdesk-x64.dmg', name: 'Dreamshift-x64.dmg' });
   assert.equal(personDownload('freebsd', 'x64'), null);
+});
+
+test('updateCheckOutcome: a rate-limited update check is no verdict, not a failed update (#2726)', () => {
+  assert.equal(updateCheckOutcome(0), 'updated');
+  // mac-update-check.sh exits 3 when GitHub refuses the runner, with the old build still installed.
+  assert.equal(updateCheckOutcome(3), 'no-verdict');
+  assert.equal(updateCheckOutcome(1), 'failed');
+  assert.equal(updateCheckOutcome(null), 'failed');
 });

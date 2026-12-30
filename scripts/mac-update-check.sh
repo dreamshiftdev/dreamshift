@@ -26,6 +26,8 @@
 # fix (#926, #929) any network check during the quit then moved the app to another port and started it again; a "from"
 # build without the fix (no `portPlan` in its mesh.cjs) is reported as known failing, not as a failure.
 # Needs `gh` (GH_TOKEN), runs only on macOS, changes /Applications and ~/.taskdesk: a CI runner, not a person's Mac.
+# Exit 3 means no verdict: GitHub rate-limited this runner, so the app could not look for updates. Callers
+# that check the updated version afterwards must skip those checks, the old build is still installed.
 set -euo pipefail
 
 FROM="${1:?from tag}"
@@ -158,7 +160,7 @@ if [ $UPDATE = yes ]; then
     if grep -q "GitHub answered 403" "$APPLOG" 2>/dev/null && ! grep -q "\[update\] new version" "$APPLOG"; then
       [ -n "$HOLDER" ] && kill "$HOLDER" 2>/dev/null
       echo "::warning::no verdict: GitHub's API refused this runner's address (rate limit), so the app could not look for updates"
-      exit 0
+      exit 3
     fi
     fail "the app did not download and stage an update within 16 min"
   fi

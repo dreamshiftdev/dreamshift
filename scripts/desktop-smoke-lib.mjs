@@ -197,6 +197,17 @@ export function verifySmokeResult(parsed, { platform, technical, label }) {
   return errors;
 }
 
+/**
+ * What mac-update-check.sh ended as. Exit 3 is its "no verdict": GitHub rate-limited the runner, so the app
+ * could not look for updates and the installed build is still the old one on purpose. That is not a failed
+ * update, and the updated-version checks must not run against the old build.
+ */
+export function updateCheckOutcome(status) {
+  if (status === 0) return 'updated';
+  if (status === 3) return 'no-verdict';
+  return 'failed';
+}
+
 /** Verifies an installed app's package.json matches the expected release version and build. */
 export function verifyPackageVersion(pkg, { technical, version, build }) {
   const errors = [];
