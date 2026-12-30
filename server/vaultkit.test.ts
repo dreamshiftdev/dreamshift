@@ -12,12 +12,30 @@ type Seen = { url: string; headers: http.IncomingHttpHeaders; body: { method?: s
 const seen: Seen[] = [];
 /** A tools/list answer of the test's choice (a page, an empty list, an error); null for the whole list. */
 let listAnswer: Record<string, unknown> | null = null;
+/** The sessions the `hub` connector's server has open: it refuses every message but initialize without one of them. */
+const hubSessions = new Set<string>();
+let hubOpened = 0;
 const gw = http.createServer((req, res) => {
   const chunks: Buffer[] = [];
   req.on('data', (c) => chunks.push(c));
   req.on('end', () => {
     const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
     seen.push({ url: req.url ?? '', headers: req.headers, body });
+    if (req.url?.endsWith('/mcp/hub')) {
+      const refuse = (status: number, message: string) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message } }));
+      if (body.method === 'initialize') {
+        const sid = `s${++hubOpened}`;
+        hubSessions.add(sid);
+        res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': sid });
+        return res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'hub', version: '1' } } }));
+      }
+      const sid = req.headers['mcp-session-id'];
+      if (!sid) return refuse(400, 'Bad Request: Mcp-Session-Id header is required');
+      if (!hubSessions.has(String(sid))) return refuse(404, 'Session not found');
+      if (body.id === undefined) return res.writeHead(202).end();
+      // It keeps the stream open after its answer.
+      res.end = ((text: string) => (res.write(text), res)) as typeof res.end;
+    }
     if (body.method === 'tools/list' && listAnswer) {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, ...listAnswer }));
@@ -34,7 +52,7 @@ const gw = http.createServer((req, res) => {
 });
 await new Promise<void>((r) => gw.listen(0, '127.0.0.1', r));
 const port = (gw.address() as { port: number }).port;
-after(() => gw.close());
+after(() => (gw.closeAllConnections(), gw.close()));
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-vaultkit-'));
 process.env.TASKDESK_DATA = data;
@@ -194,4 +212,26 @@ test('the web card lists its open request as a connector the phone approves', as
   const r = _phoneOnly('ann').find((x) => x.taskId === t.id);
   assert.equal(r?.kind, 'connector');
   assert.equal(r?.what, 'linear (read and write)');
+});
+
+test('a server that needs a session gets one per approval, and a new one when it forgot it', { timeout: 20_000 }, async () => {
+  v.setKitAsk('ann', 'hub', true);
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' });
+  const hub = () => seen.filter((s) => s.url === '/u/ann/mcp/hub');
+  const list = (await handleVaultMcp(t.id, 'hub', { jsonrpc: '2.0', id: 1, method: 'tools/list' })) as { result?: { tools: unknown[] } };
+  assert.equal(list.result?.tools.length, 2);
+  const [r] = await Promise.all([call(t.id, 'hub', 'list_issues', 2), answer('ann', t.id, true)]);
+  assert.equal(r.result?.content[0].text, 'ran list_issues');
+  // The approval has a session of its own, opened with its headers and announced as the protocol asks.
+  const g = v.grantsOf('ann').find((x) => x.taskId === t.id)!;
+  const own = hub().filter((s) => s.headers['x-taskdesk-grant'] === g.id);
+  assert.deepEqual(own.map((s) => [s.body.method, s.headers['mcp-session-id']]), [['tools/call', undefined], ['initialize', undefined], ['notifications/initialized', 's2'], ['tools/call', 's2']]);
+  // Calls at the same time share one new session after the server lost the old one.
+  hubSessions.clear();
+  const both = await Promise.all([call(t.id, 'hub', 'list_issues', 3), call(t.id, 'hub', 'list_issues', 4)]);
+  assert.deepEqual(both.map((x) => x.result?.content[0].text), ['ran list_issues', 'ran list_issues']);
+  assert.equal(hubOpened, 3);
+  // A server that needs none is never asked for one.
+  assert.ok(!seen.some((s) => s.url !== '/u/ann/mcp/hub' && (s.body.method === 'initialize' || s.headers['mcp-session-id'])));
+  v.setKitAsk('ann', 'hub', false);
 });

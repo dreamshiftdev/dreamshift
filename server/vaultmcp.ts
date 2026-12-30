@@ -108,6 +108,10 @@ async function gatewayKey(personId: string, connector: string, port?: number): P
   return auth;
 }
 
+/** The MCP sessions of connectors whose server needs one, by gateway port, person, connector and approval (empty without
+ *  one): an approval's session runs with its own sign-in, so it never serves another. */
+const sessions = new Map<string, Promise<string | null>>();
+
 /** The approvals whose credential the gateway has (by gateway port and grant): handed over once. */
 const handed = new Set<string>();
 /** The gateway's answer to a call of a sealed connector whose credential it has not got (kit/lib/gateway.mjs). */
@@ -129,6 +133,7 @@ function dropAt(person: string, port: number, account: string, grantId: string) 
 }
 onGrantChange((g) => {
   if (g.state === 'active' || g.state === 'pending') return;
+  for (const k of sessions.keys()) if (k.endsWith(`/${g.id}`)) sessions.delete(k);
   for (const k of handed) {
     if (!k.endsWith(`/${g.id}`)) continue;
     handed.delete(k);
@@ -151,10 +156,12 @@ function wholeList(asked: Msg, r: Msg & { result?: unknown; error?: unknown }): 
   return res.tools;
 }
 
+const INITIALIZE: Msg = { jsonrpc: '2.0', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk', version: '1' } } };
+
 /** Primes the gateway's kept answers of a connector before its sign-in is sealed (connseal.ts): initialize and the tool
  *  list, while it can still answer them itself. */
 export async function primeTools(personId: string, connector: string): Promise<void> {
-  await toGateway(personId, connector, { jsonrpc: '2.0', id: 'prime-init', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk', version: '1' } } });
+  await toGateway(personId, connector, { ...INITIALIZE, id: 'prime-init' });
   const ask: Msg = { jsonrpc: '2.0', id: 'prime-list', method: 'tools/list' };
   const tools = wholeList(ask, await toGateway(personId, connector, ask));
   if (tools) toolLists.set(`${personId}/${connector}`, tools);
@@ -185,7 +192,38 @@ async function toGateway(personId: string, connector: string, msg: Msg, grant?: 
   return first;
 }
 
-async function gatewayCall(personId: string, port: number, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string }): Promise<Msg & { result?: unknown; error?: unknown }> {
+type CallGrant = { id: string; token: string; mode: Mode; until: number; scope?: string };
+
+/** One message to the person's gateway. A server that needs a session refuses a message without one (400) and one whose
+ *  session it no longer has (404), both before it runs anything: then once more in a new session. */
+async function gatewayCall(personId: string, port: number, connector: string, msg: Msg, grant?: CallGrant): Promise<Msg & { result?: unknown; error?: unknown }> {
+  const key = `${port}/${personId}/${connector}/${grant?.id ?? ''}`;
+  const kept = msg.method === 'initialize' ? undefined : sessions.get(key);
+  const session = await kept;
+  const first = await gatewayPost(personId, port, connector, msg, grant, session);
+  if (msg.method === 'initialize' || first.status !== (session ? 404 : 400)) return first.answer;
+  // Calls refused at the same time share the session the first of them opens.
+  if (sessions.get(key) === kept) sessions.set(key, openSession(personId, port, connector, grant));
+  const opening = sessions.get(key);
+  const next = await opening;
+  if (next) return (await gatewayPost(personId, port, connector, msg, grant, next)).answer;
+  // The server gave none: its refusal was about the message itself.
+  if (sessions.get(key) === opening) sessions.delete(key);
+  return first.answer;
+}
+
+/** Opens a session with a connector's server; null when it gives none. */
+async function openSession(personId: string, port: number, connector: string, grant?: CallGrant): Promise<string | null> {
+  try {
+    const { session } = await gatewayPost(personId, port, connector, { ...INITIALIZE, id: 'session' }, grant);
+    if (session) await gatewayPost(personId, port, connector, { jsonrpc: '2.0', method: 'notifications/initialized' }, grant, session);
+    return session;
+  } catch {
+    return null;
+  }
+}
+
+async function gatewayPost(personId: string, port: number, connector: string, msg: Msg, grant?: CallGrant, session?: string | null): Promise<{ status: number; session: string | null; answer: Msg & { result?: unknown; error?: unknown } }> {
   const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: await gatewayKey(personId, connector, port) };
   if (grant) {
     headers['x-taskdesk-grant'] = grant.id;
@@ -194,14 +232,34 @@ async function gatewayCall(personId: string, port: number, connector: string, ms
     headers['x-taskdesk-grant-expires'] = String(grant.until);
     if (grant.scope) headers['x-taskdesk-grant-scopes'] = grant.scope;
   }
+  if (session) headers['mcp-session-id'] = session;
   const r = await fetch(`http://127.0.0.1:${port}/u/${encodeURIComponent(personId)}/mcp/${encodeURIComponent(connector)}`, { method: 'POST', headers, body: JSON.stringify(msg), signal: AbortSignal.timeout(15 * 60_000) });
   if (r.status === 403) keys.delete(personId);
-  const text = await r.text();
+  const text = await answerText(r, msg.id);
+  const got = { status: r.status, session: r.headers.get('mcp-session-id') };
   try {
-    return parseAnswer(text, msg.id) as Msg;
+    return { ...got, answer: parseAnswer(text, msg.id) as Msg };
   } catch {
-    return { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: `gateway ${r.status}` } } as Msg;
+    return { ...got, answer: { jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32000, message: `gateway ${r.status}` } } as Msg };
   }
+}
+
+/** The text of an answer. An event stream is read only up to the answer to this id: some servers keep it open for
+ *  seconds after that, and opening a session waits for more than one answer. */
+async function answerText(r: Response, id: Msg['id']): Promise<string> {
+  if (id === undefined || !r.body || !r.headers.get('content-type')?.startsWith('text/event-stream')) return r.text();
+  const decoder = new TextDecoder();
+  let text = '';
+  for await (const chunk of r.body) {
+    text += decoder.decode(chunk, { stream: true });
+    const lines = text.slice(0, text.lastIndexOf('\n') + 1);
+    try {
+      if ((parseAnswer(lines, id) as Msg).id === id) return lines;
+    } catch {
+      // The answer is not here yet.
+    }
+  }
+  return text;
 }
 
 /** The gateway's answer: JSON, or (a remote connector) an event stream whose data line answers this id. */
