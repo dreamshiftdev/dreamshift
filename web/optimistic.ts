@@ -34,6 +34,22 @@ export const patches = {
     mode === "continue" ? { status: "working", pending: null, remindAt: null } : { status: "input", pending: "reply", remindAt: null },
 };
 
+/** Body of `restore` for Undo of a reminder: the chat's current state (a reminder never stops a turn, so no turn
+ *  starts) and the reminder with its follow-up from before (`Store.reminderBack` on iOS, `reminderToast` on Android). */
+export function reminderRestore(
+  before: Pick<Task, "status" | "pending" | "remindAt" | "remindThen">,
+  now?: Pick<Task, "status" | "pending">,
+) {
+  const state = now ?? before;
+  return {
+    status: state.status,
+    pending: state.pending,
+    remindAt: before.remindAt ?? null,
+    remindThen: before.remindThen ?? null,
+    resume: false as const,
+  };
+}
+
 /** The title a rename sets, or null when there is nothing to do: blank (the service ignores it too) or the same name. */
 export function renameTitle(typed: string, now: string): string | null {
   const title = typed.trim();

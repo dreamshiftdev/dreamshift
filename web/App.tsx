@@ -188,7 +188,7 @@ import { watchDictationEdits } from "./dictlearn.ts";
 import { history as undoHistory, isMuted, quote, record, recordCant, samePick, undoable, undoLast, undoNewChat } from "./undo.ts";
 import { startChatWithUndo } from "./undoapi.ts";
 import { drawerShown, readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
-import { canResume, canStop, KeptUnsent, patches, renameTitle, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
+import { canResume, canStop, KeptUnsent, patches, reminderRestore, renameTitle, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { unreadSent } from "./outbox.ts";
 import { setTasks, useSharedList, useTaskList } from "./taskstore.ts";
 import { isEndedBot, TaskRow, WORKING_HEAD, type RowActions } from "./TaskRow.tsx";
@@ -4207,23 +4207,27 @@ export function App() {
       },
     );
   }, [task, denied, changePanel, closeShell, flash, instanceOf]);
-  // Undo (Z): one history for the whole app (undo.ts). An archive / reminder change keeps the task's state from before
-  // it; Z puts that back and opens the task where it then is.
+  // Undo (Z): one history for the whole app (undo.ts). An archive change keeps the task's state from before it; a
+  // reminder change (`reminder`) keeps the chat's current state and never starts a turn, since a reminder does not
+  // stop one. Z puts the change back and opens the task where it then is.
   // `what` is one key with {title} (the task's quoted title goes in), e.g. "Archived {title}".
-  const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, reminder = false, jobs = false) => {
+  const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, opts: { reminder?: boolean; renameBack?: boolean; jobs?: boolean } = {}) => {
     const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, remindThen: t.remindThen ?? null, busy: !!t.busy };
     // Working between turns (no turn running): the archive's stop ends that, so Undo brings it back stopped, with
     // Resume, as the service does (routes/tasks.ts restore, #2616).
-    if (before.status === "working" && !before.busy) Object.assign(before, { status: "input", pending: "stopped" });
+    if (!opts.reminder && before.status === "working" && !before.busy) Object.assign(before, { status: "input", pending: "stopped" });
     // A reminder may rename the task for Later (server runner.ts); taking the reminder back takes that name back too.
     record(tr(what, { ...vars, title: quote(t.title) }), async () => {
-      if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error(tr("The chat is gone."));
-      const fields = { status: before.status, pending: before.pending, remindAt: before.remindAt, remindThen: before.remindThen };
-      const p = mutateRef.current(before.id, fields, () => api.restore(before.id, { ...fields, resume: before.busy, ...(jobs ? { jobs } : {}) }));
       const now = tasksRef.current.find((x) => x.id === before.id);
-      if (reminder && now && now.title !== before.title) void api.rename(before.id, before.title).catch(() => {});
-      const back = { ...before, remindAt: before.remindAt ?? undefined } as unknown as Task;
-      setTab(before.busy ? "working" : viewOf(back, Date.now()));
+      if (!now) throw new Error(tr("The chat is gone."));
+      const body = opts.reminder
+        ? reminderRestore(before, now)
+        : { status: before.status, pending: before.pending, remindAt: before.remindAt, remindThen: before.remindThen, resume: before.busy, ...(opts.jobs ? { jobs: true } : {}) };
+      const fields = { status: body.status, pending: body.pending, remindAt: body.remindAt, remindThen: body.remindThen };
+      const p = mutateRef.current(before.id, fields, () => api.restore(before.id, body));
+      if (opts.renameBack && now.title !== before.title) void api.rename(before.id, before.title).catch(() => {});
+      const back = { ...(opts.reminder ? now : before), ...fields, remindAt: body.remindAt ?? undefined } as unknown as Task;
+      setTab(!opts.reminder && before.busy ? "working" : viewOf(back, Date.now()));
       setSelected(before.id);
       await p;
     });
@@ -4415,7 +4419,7 @@ export function App() {
       }
       if (denied(t, "schedule")) return;
       const name = t.bot?.name ?? t.title;
-      remember(t, "Ended the Bot {name}", { name }, false, true);
+      remember(t, "Ended the Bot {name}", { name }, { jobs: true });
       flash(tr("Ended the Bot {name}", { name }), { undo: true });
       void mutate(t.id, { ...patches.archive(), ...patches.unschedule() }, () => api.archiveBot(t.id)).catch((e) => flash((e as Error).message));
     },
@@ -4675,7 +4679,7 @@ export function App() {
       if (!task) return;
       setRemind(false);
       if (denied(task, "remind")) return;
-      remember(task, until === null ? "Removed the reminder of {title}" : "Reminder {when} for {title}", { when: until === null ? "" : whenAt(until) }, until !== null);
+      remember(task, until === null ? "Removed the reminder of {title}" : "Reminder {when} for {title}", { when: until === null ? "" : whenAt(until) }, { reminder: true, renameBack: until !== null });
       if (until === null) {
         flash(tr("Reminder removed"), { undo: true });
         await mutate(task.id, patches.unremind(), () => api.action(task.id, "unremind")).catch((e) => flash((e as Error).message));
@@ -8423,7 +8427,7 @@ export function App() {
     <IssuesPage tasks={tasks} tasksLoaded={loaded} multi={mp} onOpenTask={todoProps.onOpen} removeChat={removeChat} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
   ) : laterPage ? (
     <LaterPage {...taskPageProps} tasks={byTab.reminders} onBack={() => closePage("later")} onBackNow={(t) => {
-      remember(t, "Brought back {title}");
+      remember(t, "Brought back {title}", {}, { reminder: true });
       mutate(t.id, patches.unremind(), () => api.action(t.id, "unremind")).then(() => flash(tr("Back in Needs you: {title}", { title: t.title })), (e) => flash((e as Error).message));
     }} />
   ) : flowsPage ? (
