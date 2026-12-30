@@ -752,9 +752,9 @@ function EditGoalView({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const parsedTarget = parseNumber(target);
   const save = async () => {
-    const parsedTarget = Number(target);
-    if (busy || !description.trim() || Number.isNaN(parsedTarget)) return;
+    if (busy || !description.trim() || parsedTarget === null) return;
     setBusy(true);
     setError("");
     try {
@@ -837,7 +837,7 @@ function EditGoalView({
         <Button variant="ghost" disabled={busy} onClick={onBack}>
           {tr("Cancel")}
         </Button>
-        <Button variant="primary" type="submit" busy={busy} disabled={busy || !description.trim()}>
+        <Button variant="primary" type="submit" busy={busy} disabled={busy || !description.trim() || parsedTarget === null}>
           {tr("Save")}
         </Button>
       </div>
