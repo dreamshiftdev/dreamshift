@@ -12,7 +12,7 @@ import { useT } from './i18n.ts';
 import { Logo } from './Logo.tsx';
 import { barOptions, claudeOptions, columnOptions, currentValue, levelLabel, nextTraits, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
 import { providerRank } from './vendors.ts';
-import { FAV, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, toggleFavorite, type Fav, type PickRow } from './modelpicker.ts';
+import { FAV, favKey, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { isAutoPick, useModels, type Pick } from './Models.tsx';
 import { taskPick } from './defaultModel.ts';
 import { onUndone } from './undo.ts';
@@ -69,21 +69,17 @@ function useFavorites(): [Fav[], (f: Fav) => void] {
   useEffect(() => {
     const f = () => tick((n) => n + 1);
     favSubs.add(f);
-    // A picker can be reopened after Undo or while another tab changed settings.
-    // Always start from the service's current list, and follow live settings changes while open.
-    void loadFavorites();
+    if (favCache === null) void loadFavorites();
     const refresh = () => void loadFavorites();
     window.addEventListener(SETTINGS_EVENT, refresh);
-    window.addEventListener('storage', refresh);
     return () => {
       favSubs.delete(f);
       window.removeEventListener(SETTINGS_EVENT, refresh);
-      window.removeEventListener('storage', refresh);
     };
   }, []);
   const toggle = (f: Fav) => {
     const was = favCache ?? [];
-    const next = toggleFavorite(was, f);
+    const next = was.some((x) => favKey(x) === favKey(f)) ? was.filter((x) => favKey(x) !== favKey(f)) : [...was, f];
     favCache = next;
     favSubs.forEach((g) => g());
     void api.setFavorites(next, was).catch(() => {

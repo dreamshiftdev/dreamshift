@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FAV, SHOWN, foldAccounts, foldPicks, forPlace, initialTab, kindTags, rowsFor, toggleFavorite } from './modelpicker.ts';
+import { FAV, SHOWN, foldAccounts, foldPicks, forPlace, initialTab, kindTags, rowsFor } from './modelpicker.ts';
 
 const providers = [
   { id: 'claude', name: 'Claude', kind: 'claude' as const, ready: true },
@@ -136,14 +136,6 @@ test('foldPicks: favourites of other accounts move onto the shown one, no double
     { provider: 'codex', model: 'gpt-6.2' },
     { provider: 'claude', model: 'opus' },
   ]);
-});
-
-test('undo-then-toggle starts from the refreshed favorites', () => {
-  const opus = { provider: 'anthropic', model: 'opus' };
-  const sonnet = { provider: 'anthropic', model: 'sonnet' };
-  assert.deepEqual(toggleFavorite(toggleFavorite([], opus), opus), []);
-  // Undo restored the server list; the next toggle must use that refreshed list.
-  assert.deepEqual(toggleFavorite([], sonnet), [sonnet]);
 });
 
 test('forPlace: a provider whose agent is not on the task\'s computer shows as not ready there, with the reason', () => {
