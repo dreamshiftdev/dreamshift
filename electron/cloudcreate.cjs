@@ -703,11 +703,13 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
     else userData = (await onMiss()) ?? userData;
   }
   if (!made) {
+    let createSent = false;
     try {
       if (p.kind === 'setup') {
         if (vps.hostname) onStep('Setting up {name} with Ubuntu 24.04', { name: vps.hostname });
         else onStep('Setting up your VPS with Ubuntu 24.04');
         await onSent();
+        createSent = true;
         made = await p.setup(http, { vps, userData, key, requestId, retry });
       } else {
         let keyId = null;
@@ -717,10 +719,11 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
         }
         onStep('Creating the server at {provider}', { provider: p.name });
         await onSent();
+        createSent = true;
         made = await p.create(http, { region, size, userData, key, keyId, requestId });
       }
     } catch (err) {
-      if (!requestId || !mayHaveMade(err)) throw err;
+      if (!createSent || !requestId || !mayHaveMade(err)) throw err;
       // No answer: the provider may have made it anyway (and may list it only a moment later). Look for a while.
       onStep('No answer from {provider}: checking whether it made the server', { provider: p.name });
       let found = null;
