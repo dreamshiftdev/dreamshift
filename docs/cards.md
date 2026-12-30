@@ -495,10 +495,10 @@ alert (iPhone) or a toast (web).
 
 ## 7. Limit row
 
-A chat that waits for a usage limit, an expired Claude login, a failed turn or a removed provider (`pending: "limit"`,
-with `limitLogin`, `limitFailed` or `limitRemoved`) shows one row at the end of the chat, on the web and in the phone
+A chat that waits for a usage limit, an expired Claude login, a signed-out provider, a failed turn or a removed provider (`pending: "limit"`,
+with `limitLogin`, `limitSignedOut`, `limitFailed` or `limitRemoved`) shows one row at the end of the chat, on the web and in the phone
 apps: "The Claude account hit its usage limit. Switch the account and the chat goes on." with **Switch account**, or
-"The Claude login expired. Sign in again (or switch the account), then reply to go on." with **Sign in again**. After a
+"The Claude login expired. Sign in again (or switch the account), then reply to go on." with **Sign in again**. When a chat uses a provider other than Claude, both the row and the phone apps' account page name that provider from the provider list (or its id if the list is not loaded). At a usage limit, they show "{provider} hit its usage limit. Switch the account or provider and the chat goes on." With `limitSignedOut`, they show "{provider} is not signed in here. Sign in (⇧A → {provider}) or switch the provider, then reply to go on.", or in an incognito chat "{provider} needs an API key in an incognito chat: its sign-in stays out of the box. Add a key (⇧A → {provider} → API key) or start the chat without incognito." After a
 failed turn that moves a chat on (a sign-in or quota failure, or an outage still there after its retries on the same
 provider; `failurePolicy` in `server/turnfailure.ts`) with no other subscription ready yet it says "{provider} could not finish the turn. Dreamshift goes on when another subscription has room." and
 the chat list row shows "!" and "Turn failed"; for a removed provider (only when no close replacement is ready: `replaceRemoved` in `runner.ts` first moves the chat to another provider of the same kind, then of the same engine where Dreamshift may switch by itself, keeping model and effort) "{provider} was removed. Pick another model to go

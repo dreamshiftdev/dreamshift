@@ -638,9 +638,12 @@ class MainActivity : ComponentActivity() {
                             // "login:<task>" / "limit:<task>" from a task's limit row, "settings" from Settings.
                             val switchKind = accountSwitch!!.substringBefore(':')
                             val switchTask = accountSwitch!!.substringAfter(':', "").ifEmpty { null }
+                            val switchItem = switchTask?.let { t -> store.tasks.value.firstOrNull { it.id == t } }
+                            val switchProviders by store.providers.collectAsStateWithLifecycle()
                             dev.taskdesk.mobile.ui.AccountSwitchScreen(
                                 Api(pairing!!), login = when (switchKind) { "login" -> true; "limit" -> false; else -> null }, offline = offline,
-                                taskId = switchTask, taskProvider = switchTask?.let { t -> store.tasks.value.firstOrNull { it.id == t }?.provider },
+                                taskId = switchTask, taskProvider = switchItem?.provider, task = switchItem,
+                                initialProviders = switchProviders,
                                 onSwitched = { store.refresh(); store.loadUsage() }, onBack = { accountSwitch = null },
                             )
                         }

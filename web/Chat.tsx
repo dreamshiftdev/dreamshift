@@ -57,7 +57,7 @@ import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { useRetrySrc } from "./mediaretry.ts";
 import { useModels } from "./Models.tsx";
 import { providerOf } from "./provideraccount.ts";
-import { creditBalance, isCreditOffer, limitOffers, taskPick } from "./defaultModel.ts";
+import { creditBalance, isCreditOffer, limitOffers, limitRowText, taskPick } from "./defaultModel.ts";
 import { Md, StreamMd, ago, duration, tildify } from "./md.tsx";
 import { dayMonth } from "./ago.ts";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
@@ -1858,10 +1858,6 @@ export const Chat = memo(function Chat(props: {
   const fallbackOffers = useMemo(() => (canSwitchModel ? limitOffers(providers, task.provider, providerOrder, undefined, awayPlace) : []), [canSwitchModel, providers, task.provider, providerOrder, awayPlace]);
   // Only paid-per-use offers left: the banner says so.
   const creditOffers = fallbackOffers.length > 0 && fallbackOffers.every(isCreditOffer) ? fallbackOffers : [];
-  const currentProviderName = useMemo(
-    () => providerOf(task.provider, providers)?.name ?? (task.provider || "Claude"),
-    [providers, task.provider],
-  );
   const liveQueue = task.liveMessages ?? providerOf(task.provider, providers)?.caps?.liveMessages ?? (!task.provider || task.provider === "claude");
   const [draft, setDraft] = useState(() => {
     try {
@@ -3485,25 +3481,7 @@ export const Chat = memo(function Chat(props: {
           )}
           {task.pending === "limit" && task.status === "input" && (
             <div className="limit-banner">
-              <span>
-                {task.limitNoModel
-                  ? tr("No AI model is connected yet. Connect one, then reply to go on.")
-                  : task.limitLogin
-                  ? tr("Claude login expired.")
-                  : task.limitRemoved
-                  ? tr("{provider} was removed. Pick another model to go on.", { provider: task.limitRemoved })
-                  : task.limitFailed
-                  ? tr("{provider} could not finish the turn. Dreamshift goes on when another subscription has room.", { provider: task.limitFailed })
-                  : creditOffers.length > 0
-                    ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
-                    : task.limitSignedOut && task.incognito && task.provider && task.provider !== "claude"
-                      ? tr("{provider} needs an API key in an incognito chat: its sign-in stays out of the box. Add a key (⇧A → {provider} → API key) or start the chat without incognito.", { provider: currentProviderName })
-                    : task.limitSignedOut && task.provider && task.provider !== "claude"
-                      ? tr("{provider} is not signed in here. Sign in (⇧A → {provider}) or switch the provider, then reply to go on.", { provider: currentProviderName })
-                    : task.provider && task.provider !== "claude"
-                      ? tr("{provider} hit its usage limit. Switch the account or provider and the chat goes on.", { provider: currentProviderName })
-                      : tr("The Claude account hit its usage limit. Switch the account and the chat goes on.")}
-              </span>
+              <span>{limitRowText(task, providers, creditOffers.length > 0, tr)}</span>
               <div className="limit-banner-acts">
                 {task.limitLogin && isMine(task) && isMultiplayer() && <SignInAgain key={task.id} account={task.account} />}
                 {fallbackOffers.map((p, i) => {

@@ -158,6 +158,8 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var limitResetsAt: Double?
     /// The limit wait is for a Claude login that expired (sign in again), not a usage limit.
     var limitLogin: Bool?
+    /// The limit wait is because a non-Claude provider is not signed in (else a usage limit).
+    var limitSignedOut: Bool?
     var liveMessages: Bool?
     var limitNoModel: Bool?
     /// The limit wait follows a failed turn: the name of the provider that could not finish it, for the banner.

@@ -107,4 +107,4 @@ export function createModelFields(picked: ModelPick | null, defaultModel: ModelP
   return { model: m.model, provider: m.provider };
 }
 
-export { freeFallbacks, creditFallbacks, limitOffers, isCreditOffer, creditBalance, summarizeLimitOffers, type FallbackProvider, type LimitOfferSummary } from './limitOffers.ts';
+export { freeFallbacks, creditFallbacks, limitOffers, isCreditOffer, creditBalance, summarizeLimitOffers, limitRowText, type FallbackProvider, type LimitOfferSummary, type LimitRowTask } from './limitOffers.ts';

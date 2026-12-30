@@ -96,4 +96,28 @@ final class ProviderUsageTests: XCTestCase {
         XCTAssertEqual(sections.map(\.label), ["Google", "Open source"])
         XCTAssertEqual(sections[1].providers[0].groups(now: 0)[0].windows[0].label, "Week")
     }
+
+    func testLimitRowCases() throws {
+        struct ProviderCase: Decodable { var id: String; var kind: String; var name: String; var accountIds: [String]? }
+        struct TaskCase: Decodable {
+            var provider: String?; var incognito: Bool?; var limitLogin: Bool?; var limitNoModel: Bool?
+            var limitSignedOut: Bool?; var limitFailed: String?; var limitRemoved: String?
+        }
+        struct RowCase: Decodable { var name: String; var task: TaskCase; var providers: [ProviderCase]?; var creditOnly: Bool?; var row: String; var lede: String }
+        struct File: Decodable { var providers: [ProviderCase]; var cases: [RowCase] }
+        let url = try XCTUnwrap(Bundle(for: ProviderUsageTests.self).url(forResource: "limitrow.cases", withExtension: "json"))
+        let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: url))
+        let toUsage: ([ProviderCase]) -> [ProviderUsage] = { list in
+            list.map { ProviderUsage(id: $0.id, kind: $0.kind, name: $0.name, ready: false, status: "", accountIds: $0.accountIds) }
+        }
+        for c in file.cases {
+            var t = TaskItem(id: "t", title: "T", cwd: "/", status: "input", busy: false, pending: "limit", updatedAt: 1)
+            t.provider = c.task.provider; t.incognito = c.task.incognito; t.limitLogin = c.task.limitLogin
+            t.limitNoModel = c.task.limitNoModel; t.limitSignedOut = c.task.limitSignedOut
+            t.limitFailed = c.task.limitFailed; t.limitRemoved = c.task.limitRemoved
+            let ps = toUsage(c.providers ?? file.providers)
+            XCTAssertEqual(ProviderUsage.limitRowText(t, creditOnly: c.creditOnly == true, providers: ps), c.row, "\(c.name): row")
+            XCTAssertEqual(ProviderUsage.accountSwitchLede(login: t.limitLogin == true, task: t, providers: ps), c.lede, "\(c.name): lede")
+        }
+    }
 }

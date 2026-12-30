@@ -1,6 +1,6 @@
 // Shared by the web and the phone provider list. Keep this independent of window and browser storage.
 import type { ProviderKind, ProviderStatus } from './api.ts';
-import { agentIdOf } from './provideraccount.ts';
+import { agentIdOf, providerOf } from './provideraccount.ts';
 import { providerLimit } from './vendors.ts';
 
 export type FallbackProvider = Pick<ProviderStatus, 'id' | 'kind' | 'name' | 'ready' | 'status' | 'baseUrl' | 'limitedUntil' | 'usage'> & {
@@ -81,4 +81,42 @@ export function summarizeLimitOffers(providers: FallbackProvider[], current: str
     credit: isCreditOffer(p),
     balance: isCreditOffer(p) ? creditBalance(p.status) : null,
   }));
+}
+
+type Tr = (key: string, vars?: Record<string, string>) => string;
+const plainTr: Tr = (key, vars) => (vars ? key.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? `{${k}}`) : key);
+
+export type LimitRowTask = {
+  provider?: string | null;
+  incognito?: boolean | null;
+  limitLogin?: boolean | null;
+  limitNoModel?: boolean | null;
+  limitSignedOut?: boolean | null;
+  limitFailed?: string | null;
+  limitRemoved?: string | null;
+};
+
+/** The limit banner's sentence for a waiting chat (`web/limitrow.cases.json`, shared with iOS and Android). */
+export function limitRowText(
+  task: LimitRowTask,
+  providers: readonly { id: string; name: string; accountIds?: string[] }[] = [],
+  creditOnly = false,
+  tr: Tr = plainTr,
+): string {
+  if (task.limitNoModel) return tr('No AI model is connected yet. Connect one, then reply to go on.');
+  if (task.limitLogin) return tr('Claude login expired.');
+  if (task.limitRemoved) return tr('{provider} was removed. Pick another model to go on.', { provider: task.limitRemoved });
+  if (task.limitFailed) return tr('{provider} could not finish the turn. Dreamshift goes on when another subscription has room.', { provider: task.limitFailed });
+  if (creditOnly) return tr('Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.');
+  if (task.provider && task.provider !== 'claude') {
+    const provider = providerOf(task.provider, providers)?.name || task.provider;
+    if (task.limitSignedOut && task.incognito) {
+      return tr('{provider} needs an API key in an incognito chat: its sign-in stays out of the box. Add a key (⇧A → {provider} → API key) or start the chat without incognito.', { provider });
+    }
+    if (task.limitSignedOut) {
+      return tr('{provider} is not signed in here. Sign in (⇧A → {provider}) or switch the provider, then reply to go on.', { provider });
+    }
+    return tr('{provider} hit its usage limit. Switch the account or provider and the chat goes on.', { provider });
+  }
+  return tr('The Claude account hit its usage limit. Switch the account and the chat goes on.');
 }

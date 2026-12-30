@@ -271,17 +271,49 @@ object AccountRules {
     fun canRelogin(a: AccountUsage): Boolean = a.id != null && rejected(a)
 
 
-    fun lede(login: Boolean): String =
-        if (login) tr("The Claude login expired. Sign it in again or use another account, then reply to go on.")
-        else tr("The Claude account hit its usage limit. Use another account and the chat goes on.")
+    /** The display name of a task's provider from the server's provider list, else its id (`web/Chat.tsx` `currentProviderName`). */
+    fun providerName(provider: String, providers: List<dev.taskdesk.mobile.api.ProviderUsage>): String =
+        dev.taskdesk.mobile.api.ProviderUsage.agentOf(provider, providers)?.name?.takeIf { it.isNotBlank() } ?: provider
 
-    /** The chat's row of a task that waits on a limit (pending "limit"), with its button. */
-    fun limitRow(login: Boolean, noModel: Boolean = false, failed: String? = null, removed: String? = null): Pair<String, String> =
-        if (noModel) tr("No AI model is connected yet. Connect one, then reply to go on.") to tr("Connect a model")
-        else if (login) tr("Claude login expired.") to tr("Sign in again")
-        else if (removed != null) tr("{provider} was removed. Pick another model to go on.", "provider" to removed) to tr("Switch account")
-        else if (failed != null) tr("{provider} could not finish the turn. Dreamshift goes on when another subscription has room.", "provider" to failed) to tr("Switch account")
-        else tr("The Claude account hit its usage limit. Switch the account and the chat goes on.") to tr("Switch account")
+    private fun limitSentence(
+        provider: String?,
+        providers: List<dev.taskdesk.mobile.api.ProviderUsage>,
+        signedOut: Boolean,
+        incognito: Boolean,
+    ): String? {
+        if (provider.isNullOrEmpty() || provider == "claude") return null
+        val name = providerName(provider, providers)
+        return when {
+            signedOut && incognito -> tr("{provider} needs an API key in an incognito chat: its sign-in stays out of the box. Add a key (⇧A → {provider} → API key) or start the chat without incognito.", "provider" to name)
+            signedOut -> tr("{provider} is not signed in here. Sign in (⇧A → {provider}) or switch the provider, then reply to go on.", "provider" to name)
+            else -> tr("{provider} hit its usage limit. Switch the account or provider and the chat goes on.", "provider" to name)
+        }
+    }
+
+    fun lede(
+        login: Boolean,
+        task: TaskItem? = null,
+        providers: List<dev.taskdesk.mobile.api.ProviderUsage> = emptyList(),
+    ): String =
+        if (login) tr("The Claude login expired. Sign it in again or use another account, then reply to go on.")
+        else if (task != null && task.limitNoModel != true && task.limitFailed == null && task.limitRemoved == null) {
+            limitSentence(task.provider, providers, task.limitSignedOut == true, task.incognito == true)
+                ?: tr("The Claude account hit its usage limit. Use another account and the chat goes on.")
+        } else tr("The Claude account hit its usage limit. Use another account and the chat goes on.")
+
+    /** The chat's row of a task that waits on a limit (pending "limit"), with its button (`web/limitrow.cases.json`). */
+    fun limitRow(
+        task: TaskItem,
+        creditOnly: Boolean = false,
+        providers: List<dev.taskdesk.mobile.api.ProviderUsage> = emptyList(),
+    ): Pair<String, String> =
+        if (task.limitNoModel == true) tr("No AI model is connected yet. Connect one, then reply to go on.") to tr("Connect a model")
+        else if (task.limitLogin == true) tr("Claude login expired.") to tr("Sign in again")
+        else if (task.limitRemoved != null) tr("{provider} was removed. Pick another model to go on.", "provider" to task.limitRemoved) to tr("Switch account")
+        else if (task.limitFailed != null) tr("{provider} could not finish the turn. Dreamshift goes on when another subscription has room.", "provider" to task.limitFailed) to tr("Switch account")
+        else if (creditOnly) tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.") to tr("Switch account")
+        else (limitSentence(task.provider, providers, task.limitSignedOut == true, task.incognito == true)
+            ?: tr("The Claude account hit its usage limit. Switch the account and the chat goes on.")) to tr("Switch account")
 }
 
 /** The people on a shared server (GET /api/people): owner and author names, as the iPhone's Store does. */

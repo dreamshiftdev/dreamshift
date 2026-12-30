@@ -159,6 +159,7 @@ struct TaskChat: View {
     /// The limit row's account switch (pending "limit") and ready providers to continue on.
     @State private var showAccounts = false
     @State private var limitOffers: [LimitOffer] = []
+    @State private var limitProviders: [ProviderUsage] = []
     @State private var switchingProvider: String?
     /// Linear issues referenced in this chat (GET /api/tasks/:id/linear).
     @State private var linearIssues: [LinearIssue] = []
@@ -656,7 +657,15 @@ struct TaskChat: View {
 
     private func loadLimitOffers() async {
         switchingProvider = nil
-        guard let t = task, t.pending == "limit", t.status == "input", t.incognito != true, t.limitLogin != true, own, let api = store.api else {
+        guard let t = task, t.pending == "limit", t.status == "input", let api = store.api else {
+            limitOffers = []
+            limitProviders = []
+            return
+        }
+        if let p = t.provider, !p.isEmpty, p != "claude", ProviderUsage.agent(of: p, in: limitProviders) == nil {
+            if let list = try? await api.providers(), !Task.isCancelled { limitProviders = list }
+        }
+        guard t.incognito != true, t.limitLogin != true, own else {
             limitOffers = []
             return
         }
@@ -882,7 +891,7 @@ struct TaskChat: View {
                         }
                     }
                     if isWorking && !hasPrioritizeNotice { workingLine }
-                    if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true, failed: t.limitFailed, removed: t.limitRemoved) }
+                    if let t = task, t.pending == "limit", t.status == "input" { limitRow(t) }
                     if let t = task, !t.busy, t.status == "input", t.pending == "error" || t.pending == "stopped" { resumeLine(error: t.pending == "error") }
                     if dockIds.isEmpty, replyArchive { replyArchiveRow }
                     // The open card, at the end of the chat: it scrolls with the messages like any of them. Folded to one
@@ -1197,7 +1206,7 @@ struct TaskChat: View {
             return AnyView(workingLine)
         case .limit:
             if let t = task {
-                return AnyView(limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true, failed: t.limitFailed, removed: t.limitRemoved))
+                return AnyView(limitRow(t))
             }
             return AnyView(EmptyView())
         case .resume:
@@ -1250,7 +1259,7 @@ struct TaskChat: View {
     @ViewBuilder
     private func withInfoSheets<V: View>(_ content: V) -> some View {
         content
-        .sheet(isPresented: $showAccounts) { AccountSwitchView(login: task?.limitLogin == true, taskId: taskId) }
+        .sheet(isPresented: $showAccounts) { AccountSwitchView(login: task?.limitLogin == true, taskId: taskId, initialProviders: limitProviders) }
         .sheet(isPresented: $showResidentialIp) {
             NavigationStack {
                 ResidentialIpView().toolbar {
@@ -1537,15 +1546,15 @@ struct TaskChat: View {
 
     /// The task waits for a usage limit or an expired Claude login: the same row as the web's, with ready providers to
     /// continue on and the account switch.
-    private func limitRow(login: Bool, noModel: Bool = false, failed: String? = nil, removed: String? = nil) -> some View {
+    private func limitRow(_ t: TaskItem) -> some View {
+        let login = t.limitLogin == true
+        let noModel = t.limitNoModel == true
+        let failed = t.limitFailed
+        let removed = t.limitRemoved
         let creditOnly = !limitOffers.isEmpty && limitOffers.allSatisfy { $0.credit == true }
+        let message = ProviderUsage.limitRowText(t, creditOnly: creditOnly, providers: limitProviders)
         return Notice(tone: .danger) { VStack(alignment: .leading, spacing: 10) {
-            Label(noModel ? tr("No AI model is connected yet. Connect one, then reply to go on.")
-                  : login ? tr("Claude login expired.")
-                  : removed.map { tr("{provider} was removed. Pick another model to go on.", ["provider": $0]) }
-                        ?? failed.map { tr("{provider} could not finish the turn. Dreamshift goes on when another subscription has room.", ["provider": $0]) }
-                        ?? (creditOnly ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
-                            : tr("The Claude account hit its usage limit. Switch the account and the chat goes on.")),
+            Label(message,
                   systemImage: login ? "person.crop.circle.badge.exclamationmark" : failed != nil && removed == nil ? "exclamationmark.circle" : "gauge.with.dots.needle.100percent")
                 .font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
             FlowLayout(spacing: 8) {

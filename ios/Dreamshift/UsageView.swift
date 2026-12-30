@@ -176,6 +176,47 @@ struct ProviderUsage: Codable, Identifiable {
     /// The agent's id for a task's provider (`codex-3` → `codex`); the id itself when no provider here claims it.
     static func agentId(of id: String, in list: [ProviderUsage]) -> String { agent(of: id, in: list)?.id ?? id }
 
+    /// The display name of a task's provider from the server's provider list, else its id (`web/Chat.tsx` `currentProviderName`).
+    static func name(of id: String, in list: [ProviderUsage]) -> String {
+        if let n = agent(of: id, in: list)?.name, !n.isEmpty { return n }
+        return id
+    }
+
+    /// The non-Claude provider sentence for a limit wait (signed out, incognito signed out, or at its usage limit):
+    /// matches `web/Chat.tsx`. Nil when the task is on Claude (nil, empty, or "claude").
+    static func limitSentence(provider: String?, providers: [ProviderUsage], signedOut: Bool, incognito: Bool) -> String? {
+        guard let p = provider, !p.isEmpty, p != "claude" else { return nil }
+        let label = name(of: p, in: providers)
+        if signedOut && incognito {
+            return tr("{provider} needs an API key in an incognito chat: its sign-in stays out of the box. Add a key (⇧A → {provider} → API key) or start the chat without incognito.", ["provider": label])
+        }
+        if signedOut {
+            return tr("{provider} is not signed in here. Sign in (⇧A → {provider}) or switch the provider, then reply to go on.", ["provider": label])
+        }
+        return tr("{provider} hit its usage limit. Switch the account or provider and the chat goes on.", ["provider": label])
+    }
+
+    /// The chat's limit row sentence (`web/limitrow.cases.json`, shared with web and Android).
+    static func limitRowText(_ task: TaskItem, creditOnly: Bool = false, providers: [ProviderUsage] = []) -> String {
+        if task.limitNoModel == true { return tr("No AI model is connected yet. Connect one, then reply to go on.") }
+        if task.limitLogin == true { return tr("Claude login expired.") }
+        if let removed = task.limitRemoved { return tr("{provider} was removed. Pick another model to go on.", ["provider": removed]) }
+        if let failed = task.limitFailed { return tr("{provider} could not finish the turn. Dreamshift goes on when another subscription has room.", ["provider": failed]) }
+        if creditOnly { return tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.") }
+        if let other = limitSentence(provider: task.provider, providers: providers, signedOut: task.limitSignedOut == true, incognito: task.incognito == true) { return other }
+        return tr("The Claude account hit its usage limit. Switch the account and the chat goes on.")
+    }
+
+    /// The lede of AccountSwitchView: for a non-Claude limit or signed-out wait, the row's own sentence; otherwise Claude's.
+    static func accountSwitchLede(login: Bool, task: TaskItem? = nil, providers: [ProviderUsage] = []) -> String {
+        if login { return tr("The Claude login expired. Sign it in again or use another account, then reply to go on.") }
+        if let t = task, t.limitNoModel != true, t.limitFailed == nil, t.limitRemoved == nil,
+           let other = limitSentence(provider: t.provider, providers: providers, signedOut: t.limitSignedOut == true, incognito: t.incognito == true) {
+            return other
+        }
+        return tr("The Claude account hit its usage limit. Use another account and the chat goes on.")
+    }
+
     /// One person's own account of a provider (its `source`) and who it is shared with.
     struct AccountGrant: Codable, Equatable, Identifiable {
         var id: String
@@ -2191,9 +2232,12 @@ struct AccountSwitchView: View {
     let login: Bool
     /// The task of the limit row: its other agents' accounts (Codex, Antigravity, …) are offered too.
     var taskId: String? = nil
+    /// Providers already loaded by the chat, so the lede shows the provider's name at once.
+    var initialProviders: [ProviderUsage] = []
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var accounts: [AccountUsage]?
+    @State private var providers: [ProviderUsage] = []
     @State private var options: [ProviderUsage.SwitchOption] = []
     @State private var error: String?
     @State private var note: String?
@@ -2204,13 +2248,18 @@ struct AccountSwitchView: View {
         (accounts ?? []).filter { $0.mayUse ?? true }.sorted { ($0.rank ?? Int.max) < ($1.rank ?? Int.max) }
     }
 
+    private var ledeText: String {
+        ProviderUsage.accountSwitchLede(
+            login: login, task: taskId.flatMap { store.task($0) },
+            providers: providers.isEmpty ? initialProviders : providers
+        )
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    Text(login
-                         ? tr("The Claude login expired. Sign it in again or use another account, then reply to go on.")
-                         : tr("The Claude account hit its usage limit. Use another account and the chat goes on."))
+                    Text(ledeText)
                         .font(.footnote).foregroundStyle(Palette.inkMuted)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
                     if let note {
@@ -2281,7 +2330,10 @@ struct AccountSwitchView: View {
         }
         if let taskId, let page = try? await api.providersPage() {
             let current = store.task(taskId)?.provider
-            withAnimation(.snappy) { options = ProviderUsage.switchOptions(page.providers, current: current) }
+            withAnimation(.snappy) {
+                providers = page.providers
+                options = ProviderUsage.switchOptions(page.providers, current: current)
+            }
         }
     }
 

@@ -48,10 +48,21 @@ import kotlinx.coroutines.launch
  * login, else for a usage limit) or from Settings (`login` null).
  */
 @Composable
-fun AccountSwitchScreen(api: Api, login: Boolean?, offline: Boolean, onSwitched: () -> Unit, onBack: () -> Unit, taskId: String? = null, taskProvider: String? = null) {
+fun AccountSwitchScreen(
+    api: Api,
+    login: Boolean?,
+    offline: Boolean,
+    onSwitched: () -> Unit,
+    onBack: () -> Unit,
+    taskId: String? = null,
+    taskProvider: String? = null,
+    task: dev.taskdesk.mobile.api.TaskItem? = null,
+    initialProviders: List<ProviderUsage> = emptyList(),
+) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var accounts by remember { mutableStateOf<List<AccountUsage>?>(null) }
+    var providers by remember { mutableStateOf<List<ProviderUsage>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<Note?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -62,7 +73,7 @@ fun AccountSwitchScreen(api: Api, login: Boolean?, offline: Boolean, onSwitched:
 
     suspend fun load(refresh: Boolean) {
         runCatching { api.accounts(refresh) }.onSuccess { accounts = it; error = null }.onFailure { error = it.message }
-        if (taskId != null) runCatching { api.providers() }.onSuccess { options = SettingsRules.switchOptions(it, taskProvider) }
+        if (taskId != null) runCatching { api.providers() }.onSuccess { providers = it; options = SettingsRules.switchOptions(it, taskProvider) }
     }
 
     /** Moves the task to another agent's account (the task `model` action with the account's id); a task that waits on
@@ -93,7 +104,7 @@ fun AccountSwitchScreen(api: Api, login: Boolean?, offline: Boolean, onSwitched:
     Page(if (login == true) tr("Sign in again") else tr("Switch account"), onBack) {
         item {
             Text(
-                if (login != null) AccountRules.lede(login) else tr("Put an account first for new chats. Chats that wait on a usage limit go on with it."),
+                if (login != null) AccountRules.lede(login, task, providers.ifEmpty { initialProviders }) else tr("Put an account first for new chats. Chats that wait on a usage limit go on with it."),
                 style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).widthIn(max = 640.dp),
             )
         }

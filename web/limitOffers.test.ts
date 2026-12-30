@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { summarizeLimitOffers, type FallbackProvider } from './limitOffers.ts';
+import { limitRowText, summarizeLimitOffers, type FallbackProvider, type LimitRowTask } from './limitOffers.ts';
 
 const prov = (p: Partial<FallbackProvider> & { id: string; kind: FallbackProvider['kind']; name: string }): FallbackProvider => ({
   ready: true,
@@ -49,4 +50,14 @@ test('summarizeLimitOffers offers a provider while one usage group still has roo
   assert.deepEqual(summarizeLimitOffers(providers, 'claude', ['claude', 'codex'], now, false), [
     { id: 'codex', name: 'OpenAI Codex', credit: false, balance: null },
   ]);
+});
+
+test('limitrow.cases.json: limit row sentence matches the phone apps', () => {
+  const data = JSON.parse(readFileSync(new URL('./limitrow.cases.json', import.meta.url), 'utf8')) as {
+    providers: { id: string; name: string; accountIds?: string[] }[];
+    cases: { name: string; task: LimitRowTask; providers?: { id: string; name: string; accountIds?: string[] }[]; creditOnly?: boolean; row: string }[];
+  };
+  for (const c of data.cases) {
+    assert.equal(limitRowText(c.task, c.providers ?? data.providers, !!c.creditOnly), c.row, c.name);
+  }
 });

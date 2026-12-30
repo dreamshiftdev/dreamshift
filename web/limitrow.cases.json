@@ -1,0 +1,69 @@
+{
+  "providers": [
+    { "id": "codex", "kind": "codex", "name": "OpenAI Codex", "accountIds": ["codex", "codex-2"] }
+  ],
+  "cases": [
+    {
+      "name": "codex sub-account signed out",
+      "task": { "provider": "codex-2", "limitSignedOut": true },
+      "row": "OpenAI Codex is not signed in here. Sign in (⇧A → OpenAI Codex) or switch the provider, then reply to go on.",
+      "lede": "OpenAI Codex is not signed in here. Sign in (⇧A → OpenAI Codex) or switch the provider, then reply to go on."
+    },
+    {
+      "name": "codex signed out in incognito",
+      "task": { "provider": "codex", "limitSignedOut": true, "incognito": true },
+      "row": "OpenAI Codex needs an API key in an incognito chat: its sign-in stays out of the box. Add a key (⇧A → OpenAI Codex → API key) or start the chat without incognito.",
+      "lede": "OpenAI Codex needs an API key in an incognito chat: its sign-in stays out of the box. Add a key (⇧A → OpenAI Codex → API key) or start the chat without incognito."
+    },
+    {
+      "name": "codex at usage limit",
+      "task": { "provider": "codex" },
+      "row": "OpenAI Codex hit its usage limit. Switch the account or provider and the chat goes on.",
+      "lede": "OpenAI Codex hit its usage limit. Switch the account or provider and the chat goes on."
+    },
+    {
+      "name": "provider list not loaded falls back to id",
+      "task": { "provider": "codex" },
+      "providers": [],
+      "row": "codex hit its usage limit. Switch the account or provider and the chat goes on.",
+      "lede": "codex hit its usage limit. Switch the account or provider and the chat goes on."
+    },
+    {
+      "name": "claude usage limit ignores limitSignedOut",
+      "task": { "provider": "claude", "limitSignedOut": true },
+      "row": "The Claude account hit its usage limit. Switch the account and the chat goes on.",
+      "lede": "The Claude account hit its usage limit. Use another account and the chat goes on."
+    },
+    {
+      "name": "claude login expired",
+      "task": { "provider": "claude", "limitLogin": true },
+      "row": "Claude login expired.",
+      "lede": "The Claude login expired. Sign it in again or use another account, then reply to go on."
+    },
+    {
+      "name": "no model connected",
+      "task": { "limitNoModel": true },
+      "row": "No AI model is connected yet. Connect one, then reply to go on.",
+      "lede": "The Claude account hit its usage limit. Use another account and the chat goes on."
+    },
+    {
+      "name": "failed turn",
+      "task": { "provider": "codex", "limitFailed": "OpenAI Codex" },
+      "row": "OpenAI Codex could not finish the turn. Dreamshift goes on when another subscription has room.",
+      "lede": "The Claude account hit its usage limit. Use another account and the chat goes on."
+    },
+    {
+      "name": "removed provider",
+      "task": { "provider": "codex", "limitRemoved": "codex" },
+      "row": "codex was removed. Pick another model to go on.",
+      "lede": "The Claude account hit its usage limit. Use another account and the chat goes on."
+    },
+    {
+      "name": "credit-only offer",
+      "task": { "provider": "codex" },
+      "creditOnly": true,
+      "row": "Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.",
+      "lede": "OpenAI Codex hit its usage limit. Switch the account or provider and the chat goes on."
+    }
+  ]
+}

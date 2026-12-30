@@ -38,7 +38,7 @@ export function slimTask<T extends Partial<Task>>(t: T): T {
 export const PHONE_SKIP = [
   'sessionId', 'lastUuid', 'account', 'accountPin', 'costUsd', 'contextUsed', 'contextUsedAt', 'reportedContext',
   'lastMode', 'sessionProvider', 'sessionPlace', 'freshCards', 'freshRun', 'freshSince', 'createdBy', 'chrome', 'queue',
-  'providerRetryAt', 'limitFrom', 'limitSignedOut', 'autoTurns', 'googleVerificationAt', 'heavyWait', 'macWait', 'resumeAt',
+  'providerRetryAt', 'limitFrom', 'autoTurns', 'googleVerificationAt', 'heavyWait', 'macWait', 'resumeAt',
   'undo',
 ] as const;
 

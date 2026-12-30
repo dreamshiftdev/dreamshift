@@ -8,8 +8,15 @@ import dev.taskdesk.mobile.api.LoginConnector
 import dev.taskdesk.mobile.api.LoginSecret
 import dev.taskdesk.mobile.api.LoginsPage
 import dev.taskdesk.mobile.api.PersonItem
+import dev.taskdesk.mobile.api.ProviderUsage
 import dev.taskdesk.mobile.api.TaskItem
 import dev.taskdesk.mobile.api.json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -153,7 +160,34 @@ class ConnectorRulesTest {
         assertFalse(AccountRules.canUse(a)); assertTrue(AccountRules.canUse(b)); assertFalse(AccountRules.canUse(d))
         assertTrue(AccountRules.canRelogin(d)); assertFalse(AccountRules.canRelogin(b))
         assertEquals("limited", AccountUsage(email = "x", limitedUntil = 2e15).effectiveState(1e12))
-        assertEquals("Sign in again", AccountRules.limitRow(true).second)
+        assertEquals("Sign in again", AccountRules.limitRow(TaskItem(id = "t", limitLogin = true)).second)
+    }
+
+    @Test fun limitRowCases() {
+        val text = javaClass.classLoader!!.getResource("limitrow.cases.json")!!.readText()
+        val root = json.parseToJsonElement(text).jsonObject
+        fun toProviders(el: JsonElement): List<ProviderUsage> =
+            el.jsonArray.map { json.decodeFromJsonElement(ProviderUsage.serializer(), it) }
+        val defaultProviders = toProviders(root["providers"]!!)
+        for (el in root["cases"]!!.jsonArray) {
+            val c = el.jsonObject
+            val name = c["name"]!!.jsonPrimitive.content
+            val t = c["task"]!!.jsonObject
+            val task = TaskItem(
+                id = "t",
+                provider = t["provider"]?.jsonPrimitive?.contentOrNull,
+                incognito = t["incognito"]?.jsonPrimitive?.booleanOrNull,
+                limitLogin = t["limitLogin"]?.jsonPrimitive?.booleanOrNull,
+                limitNoModel = t["limitNoModel"]?.jsonPrimitive?.booleanOrNull,
+                limitSignedOut = t["limitSignedOut"]?.jsonPrimitive?.booleanOrNull,
+                limitFailed = t["limitFailed"]?.jsonPrimitive?.contentOrNull,
+                limitRemoved = t["limitRemoved"]?.jsonPrimitive?.contentOrNull,
+            )
+            val providers = c["providers"]?.let(::toProviders) ?: defaultProviders
+            val creditOnly = c["creditOnly"]?.jsonPrimitive?.booleanOrNull == true
+            assertEquals("$name: row", c["row"]!!.jsonPrimitive.content, AccountRules.limitRow(task, creditOnly, providers).first)
+            assertEquals("$name: lede", c["lede"]!!.jsonPrimitive.content, AccountRules.lede(task.limitLogin == true, task, providers))
+        }
     }
 
     @Test fun ownerOfATeammatesTask() {

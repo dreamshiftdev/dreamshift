@@ -419,6 +419,9 @@ fun ChatScreen(
     LaunchedEffect(limitKey, actions.loadLimitOffers) {
         switchingTo = null
         val t = task
+        if (t != null && !archived && t.status == "input" && t.pending == "limit" && !t.provider.isNullOrEmpty() && t.provider != "claude" && providers.isEmpty()) {
+            actions.loadModels()
+        }
         val loader = actions.loadLimitOffers
         if (t == null || archived || t.status != "input" || t.pending != "limit" || t.incognito == true || t.limitLogin == true || owner != null || loader == null) {
             limitOffers = emptyList()
@@ -1145,8 +1148,7 @@ fun ChatScreen(
                         item(key = "limit") {
                             val login = task.limitLogin == true
                             val creditOnly = !login && task.limitNoModel != true && task.limitRemoved == null && task.limitFailed == null && limitOffers.isNotEmpty() && limitOffers.all { it.credit == true }
-                            val (rawText, button) = dev.taskdesk.mobile.AccountRules.limitRow(login, task.limitNoModel == true, task.limitFailed, task.limitRemoved)
-                            val text = if (creditOnly) tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.") else tr(rawText)
+                            val (text, button) = dev.taskdesk.mobile.AccountRules.limitRow(task, creditOnly, providers)
                             Notice(NoticeTone.danger) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(text, style = MaterialTheme.typography.bodySmall, color = p.ink)
