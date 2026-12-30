@@ -351,7 +351,7 @@ It only reads: it sends no application or email. A change to a posting it has al
 
 ### 1. Ask for it
 
-Press **C** for a new chat, paste this and press **↵**. Change `gitlab` everywhere it appears to your company's board name (the last part of `job-boards.greenhouse.io/gitlab`), and the lines under "I am looking for" to fit you.
+Press **C** for a new chat, paste this and press **↵**. Change `gitlab` everywhere it appears to your company's board name (the last part of `job-boards.greenhouse.io/gitlab`), and replace `ROLE`, `LOCATION` and `LEAVE_OUT` under "I am looking for" with your own.
 
 ````text
 Create a schedule for this chat with Dreamshift's schedule tool: weekdays at 9:00, no
@@ -368,9 +368,9 @@ Prompt:
 Report new jobs on the Greenhouse board gitlab that fit me.
 
 I am looking for:
-- Role: software engineer, intern or junior
-- Location: India, or remote from India
-- Leave out: senior, staff, principal and manager roles
+- Role: ROLE
+- Location: LOCATION
+- Leave out: LEAVE_OUT
 
 The file ~/.taskdesk/workflow-state/jobs-gitlab.seen holds the IDs of the jobs you have
 dealt with, one per line. Get the open jobs with curl:
