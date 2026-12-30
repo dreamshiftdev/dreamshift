@@ -631,8 +631,10 @@ export function openDone(events: ChatEvent[]): DoneEv | undefined {
 }
 
 /** How a message goes into the chat task: an API call (path below /api/tasks/<id>/) and its body. */
-export function routeReply(events: ChatEvent[], text: string, voice?: string): { action: 'reply' | 'next'; body: Record<string, unknown> } {
-  const ask = openAsk(events);
+export function routeReply(events: ChatEvent[], text: string, voice?: string, card?: string): { action: 'reply' | 'next'; body: Record<string, unknown> } {
+  const done = openDone(events);
+  // A button names its card: a tap on the open done card picks its step, also while a question is open.
+  const ask = card && card === done?.id ? undefined : openAsk(events);
   if (ask) {
     const opts = ask.options.filter((o) => o.kind !== 'remind');
     const nums = !voice && !ask.more?.length ? picks(text, opts.length) : null;
@@ -642,7 +644,6 @@ export function routeReply(events: ChatEvent[], text: string, voice?: string): {
     }
     return { action: 'reply', body: { text, askId: ask.id, ...(voice ? { voice } : {}) } };
   }
-  const done = openDone(events);
   if (done && !voice) {
     const steps = (done.nextSteps ?? []).map((s, i) => ({ s, i })).filter((x) => x.s.kind !== 'remind');
     const nums = picks(text, steps.length);
@@ -796,7 +797,7 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
   const at = Date.now();
   if (voice) void voiceResult(voice).then((r) => appendChat(person, { at, from: 'person', ref, text: joinVoice(text, r.text) || '(voice message, not transcribed)', voice: true }), () => {});
   else appendChat(person, { at, from: 'person', ref, text });
-  await deliver(person, text, voice, ref, ch, m.files?.length ? text : own);
+  await deliver(person, text, voice, ref, ch, m.files?.length ? text : own, m.card);
 }
 
 /** Commands the person can write instead of a message. */
@@ -808,7 +809,7 @@ const inboundNow = new Set<string>();
 const startingFor = new Set<string>();
 
 /** The person's message into the chat task (starting it when there is none). */
-export async function deliver(person: string | null, text: string, voice?: string, ref?: number, ch?: ChannelId, own = text) {
+export async function deliver(person: string | null, text: string, voice?: string, ref?: number, ch?: ChannelId, own = text, card?: string) {
   const ctx: Ctx = person ? { person, actor: { kind: 'person', person } } : { person: null, actor: { kind: 'system' } };
   const st = chatState(person);
   const live = (t: Task | undefined): t is Task => !!t && (person === null || t.owner === person);
@@ -829,7 +830,7 @@ export async function deliver(person: string | null, text: string, voice?: strin
   if (live(task)) {
     inboundNow.add(task.id);
     try {
-      const r = routeReply(getEvents(task.id), own, voice);
+      const r = routeReply(getEvents(task.id), own, voice, card);
       // An ordinary message (not a pick) goes with its quote and number.
       if (r.action === 'reply' && r.body.text === own) r.body.text = ref ? `[#${ref}] ${text}`.trim() : text;
       const res = await callApi(ctx, 'POST', `/api/tasks/${task.id}/${r.action}`, { ...r.body, mode: 'continue' });

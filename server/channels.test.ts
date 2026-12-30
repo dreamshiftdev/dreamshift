@@ -439,6 +439,17 @@ test('toChatText: an autolink keeps its address, a type in angle brackets stays,
   assert.equal(ch.toChatText('After <b>this</b> and <EM>that</EM>'), 'After this and that');
 });
 
+test("a done card's button picks its next step, also while a question is open", async () => {
+  const done = store.addEvent(task.id, { kind: 'done', summary: 'Draft is ready.', links: [], nextSteps: [{ label: 'Publish the post', kind: 'here' }] });
+  const ask = addAsk({ question: 'Pay the invoice?', options: [{ label: 'Pay it' }, { label: 'Wait' }] });
+  await ch.inbound(null, 'email', { text: '1', pick: true, card: done.id });
+  const said = await until('the pick is in the chat', () => {
+    const evs = store.getEvents(task.id);
+    return evs.slice(evs.findIndex((e) => e.id === ask.id)).find((e) => e.kind === 'user');
+  });
+  assert.equal((said as { text: string }).text, 'Publish the post');
+});
+
 // Last in the file: what the delivered caption starts in the chat reaches no other test's count.
 test('a voice note that does not convert is a lost file: its caption and quote still arrive, the line names no size; a file over maxFile names it', async () => {
   sent.length = 0;
