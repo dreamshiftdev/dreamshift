@@ -35,6 +35,10 @@ export function turnClock(o: { start: number; engineAt?: number; reattachedFrom?
   return { since: o.start, silenceMs: silence ? Math.max(silence, PREP_MS) : 0 };
 }
 
+/** Whether the computer slept since `last`, when a check that runs every minute or more often last ran: far more time
+ *  passed than between two checks. Everything on it stood still too, so that time is no silence of an engine. */
+export const sleptSince = (last: number, now: number): boolean => now - last > 5 * 60_000;
+
 /** The words of a stalled turn's error: an outage (turnfailure.ts), tried again on the same provider first, then another
  *  subscription may take over. */
 export const STALLED = /\bstopped answering\b/;
