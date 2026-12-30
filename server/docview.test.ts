@@ -710,6 +710,19 @@ test('xlsx: an empty section of a number format shows nothing, as in Excel (0;-0
   assert.deepEqual([a(1), a(2), a(3)], ['12', '', '7']);
 });
 
+test('xlsx: a sheet that hides its zeros shows none, unless the format has a section for zero (Accounting "-")', () => {
+  const page = (view: string) => xlsxPage('s.xlsx', zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="Budget" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': '<styleSheet><numFmts><numFmt numFmtId="164" formatCode="0;\\-0;&quot;-&quot;"/></numFmts><cellXfs><xf/><xf numFmtId="164"/></cellXfs></styleSheet>',
+    // As Excel saves it with "Show a zero in cells that have zero value" off: the cells keep their 0.
+    'xl/worksheets/sheet1.xml': `<worksheet><sheetViews><sheetView ${view}workbookViewId="0"/></sheetViews><sheetData><row r="1"><c r="A1"><v>0</v></c><c r="B1"><f>1-1</f><v>0</v></c><c r="C1" s="1"><v>0</v></c><c r="D1"><v>5</v></c></row></sheetData></worksheet>`,
+  }), '');
+  const row = (html: string) => [.../<tr><th>1<\/th>(.*?)<\/tr>/.exec(html)![1]!.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].slice(0, 4).map((m) => m[1]);
+  assert.deepEqual(row(page('showZeros="0" ')), ['', '', '-', '5']);
+  assert.deepEqual(row(page('')), ['0', '0', '-', '5']);
+});
+
 test('number formats: without a 0 before the point a zero there is left out, as in Excel (#,### shows no 0)', () => {
   const zero = ['#,###', '$#,###', '#,### "kg"', '#,###.00', '#,##0'].map((f) => formatNumber(0, f));
   assert.deepEqual(zero, ['', '$', ' kg', '.00', '0']);

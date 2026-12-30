@@ -519,6 +519,13 @@ function formatCellText(value: string, code: string | undefined): string {
   return section === undefined || /^general$/i.test(section.trim()) ? value : sectionText(tokens(section), value) ?? value;
 }
 
+/** Whether the format has a section of its own for zero, the third (Accounting's "-"): Excel shows that also on a sheet
+ *  that hides its zeros. */
+function hasZeroSection(code = ''): boolean {
+  const sec = splitFormatSections(code);
+  return sec.length - (textFormatSection(sec) === undefined ? 0 : 1) > 2;
+}
+
 /** The section of a number format a number shows in (`sec` without the text section), or null when none fits (General).
  *  Without conditions it goes by how many sections there are, an empty one too: it shows nothing, so `0;-0;;@`
  *  (Microsoft's way to hide zero values) hides a zero and `0;` a negative number. With conditions Excel tests them in
@@ -889,6 +896,8 @@ function sheetHtml(t: XmlNode, targets: ReturnType<typeof rels>, shared: string[
     const target = targets.get(l.attrs.id ?? '')?.target ?? '';
     if (contentHref(target) && !target.startsWith('#')) links.set((l.attrs.ref ?? '').split(':')[0]!, target + (l.attrs.location ? `#${l.attrs.location}` : ''));
   }
+  // Excel's "Show a zero in cells that have zero value", off for this sheet.
+  const hideZeros = !isOn(find(t, 'sheetView')?.attrs.showZeros, true);
   // Excel writes a filled-down formula out once, as a shared formula; the other cells only name it (`si`).
   const formulas = new Map<string, { parts: (string | FormulaRef)[]; row: number; col: number }>();
   let rowIdx = -1;
@@ -929,7 +938,7 @@ function sheetHtml(t: XmlNode, targets: ReturnType<typeof rels>, shared: string[
       else if (v !== '') {
         const n = Number(v);
         num = Number.isFinite(n);
-        text = num ? formatNumber(n, style?.fmt ?? (style?.date ? 'yyyy-mm-dd' : undefined), date1904) : v;
+        if (n !== 0 || !hideZeros || hasZeroSection(style?.fmt)) text = num ? formatNumber(n, style?.fmt ?? (style?.date ? 'yyyy-mm-dd' : undefined), date1904) : v;
       }
       // A formula is selectable in the formula bar even when the workbook has no cached result.
       if (text || formula) {
