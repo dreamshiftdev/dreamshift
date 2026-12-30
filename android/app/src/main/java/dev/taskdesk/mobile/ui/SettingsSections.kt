@@ -1189,7 +1189,7 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
                     act("save") {
                         call.send<SecretSaved>("/api/secrets/set", buildMap { put("name", r.name); put("value", value); svc?.let { put("service", it) } })
                         onNote(Note(true, if (r.missing == true) tr("{name} stored.", "name" to r.name) else tr("{name} replaced.", "name" to r.name)))
-                        value = ""; replacing = false; reload()
+                        value = ""; shown = null; replacing = false; reload()
                     }
                 }, enabled = value.isNotEmpty() && busy == null && !offline) { Text(if (r.missing == true) tr("Add value") else tr("Save")) }
             } else {

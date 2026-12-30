@@ -488,6 +488,7 @@ private struct SecretDetailView: View {
         await run("save") { api in
             _ = try await api.secretSet(cur.name, v, service: cur.svc)
             value = ""
+            shown = nil
             store.show(cur.missing == true ? tr("{name} stored.", ["name": cur.name]) : tr("{name} replaced.", ["name": cur.name]), undo: nil, reopen: nil)
             await refresh()
         }
