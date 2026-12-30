@@ -191,6 +191,37 @@ test('the folder: the same path below home on the Mac, made when it is missing',
   assert.equal(await mp.prepareMacFolder('ann', 't4', serverCwd, () => {}), got, 'there: nothing to do');
 });
 
+test('the folder check waits for the Computer guard: its 30 s count from the approval, and without one nothing else is asked', async (t) => {
+  const conn = mc._test.conns.get('ann')!.get('nMac')!;
+  const info = conn.info;
+  conn.info = { ...info, guard: { on: true, paired: false, mac: 'g-mac', grants: [] } };
+  const serverCwd = path.join(dir, 'homes', 'td-ann', 'Source', 'proj');
+  try {
+    let approve!: (g: string | null) => void;
+    mc.setGrantProvider(() => new Promise<string | null>((r) => (approve = r)));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const got = mp.prepareMacFolder('ann', 't4', serverCwd, () => {});
+    t.mock.timers.tick(60_000);
+    t.mock.timers.reset();
+    approve(null);
+    assert.equal(await got, path.join(dir, 'Source', 'proj'));
+
+    let asked = 0;
+    mc.setGrantProvider(async () => (asked++, Promise.reject(new Error('Waiting for the approval'))));
+    await assert.rejects(mp.prepareMacFolder('ann', 't4', serverCwd, () => {}), /^Error: Waiting for the approval$/);
+    assert.equal(asked, 1);
+
+    const ac = new AbortController();
+    mc.setGrantProvider(() => new Promise<string | null>(() => {}));
+    const stopped = mp.prepareMacFolder('ann', 't4', serverCwd, () => {}, ac.signal);
+    ac.abort();
+    await assert.rejects(stopped);
+  } finally {
+    conn.info = info;
+    mc.setGrantProvider(async () => null);
+  }
+});
+
 test('the clone: a refused git login on the Mac is tried once more with the GitHub CLI login', async () => {
   const { execFileSync } = await import('node:child_process');
   const bin = path.join(dir, 'fake-bin');

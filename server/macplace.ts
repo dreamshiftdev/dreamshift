@@ -114,20 +114,21 @@ export function macCloneScript(origin: string, dir: string): string {
  * Makes sure the task's folder is on the Mac. Missing: a git folder is cloned from its origin there with the Mac's
  * own git login, anything else starts as an empty folder. Returns the folder on the Mac.
  */
-export async function prepareMacFolder(person: string | null, taskId: string, serverCwd: string, log: (text: string) => void): Promise<string> {
+export async function prepareMacFolder(person: string | null, taskId: string, serverCwd: string, log: (text: string) => void, signal?: AbortSignal): Promise<string> {
   const dir = macCwd(person, serverCwd);
-  const has = await execOnMac(person, { script: `test -d ${sq(dir)} && echo yes || echo no`, cwd: '~', taskId, label: `check ${dir}` });
+  const has = await execOnMac(person, { script: `test -d ${sq(dir)} && echo yes || echo no`, cwd: '~', taskId, label: `check ${dir}`, signal });
   if (has.code === null) throw new Error(`Could not reach the Mac: ${has.err.trim() || 'no answer'}`);
+  if (has.code !== 0) throw new Error(has.err.trim() || 'no answer');
   if (has.out.toString().trim() === 'yes') return dir;
   const origin = httpsOrigin(await serverOrigin(person, serverCwd));
   if (!origin) {
-    const r = await execOnMac(person, { script: `mkdir -p ${sq(dir)}`, cwd: '~', taskId, label: `mkdir ${dir}` });
+    const r = await execOnMac(person, { script: `mkdir -p ${sq(dir)}`, cwd: '~', taskId, label: `mkdir ${dir}`, signal });
     if (r.code !== 0) throw new Error(`Could not create ${dir} on your computer: ${r.err.trim()}`);
     log(`Created the empty folder ${dir} on your computer (it was not there).`);
     return dir;
   }
   log(`Cloning ${origin} into ${dir} on your computer…`);
-  const r = await execOnMac(person, { script: macCloneScript(origin, dir), cwd: '~', taskId, label: `git clone ${origin}`, timeoutMs: 300_000 });
+  const r = await execOnMac(person, { script: macCloneScript(origin, dir), cwd: '~', taskId, label: `git clone ${origin}`, timeoutMs: 300_000, signal });
   if (r.code !== 0) throw new Error(`Could not clone ${origin} on your computer: ${r.err.trim().slice(0, 300)}${/authentication|token|password/i.test(r.err) ? ' (sign in again to git on that computer: run `gh auth login` there, or remove the old github.com entry from its git credential store)' : ''}`);
   return dir;
 }

@@ -3364,7 +3364,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
     await syncMemory(place, task.cwd, cwd, 'up').catch(() => {});
     secrets = { claude: provider.kind === 'claude' ? (isServer() ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : await placeClaudeToken()) : null, gh: placeGhToken(), api: login.env.ANTHROPIC_API_KEY ?? null };
   }
-  if (onMac) cwd = await prepareMacFolder(owner?.id ?? null, task.id, task.cwd, log);
+  if (onMac) cwd = await prepareMacFolder(owner?.id ?? null, task.id, task.cwd, log, run.abort.signal);
   if (run.abort.signal.aborted) throw new Error('aborted');
   if (incog) cwd = INCOGNITO_HOME;
   const tail = stderrTail();
@@ -3876,7 +3876,7 @@ async function codexAwayFor(task: Task, op: string): Promise<CodexAway | null> {
     const info = macStatusOf(person).info;
     if (!info) throw new Error('The computer is not connected.');
     if (!info.caps.includes('mcp-relay') || !info.port) throw new Error(`Update Dreamshift on ${place.name}: its version cannot pass Codex's Dreamshift tools to the server yet.`);
-    const cwd = op === 'turn' ? await prepareMacFolder(person, task.id, task.cwd, log) : macCwd(person, task.cwd);
+    const cwd = op === 'turn' ? await prepareMacFolder(person, task.id, task.cwd, log, running.get(task.id)?.abort.signal) : macCwd(person, task.cwd);
     const base = `http://127.0.0.1:${info.port}/servermcp/${task.id}`;
     const turn = openTurnMcpToken(task.id);
     const find = 'c=$(command -v codex 2>/dev/null) || c="$HOME/.local/bin/codex"; ';
@@ -5123,7 +5123,7 @@ async function computerAcp(task: Task, place: Place, flavor: AcpFlavor, provider
   if (!info) throw new Error('The computer is not connected.');
   if (!info.caps.includes('mcp-relay') || !info.port) throw new Error(`Update Dreamshift on ${place.name}: its version cannot pass ${flavor.name}'s Dreamshift tools to the server yet.`);
   const log = (text: string) => addEvent(task.id, { kind: 'status', text });
-  const cwd = await prepareMacFolder(person, task.id, task.cwd, log);
+  const cwd = await prepareMacFolder(person, task.id, task.cwd, log, running.get(task.id)?.abort.signal);
   const cmd = agentCommand(task, flavor, provider);
   const base = `http://127.0.0.1:${info.port}/servermcp/${task.id}`;
   const turn = openTurnMcpToken(task.id);

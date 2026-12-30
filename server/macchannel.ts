@@ -2123,10 +2123,15 @@ export class MacProc extends EventEmitter {
   hold() {
     this.queue ??= [];
   }
+  /** Waits for its start (the Mac guard's grant): 'start' comes once it goes out. */
+  get held() {
+    return this.queue !== null;
+  }
   release() {
     const q = this.queue ?? [];
     this.queue = null;
     for (const [m, cb] of q) this.send(m, cb);
+    this.emit('start');
   }
   private send(m: unknown, cb?: () => void) {
     if (this.done) return cb?.();
@@ -2231,7 +2236,7 @@ export function spawnOnMac(person: string | null, o: MacSpawn): MacProc {
 }
 
 /** Runs a short script on the Mac and collects its output (for Dreamshift's own steps: a folder, a file for a card). */
-export function execOnMac(person: string | null, o: Omit<MacSpawn, 'argv'> & { script: string; timeoutMs?: number; maxBytes?: number }): Promise<{ code: number | null; out: Buffer; err: string }> {
+export function execOnMac(person: string | null, o: Omit<MacSpawn, 'argv'> & { script: string; timeoutMs?: number; maxBytes?: number; /** Ends it (a Stop of the turn), also while it waits for the guard's approval. */ signal?: AbortSignal }): Promise<{ code: number | null; out: Buffer; err: string }> {
   return new Promise((resolve) => {
     const p = spawnOnMac(person, { ...o, argv: [] });
     const out: Buffer[] = [];
@@ -2244,12 +2249,20 @@ export function execOnMac(person: string | null, o: Omit<MacSpawn, 'argv'> & { s
       else p.kill('SIGKILL');
     });
     p.stderr.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-4000)));
-    const timer = setTimeout(() => p.kill('SIGKILL'), o.timeoutMs ?? 30_000);
+    // The time limit counts from the start: the wait for the Mac guard's approval has its own (grantForJob).
+    let timer: NodeJS.Timeout | undefined;
+    const arm = () => (timer = setTimeout(() => p.kill('SIGKILL'), o.timeoutMs ?? 30_000));
+    if (p.held) p.once('start', arm);
+    else arm();
+    const end = () => p.kill('SIGKILL');
     p.on('error', () => {});
     p.once('exit', (code: number | null) => {
       clearTimeout(timer);
+      o.signal?.removeEventListener('abort', end);
       resolve({ code: size > max ? null : code, out: Buffer.concat(out), err: size > max ? `more than ${max} bytes` : err });
     });
+    if (o.signal?.aborted) end();
+    else o.signal?.addEventListener('abort', end, { once: true });
   });
 }
 
