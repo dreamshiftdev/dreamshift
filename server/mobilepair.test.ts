@@ -12,7 +12,7 @@ import path from 'node:path';
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-pair-'));
 process.env.TASKDESK_DATA = data;
 delete process.env.TASKDESK_MOBILE;
-const { pairReply, mobileToken, mobileTokenFor, mobileHandler, PHONE_NEEDS_SERVER } = await import('./mobile.ts');
+const { pairReply, mobileToken, mobileTokenFor, mobileHandler, PHONE_NEEDS_SERVER, PHONE_PERSON_ONLY } = await import('./mobile.ts');
 const { isServer } = await import('./mode.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 const { reloadPeople } = await import('./people.ts');
@@ -91,7 +91,7 @@ describe('pairing', () => {
         ctxOf('eve'),
         { person: 'ann', actor: { kind: 'person' as const, person: 'bob' } },
       ]) {
-        for (const opts of [SERVER_MESH, { server: false, mesh: false }]) assert.deepEqual(pairReply(ctx, opts), { status: 403, body: { error: 'Forbidden' } }, JSON.stringify(ctx));
+        for (const opts of [SERVER_MESH, { server: false, mesh: false }]) assert.deepEqual(pairReply(ctx, opts), { status: 403, body: { error: PHONE_PERSON_ONLY } }, JSON.stringify(ctx));
       }
       assert.ok(!fs.existsSync(path.join(data, 'mobile-tokens', 'eve')));
     } finally {
@@ -119,7 +119,7 @@ describe('pairing', () => {
       assert.equal(ann?.cache, 'no-store');
       if (!isServer()) assert.deepEqual(ann?.body, { error: PHONE_NEEDS_SERVER });
       assert.equal(nobody?.status, 403);
-      assert.deepEqual(nobody?.body, { error: 'Forbidden' });
+      assert.deepEqual(nobody?.body, { error: PHONE_PERSON_ONLY });
       for (const t of [mobileTokenFor('ann'), mobileTokenFor('bob'), mobileToken()]) {
         assert.ok(!log.includes(t), 'a token in the log');
         assert.ok(!JSON.stringify(ann?.body).includes(t), 'a token in the answer');
@@ -183,7 +183,7 @@ describe('pairing', () => {
   test('an agent never gets an answer, also in single-user mode', () => {
     setPeople(false);
     for (const opts of [SERVER_MESH, { server: false, mesh: false }]) {
-      assert.deepEqual(pairReply({ person: null, actor: { kind: 'system' }, via: 't1' }, opts), { status: 403, body: { error: 'Forbidden' } });
+      assert.deepEqual(pairReply({ person: null, actor: { kind: 'system' }, via: 't1' }, opts), { status: 403, body: { error: PHONE_PERSON_ONLY } });
     }
   });
 });

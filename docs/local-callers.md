@@ -55,7 +55,7 @@ A lookup can fail (`lsof` missing or busy, a process that went away) or be slow 
 - tries it once more right away;
 - after 4 s at most lets the request go on as an agent's, **for that request only**: the answer is not kept, so the
   person's next request looks again;
-- logs `[callers] … acts as an agent: the lookup failed (…)` in the service log.
+- logs `[callers] … acts as an agent: the lookup failed (…)` in the service log, the same line at most once a minute.
 
 So the app always answers, and everything an agent may do (nearly everything: chats, cards, settings that are not
 "only the person") works as before. What waits for a lookup that works is only the person-only actions (pairing a
@@ -123,7 +123,7 @@ This makes the API's rules hold for agents. It is not a sandbox: agents run as t
 - A Claude Code session the person runs by hand in their own terminal (outside Dreamshift) is the person's tool and
   counts as the person.
 - WSL: a request from the Windows browser comes in through WSL's localhost relay, whose socket belongs to root, so it
-  acts as an agent and the person-only actions answer 403 there. A Windows program an agent starts through WSL's
+  acts as an agent and the person-only actions answer 403 there, with the reason and the switch below in the message. A Windows program an agent starts through WSL's
   interop comes in the same way, so the relay is not trusted ([windows-wsl.md](windows-wsl.md)).
   With interop on (WSL's default) a process can also be started from Windows into WSL outside the service's
   process tree, so on WSL the check stops an agent's plain calls but is no boundary against a deliberate escape.

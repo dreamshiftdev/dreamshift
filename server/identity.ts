@@ -118,12 +118,20 @@ export function checksLocalCaller(req: http.IncomingMessage, env = process.env):
 /** The Ctx of a caller: the person (and this service itself) are LOCAL_CTX, an agent the `api` tool's single-user Ctx. */
 export const ctxOfCaller = (c: Caller): Ctx => (c.kind === 'agent' ? { ...LOCAL_CTX, via: c.task ?? LOCAL_AGENT } : LOCAL_CTX);
 
+/** What a refusal adds for a request through a connection of root: on WSL the person's own browser gets it. */
+export const RELAY_REFUSAL =
+  'Dreamshift took this for an agent’s call: it came through a connection of root, as everything from Windows does on WSL. To try it on a throwaway dev instance, start that with TASKDESK_LOCAL_CALLERS=off (docs/windows-wsl.md).';
+const relayed = new WeakSet<http.IncomingMessage>();
+/** Did this request act as an agent because its connection belongs to root? (`json` in routes/router.ts) */
+export const viaRelay = (req: http.IncomingMessage): boolean => relayed.has(req);
+
 const logged = new WeakSet<object>();
 /** `ctx` (resolveCtx's answer) made exact for a local caller. */
 export async function withLocalCaller(req: http.IncomingMessage, ctx: Ctx, rules: () => Rules, o: Parameters<typeof callerOf>[2] = {}): Promise<Ctx> {
   if (ctx !== LOCAL_CTX || !checksLocalCaller(req)) return ctx;
   const c = await callerOf(req.socket, rules, o);
   if (c.kind === 'agent') {
+    if (c.relay) relayed.add(req);
     const line = `[callers] a local call from pid ${c.pid ?? '?'} acts as an agent${c.task ? ` (task ${c.task})` : ''}: ${c.why}`;
     if (c.failed ? logsFailedCaller(line) : !logged.has(req.socket)) console.log(line);
     if (!c.failed) logged.add(req.socket);

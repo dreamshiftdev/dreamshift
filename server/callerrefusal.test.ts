@@ -1,5 +1,5 @@
 // A local call whose sender the lookup cannot name (docs/local-callers.md): it stays an agent's, the service log says
-// so once a minute instead of on every request (#8807).
+// so once a minute instead of on every request, and a refusal through WSL's relay says why and what to do (#8807).
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,13 +7,17 @@ import http from 'node:http';
 import type net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import type { Ctx } from './ctx.ts';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-refusal-'));
 process.env.TASKDESK_DATA = data;
 const { failedCallerLog } = await import('./localcaller.ts');
 const { withLocalCaller } = await import('./identity.ts');
 const { LOCAL_CTX, byAgent } = await import('./ctx.ts');
-const { json } = await import('./routes/router.ts');
+const { Router, json } = await import('./routes/router.ts');
+const mobileRoute = await import('./routes/mobile.ts');
+const { PHONE_PERSON_ONLY } = await import('./mobile.ts');
+const { RELAY_REFUSAL } = await import('./identity.ts');
 
 after(() => fs.rmSync(data, { recursive: true, force: true }));
 
@@ -21,10 +25,10 @@ const REFUSED = 'The sign-in is the person’s own.';
 const rules = () => ({ self: -1, personTerminals: new Set<number>(), knownTask: () => false, agentDirs: [] });
 
 /** Sends `times` requests to a server that refuses agents; the connection's other end belongs to `owner`. */
-async function ask(owner: number | undefined, times = 1) {
+async function ask(owner: number | undefined, times = 1, answer?: (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse) => unknown) {
   const lookup = async () => ({ peers: [], procs: new Map(), owner });
   const s = http.createServer((req, res) => {
-    void withLocalCaller(req, LOCAL_CTX, rules, { platform: 'linux', lookup }).then((ctx) => (byAgent(ctx) ? json(res, 403, { error: REFUSED, code: 'x' }) : json(res, 200, {})));
+    void withLocalCaller(req, LOCAL_CTX, rules, { platform: 'linux', lookup }).then((ctx) => (answer ? answer(ctx, req, res) : byAgent(ctx) ? json(res, 403, { error: REFUSED, code: 'x' }) : json(res, 200, {})));
   });
   await new Promise<void>((resolve) => s.listen(0, '127.0.0.1', resolve));
   const lines: string[] = [];
@@ -55,4 +59,22 @@ test('repeated requests of a caller the lookup cannot name are logged once', asy
 test('the same line comes back after a minute, another reason at once', () => {
   const log = failedCallerLog();
   assert.deepEqual([log('a', 0), log('a', 59_999), log('b', 59_999), log('a', 60_000), log('a', 60_001)], [true, false, true, true, false]);
+});
+
+test('through a connection of root (WSL\'s relay): still refused, and the answer says why and what to do', async () => {
+  const { answers } = await ask(0);
+  assert.equal(answers[0].status, 403);
+  assert.deepEqual(answers[0].body, { error: `${REFUSED} ${RELAY_REFUSAL}`, code: 'x' });
+  assert.match(RELAY_REFUSAL, /WSL.*TASKDESK_LOCAL_CALLERS=off.*docs\/windows-wsl\.md/);
+});
+
+test('phone pairing, which sets its own headers, explains the refusal too', async () => {
+  const router = new Router();
+  mobileRoute.register(router);
+  const { answers } = await ask(0, 1, (ctx, req, res) => router.handle(ctx, req, res, new URL('http://localhost/api/mobile/pair')));
+  assert.deepEqual(answers[0], { status: 403, body: { error: `${PHONE_PERSON_ONLY} ${RELAY_REFUSAL}` } });
+});
+
+test('any other unknown caller gets the plain refusal', async () => {
+  for (const owner of [undefined, 4321]) assert.deepEqual((await ask(owner)).answers[0].body, { error: REFUSED, code: 'x' });
 });

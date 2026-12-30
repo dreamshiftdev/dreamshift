@@ -44,7 +44,8 @@ export type ProcInfo = {
 export type Caller =
   | { kind: 'person'; pid: number }
   | { kind: 'self' }
-  | { kind: 'agent'; task: string | null; why: string; pid: number | null; failed?: boolean };
+  /** `relay`: the connection belongs to root, as every one from the Windows browser does on WSL (`noPeerWhy`). */
+  | { kind: 'agent'; task: string | null; why: string; pid: number | null; failed?: boolean; relay?: boolean };
 
 export type Rules = {
   /** This service's own pid. */
@@ -358,7 +359,7 @@ export function callerOf(
     // Only the phone listener trusts root on a server (its Dreamshift network node): root can already read the token.
     if (!found.peers.length) {
       if (o.trustRoot && found.owner === 0) return { kind: 'person', pid: 0 };
-      throw new Error(noPeerWhy(found.owner, process.getuid?.()));
+      throw new NoPeer(found.owner);
     }
     return classify(found.peers, found.procs, rules());
   };
@@ -371,7 +372,7 @@ export function callerOf(
     .finally(() => clearTimeout(timer))
     .catch((e): Caller => {
       if (known.get(sock) === p) known.delete(sock);
-      return { kind: 'agent', task: null, why: `the lookup failed (${(e as Error).message})`, pid: null, failed: true };
+      return { kind: 'agent', task: null, why: `the lookup failed (${(e as Error).message})`, pid: null, failed: true, ...(e instanceof NoPeer && e.relay ? { relay: true } : {}) };
     });
   known.set(sock, p);
   return p;
@@ -389,6 +390,14 @@ export function noPeerWhy(owner: number | undefined, self: number | undefined): 
   if (owner === undefined || owner === self) return 'no process of this user holds the connection';
   if (owner === 0) return 'the connection belongs to root, not to this user (on WSL: its localhost relay from Windows, see docs/windows-wsl.md)';
   return `the connection belongs to another user (uid ${owner})`;
+}
+class NoPeer extends Error {
+  readonly relay: boolean;
+  constructor(owner: number | undefined) {
+    const self = process.getuid?.();
+    super(noPeerWhy(owner, self));
+    this.relay = owner === 0 && self !== 0;
+  }
 }
 
 const LOG_AGAIN_MS = 60_000;

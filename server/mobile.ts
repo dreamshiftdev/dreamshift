@@ -261,15 +261,16 @@ export async function mobileCtxFor(req: http.IncomingMessage, localCtx = mobileC
   return { person: person.id, actor: { kind: 'person', person: person.id } };
 }
 
+export const PHONE_PERSON_ONLY = 'Only the person connects and uses their phone app, never an agent.';
 /** The person's own phone-listener token for a web UI request: their own (multiplayer) or the shared one (single-user).
  *  Refused in multiplayer for anything that is not the person; a task's call (`via`) never. Never logged. */
 export function phoneToken(ctx: Ctx): { ok: true; token: string } | { ok: false; status: number; error: string } {
   if (process.env.TASKDESK_MOBILE === '0') return { ok: false, status: 409, error: 'The phone listener is off on this server (TASKDESK_MOBILE=0).' };
   if (isMultiplayer()) {
-    if (!ctx.person || !byHand(ctx) || ctx.actor.person !== ctx.person || !getPerson(ctx.person)) return { ok: false, status: 403, error: 'Forbidden' };
+    if (!ctx.person || !byHand(ctx) || ctx.actor.person !== ctx.person || !getPerson(ctx.person)) return { ok: false, status: 403, error: PHONE_PERSON_ONLY };
     return { ok: true, token: mobileTokenFor(ctx.person) };
   }
-  if (ctx.person !== null || byAgent(ctx)) return { ok: false, status: 403, error: 'Forbidden' };
+  if (ctx.person !== null || byAgent(ctx)) return { ok: false, status: 403, error: PHONE_PERSON_ONLY };
   return { ok: true, token: mobileToken() };
 }
 
@@ -295,7 +296,7 @@ const NO_NETWORK = 'This server has no Dreamshift network yet: an admin sets it 
  *  way in for it yet. Refusals (an agent, another person, the listener off) come first. */
 export function pairReply(ctx: Ctx, opts: { server: boolean; mesh: boolean }): { status: number; body: Record<string, unknown> } {
   // Never for an agent (also in single-user mode, where its actor is 'system' with `via`): only the person's own click.
-  if (byAgent(ctx)) return { status: 403, body: { error: 'Forbidden' } };
+  if (byAgent(ctx)) return { status: 403, body: { error: PHONE_PERSON_ONLY } };
   const own = phoneToken(ctx);
   if (!own.ok) return { status: own.status, body: { error: own.error } };
   if (!opts.server) return { status: 409, body: { error: PHONE_NEEDS_SERVER } };
@@ -1022,7 +1023,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, localCtx = mobile
         // Terminal snapshots are reads with the session key in the body. Never retain their output for a retry.
         // Push and the vault (approve, deny, pairing, passwords) exist only here and are the person's own phone: never an
         // agent, also not a local one that read the shared token (mobileCtxFor judges it like any local caller).
-        if (parts[0] === 'api' && (parts[1] === 'push' || parts[1] === 'vault') && byAgent(ctx)) return json(res, 403, { error: 'Forbidden' });
+        if (parts[0] === 'api' && (parts[1] === 'push' || parts[1] === 'vault') && byAgent(ctx)) return json(res, 403, { error: PHONE_PERSON_ONLY });
         if (isRevealPath(parts) || (parts[1] === 'tasks' && parts[3] === 'phone-terminal-read')) return allowed(method, parts) ? api(ctx, req, res, url) : json(res, 404, { error: 'Not found' });
         return idempotent(ctx.person ?? '', req, res, () => {
           if (parts[0] === 'api' && parts[1] === 'push' && parts.length <= 3 && method === 'POST') return pushRoute(ctx, req, res, parts[2]);

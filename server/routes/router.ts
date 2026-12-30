@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import type { Ctx } from '../ctx.ts';
+import { RELAY_REFUSAL, viaRelay } from '../identity.ts';
 import { isServer, publicHosts } from '../mode.ts';
 import { toWire } from '../publictask.ts';
 import { collect, drain, tooLarge } from '../../kit/lib/reqbody.mjs';
@@ -85,9 +86,14 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const DIST = path.join(ROOT, 'dist');
 
 /** Always true, so a route can `return json(...)` to say it answered. A request whose JSON body was over its route's
- *  limit (`readBody`) gets its 413 here, whichever catch answers the error. */
+ *  limit (`readBody`) gets its 413 here, whichever catch answers the error. A refusal of a request through WSL's relay
+ *  says why here too, for every "only the person" rule at once. */
 export function json(res: http.ServerResponse, status: number, body: unknown): true {
   if (res.req && overLimit.has(res.req)) return res.headersSent || tooLarge(res.req, res, TOO_LARGE);
+  if (status === 403 && res.req && viaRelay(res.req)) {
+    const refused = body as { error?: unknown };
+    if (typeof refused.error === 'string') body = { ...refused, error: `${refused.error} ${RELAY_REFUSAL}` };
+  }
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(toWire(body));
   return true;
