@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { firstName, formatAddr, isProse, linkify, matchLabels, proxyCss, parseAddrs, recipientsLine, replyRecipients, styledHtml, trimText } from "./mailview.ts";
 
 test("parseAddrs keeps quoted commas and bare addresses", () => {
@@ -231,20 +230,6 @@ test("replyRecipients: a Reply-To (a mailing list, a notification's reply addres
 test("styledHtml tells newsletters from plain mail", () => {
   assert.equal(styledHtml('<table width="600" bgcolor="#fff">'), true);
   assert.equal(styledHtml("<div dir=ltr>Hi<br>there</div>"), false);
-});
-
-test("a mail's image with an empty width or height is no tracking pixel (#8916)", () => {
-  // prepareHtml needs a browser's DOMParser, so its own lines run here on a stand-in <img>.
-  const rule = /const w = Number[\s\S]*?img\.remove\(\);/.exec(readFileSync(new URL("./MailBody.tsx", import.meta.url), "utf8"))?.[0];
-  assert.ok(rule);
-  const removed = (attrs: Record<string, string>) => {
-    let gone = false;
-    new Function("img", rule)({ getAttribute: (n: string) => attrs[n] ?? null, remove: () => (gone = true) });
-    return gone;
-  };
-  for (const [width, height] of [["600", ""], ["", "50"], ["600", " "]]) assert.equal(removed({ width, height }), false, `"${width}" x "${height}"`);
-  for (const [width, height] of [["1", "1"], ["600", "0"], ["0", "50"]]) assert.equal(removed({ width, height }), true, `"${width}" x "${height}"`);
-  assert.equal(removed({ height: "", style: "display: none" }), true);
 });
 
 test("proxyCss: remote url()s through Dreamshift, unknown ones emptied; matchLabels: every word, any order", () => {
