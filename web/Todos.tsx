@@ -430,7 +430,9 @@ function useDialogKeys(onClose: () => void, onSave?: () => void, onAgent?: () =>
     const onKey = (e: KeyboardEvent) => {
       // An open date or time picker in the dialog handles its own keys (arrows, Enter, Escape closes only the picker).
       if (inOverlay(e) || ownEsc(e)) return;
-      if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.hasAttribute("data-own-enter")) return;
+      // ⌘↵ stays here when the dialog can save: let on, it could answer a question card behind the dialog.
+      const saves = (e.metaKey || e.ctrlKey) && !!ref.current.onSave;
+      if (e.key === "Enter" && !saves && e.target instanceof HTMLInputElement && e.target.hasAttribute("data-own-enter")) return;
       if (e.key === "Escape") {
         escUsed(e);
         ref.current.onClose();
@@ -511,7 +513,7 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, agentTask
       {fromCard && <p className="dialog-lede">{tr("From a chat’s done card. Ticking it here ticks it there too.")}</p>}
       <div className="todo-field">
         <Label htmlFor="todo-text">{tr("To-do")}</Label>
-        <Input id="todo-text" autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("What needs doing")} onKeyDown={(e) => e.key === "Enter" && void save()} />
+        <Input id="todo-text" data-own-enter autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("What needs doing")} onKeyDown={(e) => e.key === "Enter" && void save()} />
       </div>
       <div className="todo-field">
         <Label htmlFor="todo-notes">{tr("Notes")}</Label>
