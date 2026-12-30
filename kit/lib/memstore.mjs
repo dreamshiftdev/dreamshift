@@ -249,19 +249,37 @@ export function secretIn(text) {
 // ---------- similarity ----------
 
 const STOP = new Set('the a an and or of to in on for with is are be it this that as at by from not no use when what how into only'.split(' '))
-// Folded like every search (fold.mjs): case, accents, ß, ø, full-width forms.
-const words = (s, min = 3) => new Set(fold(String(s ?? '')).split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= min && !STOP.has(w)))
+const SEGMENTS = new Intl.Segmenter(undefined, { granularity: 'word' })
+/** Fold writes the Thai ำ and the Lao ຳ as two letters; the segmenter knows their words only with the one. */
+const split = (run) => Array.from(SEGMENTS.segment(run.replaceAll('\u0e4d\u0e32', '\u0e33').replaceAll('\u0ecd\u0eb2', '\u0eb3')), (x) => fold(x.segment))
+/** The words of a text, folded like every search (fold.mjs): case, accents, ß, ø, full-width forms. Letters written
+ *  without spaces (Japanese, Chinese, Thai) are one run here, which `split` parts; `min` is for the run, since a word
+ *  in it can be short (会议). */
+const words = (s, min = 3) =>
+  new Set(
+    fold(String(s ?? ''))
+      .split(/[^\p{L}\p{M}\p{N}]+/u)
+      .filter((run) => run.length >= min)
+      .flatMap((run) => (/\p{Lo}/u.test(run) ? split(run) : run))
+      .filter((w) => !STOP.has(w)),
+  )
+/** Words without those of one letter (の, 在: in most sentences), unless there is nothing else (猫). */
+const telling = (set) => {
+  const longer = [...set].filter((w) => [...w].length > 1)
+  return longer.length ? new Set(longer) : set
+}
 /** Word overlap of two texts, 0..1 (Jaccard). */
-export function similarity(a, b) {
-  const A = words(a)
-  const B = words(b)
+export const similarity = (a, b) => overlap(telling(words(a)), telling(words(b)))
+function overlap(A, B) {
   if (!A.size || !B.size) return 0
   let both = 0
   for (const w of A) if (B.has(w)) both++
   return both / (A.size + B.size - both)
 }
 /** Two notes that say the same: similar description, or a similar whole text. */
-const sameFact = (a, b) => Math.max(similarity(a.description, b.description), similarity(`${a.description} ${a.body}`, `${b.description} ${b.body}`))
+const sameFact = (a, b) => Math.max(overlap(a.line, b.line), overlap(a.whole, b.whole))
+/** The words sameFact compares, worked out once per note: lint compares every note with every other. */
+const factOf = (n) => ({ line: telling(words(n.description)), whole: telling(words(`${n.description} ${n.body}`)) })
 export const DUPLICATE = 0.55
 /** Lint shows pairs from this score on: candidates the curator reads and judges (a save refuses only from DUPLICATE). */
 export const LIKELY_DUPLICATE = 0.45
@@ -425,7 +443,8 @@ export class Store {
     const existing = this.get(name)
     if (!existing) {
       if (!input.new) {
-        const twin = all.map((n) => ({ n, s: sameFact(n, { description, body: text }) })).filter((x) => x.s >= DUPLICATE).sort((a, b) => b.s - a.s)[0]
+        const fact = factOf({ description, body: text })
+        const twin = all.map((n) => ({ n, s: sameFact(factOf(n), fact) })).filter((x) => x.s >= DUPLICATE).sort((a, b) => b.s - a.s)[0]
         if (twin) throw new Error(`a note says nearly the same: "${twin.n.name}" (${twin.n.description}). Update that one (save with name "${twin.n.name}"), or pass new: true when it is really another fact`)
       }
       if (all.length >= LIMITS.notes) throw new Error(`the memory has ${all.length} notes, the most it keeps: merge or forget old ones first`)
@@ -511,7 +530,7 @@ export class Store {
 
   /** Notes that match the words of `query` (all words count, more is better), best first. Two-letter words count too ("AI", "Go", "db"), but only as the exact word. */
   search(query, { limit = 10, project = null } = {}) {
-    const q = [...words(query, 2)]
+    const q = [...telling(words(query, 1))]
     if (!q.length) return []
     const hits = []
     for (const n of this.notes()) {
@@ -556,9 +575,10 @@ export class Store {
     const notes = this.notes()
     const lines = this.indexLines()
     const duplicates = []
+    const facts = notes.map(factOf)
     for (let i = 0; i < notes.length; i++)
       for (let j = i + 1; j < notes.length; j++) {
-        const s = sameFact(notes[i], notes[j])
+        const s = sameFact(facts[i], facts[j])
         if (s >= LIKELY_DUPLICATE) duplicates.push({ a: notes[i].name, b: notes[j].name, score: Math.round(s * 100) / 100 })
       }
     const gonePaths = []
