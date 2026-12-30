@@ -343,39 +343,32 @@ export function parseDiff(diff) {
   const files = new Map()
   let file = null
   let fileHeader = false
+  const setFile = p => {
+    if (file && file !== p) files.delete(file)
+    file = p
+    if (file && !files.has(file)) files.set(file, new Map())
+  }
   let n = 0
   for (const line of String(diff).split('\n')) {
     let m
     if (line.startsWith('diff --git ')) {
       const header = line.slice('diff --git '.length)
-      let quoted = false
-      let escaped = false
       file = null
       fileHeader = false
-      for (let i = 0; i < header.length; i++) {
-        const ch = header[i]
-        if (escaped) escaped = false
-        else if (quoted && ch === '\\') escaped = true
-        else if (ch === '"') quoted = !quoted
-        else if (!quoted && ch === ' ' && (header.startsWith('b/', i + 1) || header.startsWith('"b/', i + 1))) {
-          file = gitPath(header.slice(i + 1))
-          if (!files.has(file)) files.set(file, new Map())
-          break
-        }
-      }
-    }
-    // git ends the line with a tab when the name has a space (a tab inside a name is quoted as \t).
-    else if ((m = /^\+\+\+ (.*?)\t?$/.exec(line)) && !fileHeader) {
+      const middle = Math.floor(header.length / 2)
+      const from = gitPath(header.slice(0, middle)).replace(/^a\//, '')
+      const to = gitPath(header.slice(middle + 1))
+      if (header[middle] === ' ' && from === to) setFile(to)
+    } else if (line.startsWith('rename to ') || line.startsWith('copy to ')) {
+      setFile(gitPath(line.slice(line.indexOf('to ') + 3)))
+    } else if ((m = /^\+\+\+ (.*?)\t?$/.exec(line)) && !fileHeader) {
+      // Git ends the line with a tab when the name has a space (a tab inside a name is quoted as \t).
       fileHeader = true
       const p = gitPath(m[1])
       if (p === '/dev/null') {
         if (file) files.delete(file)
         file = null
-      } else {
-        if (file && file !== p) files.delete(file)
-        file = p
-        if (!files.has(file)) files.set(file, new Map())
-      }
+      } else setFile(p)
     } else if ((m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line))) n = +m[1]
     else if (file && line.startsWith('+')) files.get(file).set(n++, line.slice(1))
     else if (file && line.startsWith(' ')) n++
