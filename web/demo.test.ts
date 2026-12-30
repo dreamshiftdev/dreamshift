@@ -142,8 +142,13 @@ test('demo To-dos labels, groups, delete and restore follow the server', () => {
   assert.equal(edited.name, 'Side quests');
   assert.equal(edited.color, '#123456');
   assert.equal((post(s, '/api/issues/groups', { name: 'Apis' }).body as { key: string }).key, 'API2');
+  const inIg2 = s.issues.filter((i) => i.group === 'ig2').map((i) => i.id);
   handle(s, 'DELETE', '/api/issues/groups/ig2', null, NOW);
   assert.ok(s.issues.every((i) => i.group !== 'ig2'));
+  // Undo: the same group back, its to-dos in it.
+  assert.equal((post(s, '/api/issues/restore', { group: 'ig2' }).body as { id: string }).id, 'ig2');
+  assert.deepEqual(s.issues.filter((i) => i.group === 'ig2').map((i) => i.id), inIg2);
+  handle(s, 'DELETE', '/api/issues/groups/ig2', null, NOW);
 
   assert.equal(handle(s, 'DELETE', '/api/issues/i-CO-12', null, NOW).status, 200);
   assert.ok(s.issues.every((i) => i.id !== 'i-CO-12'));
@@ -168,4 +173,15 @@ test('the demo and practice start directly as Dreamshift without showing the reb
   const me = get(s, '/api/me') as { brandRevealed?: boolean };
   assert.equal(settings.brandRevealed, true);
   assert.equal(me.brandRevealed, true);
+});
+
+test('creating and renaming to-do groups persists in demo state with distinct ids', () => {
+  const s = seed(NOW);
+  const gA = post(s, '/api/todos/groups', { name: 'Errands' }).body as { id: string; name: string };
+  const gB = post(s, '/api/todos/groups', { name: 'Travel' }).body as { id: string; name: string };
+  assert.notEqual(gA.id, gB.id);
+  assert.ok((get(s, '/api/todos') as { groups: { id: string }[] }).groups.some((g) => g.id === gB.id));
+  post(s, `/api/todos/groups/${gB.id}`, { name: 'Trips', color: '#10b981' });
+  assert.equal(s.todoGroups.find((g) => g.id === gB.id)?.name, 'Trips');
+  assert.equal(s.todoGroups.find((g) => g.id === gB.id)?.color, '#10b981');
 });

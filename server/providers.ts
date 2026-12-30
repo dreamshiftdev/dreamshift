@@ -9,6 +9,7 @@
 // Multiplayer: keys are per person, in the token store (secrets/providers/<person>/<NAME>, tokenstore.ts); the person
 // sets them in the app. A session of that person gets the key as a secret through the run-as wrapper (providerSecrets).
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,13 +36,13 @@ import { AGENT_SIGNED_OUT } from './turnfailure.ts';
 import { openModel } from './openmodels.ts';
 import { displayName, learnNames } from './modelnames.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { kitBin, kitCommandLine, kitDir, kitLink } from './kitcmd.ts';
 import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe, recheckProbe } from './acpprobe.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
-import { isLocalHost } from './localhosts.ts';
+import { isLocalNetwork } from '../kit/lib/localaddr.mjs';
 export type { Engine } from './engines.ts';
 export type Kind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'acp' | 'ollama' | 'lmstudio' | 'anthropic';
 export type Provider = {
@@ -104,7 +105,7 @@ export type ProviderStatus = Provider & {
   ready: boolean;
   status: string;
   keyCommand?: string;
-  /** The first sign-in command (older clients); `loginMethods` has every way to sign in. */
+  /** The first sign-in command (older clients); `loginMethods` has every way to sign in. COMPAT-UNTIL 2027-07-05: clients without loginMethods */
   loginCommand?: string;
   /** Every way this provider signs in, best first (loginmethods.ts; the add-provider wizard). */
   loginMethods: LoginMethod[];
@@ -257,26 +258,11 @@ export function inferProvider(model: unknown, fallback: string, providers: Provi
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/;
 const HTTPS = /^https:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/i;
 
-/** A host on this computer or the person's own networks: what the server browser keeps local (isLocalHost in
- *  localhosts.ts: loopback, private ranges, 100.64.0.0/10, localhost, .local), also written IPv4-mapped, and besides
- *  link-local 169.254.0.0/16, IPv6 unique local and link-local, .lan, .internal, .home.arpa names, and *.ts.net (a VPN of
- *  the person's own, e.g. a model server on their tailnet; not how Dreamshift is reached). */
+/** A host on this computer or the person's own networks: isLocalNetwork (kit/lib/localaddr.mjs), and besides *.ts.net
+ *  (a VPN of the person's own, e.g. a model server on their tailnet; not how Dreamshift is reached, and not a local
+ *  network for the server browser or a webhook: a tailnet name can be public through Funnel). */
 export function nearHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
-  const v4 = mappedV4(h) ?? h;
-  if (isLocalHost(v4) || /^[a-z0-9.-]+\.(lan|internal|home\.arpa|ts\.net)$/.test(h) || /^169\.254\.\d{1,3}\.\d{1,3}$/.test(v4)) return true;
-  // Unique local fc00::/7, link-local fe80::/10.
-  return /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h);
-}
-
-/** The IPv4 address of an IPv4-mapped IPv6 one: ::ffff:a.b.c.d, or as the URL parser writes it, ::ffff:7f00:1. */
-function mappedV4(h: string): string | null {
-  const dotted = h.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
-  if (dotted) return dotted[1];
-  const hex = h.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (!hex) return null;
-  const [hi, lo] = [parseInt(hex[1], 16), parseInt(hex[2], 16)];
-  return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  return isLocalNetwork(host) || /^[a-z0-9.-]+\.ts\.net$/.test(host.toLowerCase().replace(/\.$/, ''));
 }
 /** Is this address on this computer or the person's own networks? Only there a custom endpoint goes without a key by itself. */
 export function nearAddress(url: string): boolean {
@@ -373,10 +359,7 @@ function lastAccountNumber(kind: string, list: Provider[], removing = false): nu
   const file = path.join(DATA_DIR, `last-${kind}-account`);
   const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : 1;
   const last = Math.max(saved, ...accountsOf(kind, list).map((p) => p.id === kind ? 1 : Number(p.id.slice(kind.length + 1))));
-  if (removing && last > saved) {
-    fs.writeFileSync(file + '.tmp', String(last));
-    fs.renameSync(file + '.tmp', file);
-  }
+  if (removing && last > saved) writeFileAtomic(file, String(last));
   return last;
 }
 
@@ -900,6 +883,7 @@ export function parseCodexRateLimits(raw: unknown): UsageWindow[] {
   };
   const out: UsageWindow[] = [];
   const seen = new Set<string>();
+  const hasCodex = entries.some(([x]) => x === 'codex');
   for (const [id, snap] of entries) {
     if (!snap || typeof snap !== 'object') continue;
     const rawName = typeof snap.limitName === 'string' && snap.limitName.trim() ? snap.limitName.trim() : '';
@@ -913,7 +897,7 @@ export function parseCodexRateLimits(raw: unknown): UsageWindow[] {
       const k = `${group}\u0000${window}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      out.push({ group, window, pct: Math.max(0, Math.min(100, Math.round(w.usedPercent))), resetsAt: toMs(w.resetsAt) });
+      out.push({ group, window, pct: Math.max(0, Math.min(100, Math.round(w.usedPercent))), resetsAt: toMs(w.resetsAt), ...(id !== 'codex' && hasCodex ? { oneModel: true } : {}) });
     }
   }
   return out;
@@ -1075,14 +1059,36 @@ export async function renewCodexLogin(person: string | null | undefined, account
 /** One model of Codex's `model/list` (app-server protocol v2 `Model`, Codex 0.174): the fields Dreamshift reads. */
 type CodexListed = TierModel & { supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
 
+/** The first answer from a signed-in account; with none signed in, the first list there is. Pure, tested. */
+export async function firstSignedInModels<S, M>(sources: S[], read: (source: S) => Promise<{ signedIn: boolean; models: M[] }>): Promise<M[]> {
+  let builtIn: M[] = [];
+  for (const source of sources) {
+    const { signedIn, models } = await read(source).catch(() => ({ signedIn: false, models: [] as M[] }));
+    if (signedIn && models.length) return models;
+    if (!builtIn.length) builtIn = models;
+  }
+  return builtIn;
+}
+
+/** The models of Codex provider `p`: its own sign-in first, then the further accounts in the person's order. A
+ *  signed-out Codex still answers `model/list`, with the list built into the CLI (retired models included), so that
+ *  answer only stands when no account is signed in. */
+function codexGroupModels(p: Provider, person: string | null | undefined): Promise<CodexListed[]> {
+  const accounts = [p, ...orderedAccountsOf(p.id, person).filter((a) => a.id !== p.id)];
+  const sources = accounts.flatMap((a) => (person === undefined ? [codexLister()] : credentialSources(a, person)).map((who) => ({ who, account: accountOf(a) })));
+  return firstSignedInModels(sources, async ({ who, account }) => (who === undefined ? { signedIn: false, models: [] } : codexModelList(who, account)));
+}
+
 /** Codex's own model list (`model/list`, as the person): ids with their description, the default, and what each model
- *  lets the person set (reasoning levels, service tiers; codexOptions). Empty when it does not answer. */
-async function codexModelList(person: string | null | undefined, account?: string): Promise<CodexListed[]> {
+ *  lets the person set (reasoning levels, service tiers; codexOptions), and whether that Codex is signed in. No models
+ *  when it does not answer. */
+async function codexModelList(person: string | null | undefined, account?: string): Promise<{ signedIn: boolean; models: CodexListed[] }> {
   const bin = codexCli();
-  if (!bin) return [];
+  if (!bin) return { signedIn: false, models: [] };
   type Raw = { id?: unknown; displayName?: unknown; description?: unknown; isDefault?: unknown; hidden?: unknown; supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
-  const raw = (await codexRpc(bin, person, 'model/list', 8_000, account)) as { data?: Raw[] } | null | undefined;
-  return (raw?.data ?? [])
+  const [identity, listed] = await codexRequests(bin, person, ['account/read', 'model/list'], 8_000, account);
+  const signedIn = !!(identity as { account?: unknown } | null | undefined)?.account;
+  const models = ((listed as { data?: Raw[] } | null | undefined)?.data ?? [])
     .filter((m) => typeof m.id === 'string' && m.hidden !== true)
     .map((m) => ({
       id: m.id as string,
@@ -1094,6 +1100,7 @@ async function codexModelList(person: string | null | undefined, account?: strin
       serviceTiers: m.serviceTiers,
       additionalSpeedTiers: m.additionalSpeedTiers,
     }));
+  return { signedIn, models };
 }
 
 /** Whose Codex lists the models for everyone (`providerModels` has no person; the list is the same for everyone of a
@@ -1118,10 +1125,7 @@ export async function tierModelsFor(p: Provider, person: string | null | undefin
   if (hit && Date.now() - hit.at < 30 * 60_000) return hit.tiers;
   let list: TierModel[] = [];
   if (p.kind === 'codex') {
-    for (const who of credentialSources(p, person)) {
-      list = await codexModelList(who, accountOf(p)).catch(() => []);
-      if (list.length) break;
-    }
+    list = await codexGroupModels(p, person);
   } else if (p.kind === 'antigravity') {
     let cat: AgyCatalog = { models: [], current: null };
     for (const who of credentialSources(p, person)) {
@@ -1663,6 +1667,7 @@ export async function providerModels(p: Provider, person?: string | null): Promi
   if (DEMO && p.kind === 'ollama' && !ids.length) ids.push('qwen3-coder:30b', 'gpt-oss:20b', 'llama3.2:3b');
   if (DEMO && p.kind === 'lmstudio' && !ids.length) ids.push('qwen3-coder-30b', 'gpt-oss-20b');
   let agyList: AgyCatalog | undefined;
+  let unread = false;
   try {
     if (p.kind === 'acp') {
       // What the credential's sessions reported (the status probe, every turn): the shared source's list when that
@@ -1701,6 +1706,7 @@ export async function providerModels(p: Provider, person?: string | null): Promi
     }
   } catch {
     // offline or not running: only the favourites
+    unread = true;
   }
   // Codex: its live list with each model's options (favourites first); only the favourites when it does not answer.
   let codexListed: CodexListed[] = [];
@@ -1712,12 +1718,7 @@ export async function providerModels(p: Provider, person?: string | null): Promi
     ] as CodexListed[];
   if (p.kind === 'codex' && DEMO) ids.push(...codexListed.map((m) => m.id));
   if (p.kind === 'codex' && !DEMO) {
-    const whos = person === undefined ? [codexLister()] : credentialSources(p, person);
-    for (const who of whos) {
-      if (who === undefined) continue;
-      codexListed = await codexModelList(who, accountOf(p)).catch(() => []);
-      if (codexListed.length) break;
-    }
+    codexListed = await codexGroupModels(p, person);
     ids.push(...codexListed.map((m) => m.id));
   }
   if (p.kind === 'antigravity' && ids.length) ids.splice(0, ids.length, ...ids.filter(isGoogleModel));
@@ -1746,9 +1747,9 @@ export async function providerModels(p: Provider, person?: string | null): Promi
     const named = p.kind === 'acp' && !id && resolved && ids.includes(resolved) ? `Default (${label})` : label; // i18n-ignore: a model's name
     return { provider: p.id, id, ...(id === defaultId && id ? { isDefault: true } : {}), label: named, ...(options?.length ? { options } : {}) };
   });
-  // A Codex list that did not answer is kept for 30 s only (MODELS_EMPTY_MS): with the usual 5 minutes, one slow start of
+  // A list that did not answer is kept for 30 s only (MODELS_EMPTY_MS): with the usual 5 minutes, one slow start of
   // Codex left every picker with only "Default model" for that long.
-  const emptyList = !DEMO && ((p.kind === 'codex' && !codexListed.length) || (p.kind === 'antigravity' && !models.length));
+  const emptyList = !DEMO && (unread || (p.kind === 'codex' && !codexListed.length) || (p.kind === 'antigravity' && !models.length));
   modelCache.set(cacheKey, { at: emptyList ? Date.now() - (MODELS_CACHE_MS - MODELS_EMPTY_MS) : Date.now(), models });
   return models;
 }

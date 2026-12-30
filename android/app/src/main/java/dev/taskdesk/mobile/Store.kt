@@ -102,6 +102,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     private var lastPage: List<ChatEvent> = emptyList()
     private var lastPageOlder = 0
     private var lastPageFrom: String? = null
+    /** How many rows the last polled page had as the server sent it: deltas add onto it up to ChatDelta.MAX_GROWTH. */
+    private var lastPageBase = 0
     /** Which chat and fold mode the pages above are of ("<id>|<folded>"): another one starts again from its page. */
     private var chatPagingKey: String? = null
     private fun resetPaging() {
@@ -113,6 +115,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         lastPage = emptyList()
         lastPageOlder = 0
         lastPageFrom = null
+        lastPageBase = 0
         chatPagingKey = null
     }
     /** The open chat's first load failed with nothing cached: shown in place of placeholders with Try again (#1417). */
@@ -121,7 +124,11 @@ class Store(app: Application) : AndroidViewModel(app) {
     private var chatLoadGen = 0
     val sending = MutableStateFlow(false)
     /** The note after a decision (the iPhone's toast): what happened, Undo where the action has one, Next task. */
-    val toast = MutableStateFlow<Toast?>(null)
+    val toast = MutableStateFlow<Toast?>(null).also { t ->
+        // An action the chat's owner has to allow first (a teammate's answer, next step, Resume, side chat, …): the
+        // server's text, from every answer (Api, Held.kt), the same on the web and the iPhone.
+        viewModelScope.launch { Held.notices.collect { t.value = Toast(it) } }
+    }
     val folders = MutableStateFlow<List<Folder>>(emptyList())
     val places = MutableStateFlow<List<Place>>(emptyList())
     /** The Dreamshift did not answer the last read: the app shows what it has and sends nothing (view only, like the iPhone). */
@@ -275,6 +282,10 @@ class Store(app: Application) : AndroidViewModel(app) {
      *  ("<id>|<folded>") and the ETag of the server's events the chat shows. The poll sends it and mostly gets a 304:
      *  nothing downloaded, decoded or set, so nothing in the chat recomposes. */
     private var chatEtag: Pair<String, String>? = null
+    /** The version of the server's chat the open chat shows ("<id>|<folded>" and server eventsVersion, from the last page
+     *  or delta): the poll asks only for what changed since (`since`, ChatDelta). Null: the next poll loads the page (a
+     *  local change, a fold mode switch, a page grown by more than ChatDelta.MAX_GROWTH rows, a server from before versions). */
+    private var chatVersion: Pair<String, String>? = null
     /** Counts the chat's local changes: a load that started before one must not bring its ETag back. */
     private var localGen = 0
     /** A change to the open chat the server does not have yet (a copy from the cache, a pick, a close, a new task's
@@ -282,6 +293,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     private fun localEvents(list: List<ChatEvent>) {
         events.value = list
         chatEtag = null
+        chatVersion = null
         localGen++
     }
     private fun setPendingPick(taskId: String, stackId: String, cardId: String, pick: Stacks.PendingPick?) {
@@ -323,6 +335,20 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The waiting priority tasks at the last read (null before the first one) and the stays put off with Later. */
     private var headsUpKeys: Set<String>? = null
     private val headsUpLater = mutableSetOf<String>()
+    /** The banner's quick answer has text or focus: a newer priority task waits until it does not. */
+    private var headsUpTyping = false
+
+    fun setHeadsUpTyping(on: Boolean) {
+        if (headsUpTyping == on) return
+        headsUpTyping = on
+        if (!on && headsUpKeys != null) updateHeadsUp(tasks.value)
+    }
+
+    private fun updateHeadsUp(list: List<TaskItem>) {
+        val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble(), headsUpTyping)
+        headsUpKeys = hu.keys
+        headsUp.value = hu.show
+    }
 
     fun setSegment(s: Segment) { _segment.value = s }
 
@@ -453,8 +479,9 @@ class Store(app: Application) : AndroidViewModel(app) {
     ) {
         val groupBy get() = if (board) boardGrouping else listGrouping
     }
-    /** `why` and `projectId`: a new task that did not start (`waitingDrafts`), with its error and project. */
-    data class Shared(val text: String, val uris: List<Uri>, val why: String? = null, val projectId: String? = null)
+    /** `why`, `projectId`, `folder` and `place`: a new task that did not start (`waitingDrafts`), with its error, project,
+     *  folder and place, as the web's draft keeps them (web/newdraft.ts). */
+    data class Shared(val text: String, val uris: List<Uri>, val why: String? = null, val projectId: String? = null, val folder: String? = null, val place: String? = null)
     /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
     data class BugAsk(val task: String?, val offer: String?, val at: Long = System.currentTimeMillis())
     /** `shot`: the JPEG taken before the sheet opened; `summary`: the offered report's error. */
@@ -766,6 +793,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             TextOutbox.reload(ctx)
             chatReadAt.clear()
             keptChats.clear()
+            // The agent texts streamed from the old server (or person).
+            AgentText.resetAll()
             vault.switched()
             // The node of another network stops when the next one starts (MeshNode.ensure); without one it stops here.
             if (stopMesh && old?.mesh != null && next?.mesh == null) viewModelScope.launch { MeshNode.stop() }
@@ -818,6 +847,13 @@ class Store(app: Application) : AndroidViewModel(app) {
         id?.takeIf { it !in starting }?.let { i -> tasks.value.firstOrNull { it.id == i }?.let { markSeen(it, false) } }
         if (id != null && headsUp.value?.id == id) headsUp.value = null
         localEvents(id?.let { applyingStackLocal(it, cache.events(it)) }.orEmpty())
+        if (id != null) {
+            // The agent's text as it writes (the push stream's `?task=`, AgentText): an end that comes after the load
+            // with the message checks the chat's events at once.
+            val live = AgentText.of(id)
+            live.onEnd = { viewModelScope.launch { if (openTask.value == id) live.settle(events.value) } }
+            stream.watch(id, pairing.value)
+        }
         refresh()
     }
 
@@ -929,6 +965,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         lastPage = page
         lastPageOlder = older
         lastPageFrom = from
+        lastPageBase = page.size
         chatCarried = ChatPaging.carried(page, from).mapTo(HashSet()) { it.id }
         val joined = if (chatEarlier) ChatPaging.join(chatServer, page, from, carriedBefore) else null
         if (joined != null) chatServer = joined
@@ -939,6 +976,19 @@ class Store(app: Application) : AndroidViewModel(app) {
             chatEarlierFrom = from
         }
         return chatServer
+    }
+
+    /** A delta (`since`) onto the open chat's server events and onto the last polled page (what the cache keeps and the
+     *  older pages go back to), by the web's rules (ChatDelta, web/chatload.ts applyDelta). Null: the page must load
+     *  again (a change inside a folded turn, or the pages are not this chat's). */
+    private fun takeDelta(key: String, d: dev.taskdesk.mobile.api.ChatPage.Poll.Delta): List<ChatEvent>? {
+        if (chatPagingKey != key) return null
+        val shown = ChatDelta.apply(chatServer, d.events, d.removed, ChatDelta.start(chatServer, chatEarlierFrom)) ?: return null
+        val page = if (chatEarlier) ChatDelta.apply(lastPage, d.events, d.removed, ChatDelta.start(lastPage, lastPageFrom)) ?: return null else shown
+        chatServer = shown
+        lastPage = page
+        chatCarried = ChatPaging.carried(page, lastPageFrom).mapTo(HashSet()) { it.id }
+        return shown
     }
 
     /** The open chat's next older page, as the person scrolls up to the top of what is loaded (ChatScreen): one page
@@ -961,6 +1011,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 // The older pages went again meanwhile (a poll could not join), or the run moved past where this page
                 // was asked: it no longer fits in front of what is shown.
                 if (chatServer.none { it.id == before }) return@launch
+                // COMPAT-UNTIL 2027-07-12: servers before older pages (they ignore `before`)
                 // A server from before older pages answers its end page again (it ignores `before`): no older pages
                 // come from it (as on the iPhone).
                 if (page.any { it.id == before }) { chatOlder.value = 0; return@launch }
@@ -984,12 +1035,16 @@ class Store(app: Application) : AndroidViewModel(app) {
         val gen = chatLoadGen
         val key = chatPagingKey ?: return
         val folded = wantFolded()
+        val pageAtStart = lastPage
+        val carriedAtStart = chatCarried
         chatEarlierLoading = true
         viewModelScope.launch {
             try {
                 val whole = runCatching { Api(p).events(id, folded, etag = null, limit = null).events }.getOrNull() ?: return@launch
                 if (pairing.value != p || gen != chatLoadGen || openTask.value != id || chatPagingKey != key) return@launch
-                chatServer = whole
+                // A poll may already have shown a newer reply. Keep that end page, or leave it alone if there is a gap.
+                chatServer = if (lastPage == pageAtStart) whole
+                    else ChatPaging.join(whole, lastPage, lastPageFrom, carriedAtStart) ?: return@launch
                 chatEarlier = true
                 chatOlder.value = 0
                 chatEarlierFrom = null
@@ -1019,6 +1074,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (openTask.value == null) return
         chatLoadGen++
         chatEtag = null
+        chatVersion = null
         resetPaging()
         chatLoadError.value = null
         chatLoggedError = null
@@ -1149,7 +1205,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         reportedTimeZone = report
         timeZoneReport = viewModelScope.launch {
             val failure = runCatching { api.setTimeZone(id) }.exceptionOrNull()
-            // Older servers do not have the route (404). Retry only other errors. Remove after 2027-06-30 (iOS Store.swift too).
+            // Older servers do not have the route (404). Retry only other errors. COMPAT-UNTIL 2027-07-01: servers without the route (iOS Store.swift too)
             if (failure != null && (failure as? ApiException)?.code != 404 && reportedTimeZone == report) reportedTimeZone = null
         }
     }
@@ -1188,9 +1244,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         // Archived tasks stay only when this run loaded them in pages (an old saved list may have stale ones).
         val list = TaskListMerge.loaded(if (archiveStarted) tasks.value.filter { it.id !in starting } else emptyList(), got)
         tasks.value = ReadMark.onTop(withStarting(list), readMarks, answeredAt)
-        val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble())
-        headsUpKeys = hu.keys
-        headsUp.value = hu.show
+        updateHeadsUp(list)
         prefetch(p, got)
         // The ETag goes with the saved list only when that list is exactly the server's (no archive pages in it).
         saveTasksOffMain(p, list, etag.takeIf { !archiveStarted && !p.isDemo })
@@ -1254,11 +1308,39 @@ class Store(app: Application) : AndroidViewModel(app) {
                 // The ETag only once the chat shows the server's events in this fold mode (a cached copy has none).
                 val etagKey = "$id|$wantFolded"
                 val sentEtag = chatEtag?.takeIf { it.first == etagKey && chatLoaded.value }?.second
+                // Only what changed since the server's chat the app shows (its version, ChatDelta); a server that does
+                // not know `since` answers the page as before. A Bot's page was ~0.2 MB gzipped at every line it wrote.
+                val sentSince = chatVersion?.takeIf { it.first == etagKey && chatLoaded.value && chatPagingKey == etagKey }?.second
                 val startedLocal = localGen
                 val chatAt = System.currentTimeMillis()
                 // Always only the chat's end, also with older pages loaded: a changed page joins onto them (takePage).
-                val got = try { api.events(id, wantFolded, sentEtag, ChatPage.SIZE) } catch (e: ApiException) { if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) null else throw e }
-                // 304: the chat did not change; nothing to decode or set (chatLoaded is already true with an ETag).
+                val first = try { api.chatPoll(id, wantFolded, sentEtag, ChatPage.SIZE, sentSince) } catch (e: ApiException) { if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) null else throw e }
+                // A delta goes onto the chat's rows at once; one that cannot (a change inside a folded turn, another chat
+                // open now) or a reset (the server restarted) loads the page at once.
+                // Only while this chat is still the open one: an answer for a chat closed meanwhile changes nothing and
+                // asks for nothing more.
+                val current = gen == chatLoadGen && openTask.value == id && pairing.value == p
+                val firstDelta = first?.first as? ChatPage.Poll.Delta
+                val rows = firstDelta?.takeIf { current }?.let { takeDelta(etagKey, it) }
+                val needPage = current && ((firstDelta != null && rows == null) || first?.first is ChatPage.Poll.Reset)
+                if (needPage) chatVersion = null
+                val answer = if (needPage) api.chatPoll(id, wantFolded, null, ChatPage.SIZE, null) else first
+                val delta = if (needPage) null else firstDelta
+                val deltaRows = if (needPage) null else rows
+                val polled = answer?.first as? ChatPage.Poll.Page
+                val got = when {
+                    answer == null -> null
+                    polled != null -> Api.ChatPageResult(polled.page.events, answer.second, polled.page.older, polled.page.from, polled.page.version)
+                    // A delta has no ETag of its own: the last page's stays (an older server's 304 still needs it).
+                    delta != null && deltaRows != null -> {
+                        val changed = delta.events.isNotEmpty() || delta.removed.isNotEmpty()
+                        Api.ChatPageResult(if (changed) deltaRows else null, chatEtag?.second, lastPageOlder, lastPageFrom, delta.version)
+                    }
+                    else -> Api.ChatPageResult(null, answer.second, 0, null)
+                }
+                // Nothing changed since that version: the chat stays, the version moves on.
+                if (delta != null && deltaRows != null && got?.events == null) chatVersion = delta.version?.takeIf { startedLocal == localGen }?.let { etagKey to it }
+                // 304 (or nothing changed): nothing to decode or set (chatLoaded is already true with an ETag).
                 val ev = got?.events
                 if (got != null && pairing.value == p) {
                     // Kept messages whose copy the chat shows leave the outbox, before they could go again (resendKept).
@@ -1274,14 +1356,20 @@ class Store(app: Application) : AndroidViewModel(app) {
                                 pendingPicks = if (pruned.isEmpty()) pendingPicks - key else pendingPicks + (key to pruned)
                             }
                         }
-                        events.value = applyingStackLocal(id, takePage(etagKey, ev, got?.older ?: 0, got?.from))
-                        chatEtag = got?.etag?.takeIf { startedLocal == localGen }?.let { etagKey to it }
+                        events.value = applyingStackLocal(id, if (delta != null) ev else takePage(etagKey, ev, got?.older ?: 0, got?.from))
+                        // Grown by deltas by more than a page: the next poll loads the page again.
+                        val grown = lastPage.size - lastPageBase > ChatDelta.MAX_GROWTH
+                        chatEtag = got?.etag?.takeIf { startedLocal == localGen && !grown }?.let { etagKey to it }
+                        chatVersion = got?.version?.takeIf { startedLocal == localGen && !grown }?.let { etagKey to it }
                         chatLoaded.value = true
                         chatLoadError.value = null
                         chatLoggedError = null
-                        saveEventsOffMain(p, id, ev)
+                        saveEventsOffMain(p, id, if (delta != null) lastPage else ev)
                     }
                 }
+                // The agent's text on its way goes once the chat shows its message (or this load began after its end);
+                // in the same pass as the events, so the message takes the bubble's place without a flash.
+                if (got != null && pairing.value == p && gen == chatLoadGen && openTask.value == id) AgentText.of(id).settle(events.value, chatAt)
             }
             // The reads worked: an error line an earlier read left goes (it stayed until the app restarted, #1106).
             error.value = NewTaskRules.afterGoodRead(error.value, readError)
@@ -1604,21 +1692,18 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return null
         // The chat's end is enough (the server brings the newest question along); a Bot's whole chat was 100 MB.
         val evs = runCatching { Api(p).events(taskId, limit = ChatPage.TAIL) }.getOrNull() ?: return null
-        for (i in evs.lastIndex downTo 0) {
-            val e = evs[i]
-            if (e.kind == "ask" && e.answered != true && e.closed == null) return e.id to e.question
-            if (e.kind == "done" || e.kind == "error") return null
-        }
-        return null
+        return Cards.peekAsk(evs)?.let { it.id to it.question }
     }
 
     /** Sends a quick answer directly from the priority heads-up banner (web/Peek.tsx). */
     suspend fun quickAnswer(t: TaskItem, text: String, askId: String): String? {
         val p = pairing.value ?: return tr("Offline")
         return try {
-            Api(p).reply(t.id, text, mode = "continue", askId = askId)
+            val api = Api(p)
+            api.reply(t.id, text, mode = "continue", askId = askId)
             laterHeadsUp()
-            toast.value = Toast(tr("Sent to {title}.", "title" to t.title))
+            // Held for the owner's OK: its text shows as the toast (Held) instead.
+            if (api.held == null) toast.value = Toast(tr("Sent to {title}.", "title" to t.title))
             refresh()
             null
         } catch (e: Exception) {
@@ -1639,6 +1724,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             // Their names and logos for the picker's tabs.
             if (providers.value.isEmpty()) runCatching { providers.value = Api(p).providers() }
         }
+        // COMPAT-UNTIL 2027-07-12: older servers without the favourites route
         // An older server has no favourites route: the picker works without them.
         viewModelScope.launch { runCatching { favorites.value = Api(p).favorites() } }
     }
@@ -1763,7 +1849,10 @@ class Store(app: Application) : AndroidViewModel(app) {
         toast.value = Toast(tr("Saved"), undo = { todoCall { it.editTodoGroup(g.id, g.name, g.color) } })
     }
 
-    fun deleteTodoGroup(id: String) = todoCall { it.deleteTodoGroup(id) }
+    fun deleteTodoGroup(g: dev.taskdesk.mobile.api.TodoGroup) = todoCall { api ->
+        api.deleteTodoGroup(g.id)
+        toast.value = Toast(tr("Removed the group “{name}”", "name" to g.name), undo = { todoCall { it.restoreIssueGroup(g.id) } })
+    }
 
     /** The to-do being handed to an agent right now (its row's key or its issue's id; one at a time). */
     val handingTodo = MutableStateFlow<String?>(null)
@@ -1802,7 +1891,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 if (issues.value != null) readIssues(api)
                 setTab(Tab.TASKS)
                 open(t.id)
-                newChatMade(tr("Handed “{text}” to an agent", "text" to NewChatUndo.clip(text, 40)), t.id) {
+                newChatMade(tr("Handed “{text}” to an agent", "text" to UndoText.clip(text, 40)), t.id) {
                     viewModelScope.launch { runCatching { todos.value = api.todos() }; if (issues.value != null) readIssues(api) }
                 }
             } catch (ex: Exception) {
@@ -1951,18 +2040,19 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** A new to-do (the + button). */
-    fun addIssue(body: Map<String, Any?>) {
-        val p = pairing.value ?: return
-        if (offline.value) return
+    /** A new to-do (the + button); `done` gets null once it is added, else why not (the new to-do page shows it and stays open). */
+    fun addIssue(body: Map<String, Any?>, done: (String?) -> Unit) {
+        val p = pairing.value ?: return done(tr("Not added"))
+        if (offline.value) return done(tr("Not added"))
         viewModelScope.launch {
             val api = Api(p)
             try {
                 val i = api.addIssue(body)
+                done(null)
                 readIssues(api)
                 issueUndo(api, if (body["tidy"] == true) tr("{key} added: an agent files and labels it", "key" to i.key) else tr("{key} added", "key" to i.key)) { api.deleteIssue(i.id) }
             } catch (e: Exception) {
-                toast.value = Toast(e.message ?: tr("Not added"))
+                done(e.message ?: tr("Not added"))
             }
         }
     }
@@ -1985,13 +2075,15 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun nextNeedsYou(after: String?): String? =
         TeamRule.filter(tasks.value, whoNow, viewer).filter { it.id != after && ViewRule.viewOf(it) == View.INPUT && ViewRule.needsYou(it) }.minByOrNull { it.updatedAt }?.id
 
-    /** Runs one call for the task and reads the task again. false: it failed (the error shows). */
+    /** Runs one call for the task and reads the task again. false: it failed (the error shows), or it waits for the
+     *  chat owner's OK (Held: its text shows as the toast, not the caller's "Sent"). */
     private suspend fun call(block: suspend (Api) -> Unit): Boolean {
         val p = pairing.value ?: return false
+        val api = Api(p)
         return try {
-            block(Api(p))
+            block(api)
             refreshNow()
-            true
+            api.held == null
         } catch (e: ApiException) {
             error.value = if (e.code == 403) e.message.takeUnless { it.isNullOrBlank() } ?: tr("Only the owner can do this.") else e.message
             false
@@ -2026,11 +2118,13 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun botAction(id: String, name: String, body: Map<String, Any?>, done: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             var answer: String? = null
-            val ok = call { answer = it.action(id, name, body) }
+            var held = false
+            val ok = call { answer = it.action(id, name, body); held = it.held != null }
             if (ok) readBots()
             // A higher budget an agent asked for is only a card (server routes/tasks.ts `budgetAsked`): say so.
             if (ok) BotRules.budgetAsked(answer)?.let { toast.value = Toast(it) }
-            done(ok)
+            // Held for the owner's OK: taken (its text shows), so the sheet clears what was sent.
+            done(ok || held)
         }
     }
 
@@ -2125,6 +2219,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-pick", body, key = idempKey)
                 setPendingPick(id, stack.id, card.id, null)
+                // Held for the owner's OK: nothing decided yet, its text shows instead of "Decided".
+                if (reply.held) { done(Stacks.PickOutcome.ReconciledSame); return@launch }
                 patchStackLocal(id, stack.id, reply)
                 if (code == 409) {
                     val errMsg = reply.error ?: tr("Decided already.")
@@ -2175,6 +2271,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-ask", body)
+                if (reply.held) { done(true, null, false); return@launch }
                 patchStackLocal(id, stack.id, reply)
                 if (code == 409) done(false, reply.error ?: tr("Did not go through."), false)
                 else {
@@ -2195,6 +2292,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-undo", mapOf("stack" to stack.id, "card" to card.id))
                 setPendingPick(id, stack.id, card.id, null)
+                if (reply.held) { done(null, null); return@launch }
                 patchStackLocal(id, stack.id, reply)
                 if (code == 409) {
                     done(null, reply.error ?: tr("Did not go through."))
@@ -2250,6 +2348,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             try {
                 val (code, reply) = Api(p).stackAction(id, "stack-close", mapOf("stack" to stack.id))
+                if (reply.held) { closedStacks = closedStacks - (id to stack.id); return@launch }
                 if (code == 409) throw ApiException(409, reply.error ?: tr("Did not go through."))
                 patchStackLocal(id, stack.id, reply)
                 toast.value = Toast(tr("Closed {title}", "title" to title), undo = { stackReopen(id, stack) })
@@ -2524,6 +2623,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             var created: TaskItem? = null
             val ok = call { api ->
                 val result = if (eventId == null) api.action(id, "side") else api.action(id, "fork", mapOf("eventId" to eventId))
+                // Held for the owner's OK: no chat to open yet (its text shows as the toast).
+                if (api.held != null) return@call
                 val opened = dev.taskdesk.mobile.api.json.decodeFromString<ChatHistory.Opened>(result)
                 next = opened
                 created = runCatching { api.task(opened.newTaskId) }.getOrNull()
@@ -2541,11 +2642,14 @@ class Store(app: Application) : AndroidViewModel(app) {
             // Undo of a fork (the web's Z): the fork goes and the chat it came from opens again.
             if (eventId != null) {
                 val from = tasks.value.firstOrNull { it.id == id }?.title
-                newChatMade(tr("Forked {title}", "title" to NewChatUndo.quote(from)), chat.newTaskId) { if (openTask.value == null) open(id) }
+                newChatMade(tr("Forked {title}", "title" to UndoText.quote(from)), chat.newTaskId) { if (openTask.value == null) open(id) }
             } else {
                 // Undo of a side chat (the web's Z): it is archived and the chat it came from opens again.
                 val side = chat.newTaskId
-                toast.value = Toast(tr("Opened a side chat"), undo = { action(side, "archive") { if (openTask.value == side) open(id) } })
+                toast.value = undoToast(tr("Opened a side chat")) { api ->
+                    api.action(side, "archive")
+                    if (openTask.value == side) open(id)
+                }
             }
         }
     }
@@ -2606,9 +2710,34 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** Priority on for `minutes` (null: until turned off), or off (POST /api/tasks/<id>/priority). */
     fun setPriority(id: String, on: Boolean, minutes: Int? = null) {
-        val body: Map<String, Any?> = if (!on) mapOf("on" to false) else buildMap { put("on", true); if (minutes != null && minutes > 0) put("minutes", minutes) }
-        action(id, "priority", body) { toast.value = Toast(Priority.toast(on, minutes)) }
+        // Undo (the web's Z) puts back the priority before, with the time it had left (Priority.back).
+        val known = tasks.value.firstOrNull { it.id == id }
+        val was = known?.priority
+        // Off while it is off already changes nothing: no call, no Undo (the web's setPriority). Only for a chat the list
+        // has: one it does not have may well be on.
+        if (!on && known != null && !Priority.isOn(was, System.currentTimeMillis().toDouble())) { toast.value = Toast(Priority.toast(false, null)); return }
+        action(id, "priority", priorityBody(on, minutes)) {
+            // A chat the list does not have: its priority before is not known here, so no Undo rather than a wrong one.
+            if (known == null) { toast.value = Toast(Priority.toast(on, minutes)); return@action }
+            toast.value = undoToast(Priority.toast(on, minutes)) { api ->
+                val b = Priority.back(was, System.currentTimeMillis().toDouble())
+                api.action(id, "priority", priorityBody(b.on, b.minutes))
+            }
+        }
     }
+    private fun priorityBody(on: Boolean, minutes: Int?): Map<String, Any?> =
+        if (!on) mapOf("on" to false) else buildMap { put("on", true); if (minutes != null && minutes > 0) put("minutes", minutes) }
+
+    /** The toast of a change with Undo: Undo runs `back`; a failed one says "Can't undo: …" (like SettingsUndo's toast
+     *  and the web's Z), never the plain error. */
+    private fun undoToast(what: String, back: suspend (Api) -> Unit) = Toast(what, undo = {
+        viewModelScope.launch {
+            val p = pairing.value
+            // Every step here is a chat's: a 404 means the chat went.
+            val failed = UndoText.attempt(what, p != null, gone = tr("The chat is gone already.")) { back(Api(p!!)) }
+            if (failed == null) refreshNow() else { refresh(); toast.value = Toast(failed) }
+        }
+    })
 
     /** The banner's Later: hidden for this card; the task stays in Needs you. */
     fun laterHeadsUp() {
@@ -2664,12 +2793,13 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The waiting draft the open New task took (`loadNewTask`): it waits again when New task closes without Start. */
     private var took: Shared? = null
 
-    /** New task closed without Start (Back): the waiting draft it took waits again, first in the list, with the text and
-     *  files the box holds now (iPhone WaitingDraft.back, #3123). A cleared box drops it. The same text keeps its task id
-     *  through `keptIds` (#984). */
-    fun closeNewTask(text: String, files: List<Uri>) {
+    /** The place of the last chat started here (NewTaskRules.place's `last`). */
+    fun lastPlace(): String? = prefs.getString(LAST_PLACE, null)
+    /** New task closed without Start (Back): the waiting draft it took waits again, first in the list, as
+     *  NewTaskRules.back keeps it (web/draftback.cases.json, #3123). The same text keeps its task id through `keptIds` (#984). */
+    fun closeNewTask(box: NewTaskRules.Box) {
         val t = took
-        if (t != null && shared.value === t) NewTaskRules.back(t, text, files)?.let { waitingDrafts.value = listOf(it) + waitingDrafts.value }
+        if (t != null && shared.value === t) NewTaskRules.back(t, box)?.let { waitingDrafts.value = listOf(it) + waitingDrafts.value }
         took = null
         shared.value = null
     }
@@ -2803,6 +2933,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return
         if ((prompt.isBlank() && voice == null && files.isEmpty()) || (cwd.isBlank() && !incognito)) return
         val project = projectId?.takeIf { !incognito }
+        // The next New chat opens on this place (web `last-place`); incognito leaves no trace.
+        if (!incognito && !place.isNullOrBlank()) prefs.edit().putString(LAST_PLACE, place).apply()
         // Started: a start that fails adds its own draft to `waitingDrafts`, the one New task took does not come back.
         took = null
         if (voice != null) { newVoiceTask(prompt, files, voice, VoiceOutbox.NewTask(cwd, place, provider, model, project, incognito, traits), done); return }
@@ -2826,9 +2958,10 @@ class Store(app: Application) : AndroidViewModel(app) {
                 val made = api.newTask(Attachments.compose(text, paths), cwd, place, provider = provider, model = model, id = id, incognito = incognito, traits = traits, projectId = project, repeatCron = if (incognito) null else repeatCron, tz = if (incognito || repeatCron.isNullOrBlank()) null else tz)
                 starting.remove(id)
                 // Undo (the web's Z): the chat goes, its text and files come back into New chat.
-                newChatMade(tr("Started the new chat {title}", "title" to NewChatUndo.quote(made.title.ifBlank { text })), id) {
+                newChatMade(tr("Started the new chat {title}", "title" to UndoText.quote(made.title.ifBlank { text })), id) {
                     if (text.isEmpty() && files.isEmpty()) return@newChatMade
-                    waitingDrafts.value = listOf(Shared(prompt, files, null, project)) + waitingDrafts.value
+                    // With the place it started on, like the web's Undo (NewTaskRules.undoPlace); the folder goes, as there.
+                    waitingDrafts.value = listOf(Shared(prompt, files, null, project, place = NewTaskRules.undoPlace(place, incognito))) + waitingDrafts.value
                     newChatAgain.trySend(Unit)
                 }
                 refreshNow()
@@ -2840,7 +2973,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 if (openTask.value == id) open(null)
                 if (files.isEmpty()) keptIds[text] = id
                 val why = tr("The chat did not start: {error}", "error" to (e.message ?: tr("no answer.")))
-                waitingDrafts.value = waitingDrafts.value + Shared(prompt, files, why, project)
+                waitingDrafts.value = waitingDrafts.value + Shared(prompt, files, why, project, cwd.takeIf { !incognito }, NewTaskRules.undoPlace(place, incognito))
                 notStarted.value = NotStarted(why)
             }
         }
@@ -2912,10 +3045,20 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** Pin or unpin a task for me (POST /api/tasks/<id>/pin {on}); the list moves it at once. */
     fun setPin(t: TaskItem, on: Boolean) {
-        val who = viewer.person ?: ""
-        val pins = Pins.after(t, who, on, System.currentTimeMillis().toDouble())
+        pinHere(t, on)
+        // Undo (the web's Z) pins or unpins it again.
+        act(t.id, "pin", mapOf("on" to on)) { ok ->
+            if (!ok) return@act refresh()
+            toast.value = undoToast(if (on) tr("Pinned") else tr("Unpinned")) { api ->
+                tasks.value.firstOrNull { it.id == t.id }?.let { pinHere(it, !on) }
+                api.action(t.id, "pin", mapOf("on" to !on))
+            }
+        }
+    }
+    /** The pin shows at once; the next list load confirms it. */
+    private fun pinHere(t: TaskItem, on: Boolean) {
+        val pins = Pins.after(t, viewer.person ?: "", on, System.currentTimeMillis().toDouble())
         tasks.value = tasks.value.map { if (it.id == t.id) it.copy(pins = pins, pinned = null) else it }
-        act(t.id, "pin", mapOf("on" to on)) { ok -> if (ok) toast.value = Toast(if (on) tr("Pinned") else tr("Unpinned")) else refresh() }
     }
 
     /** Read marks on top of the server's list until it shows them, or for 15 s (ReadMark, markSeen). */
@@ -2952,8 +3095,10 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** One call of the chat (compact, place, send-now, cancel-queued, unremind, …); `done` says whether it went through. */
     fun act(id: String, name: String, body: Map<String, Any?> = emptyMap(), done: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val ok = call { it.action(id, name, body) }
-            done(ok)
+            var held = false
+            val ok = call { it.action(id, name, body); held = it.held != null }
+            // Held for the owner's OK: taken (its text shows), so the caller moves on as after a send.
+            done(ok || held)
             if (ok) refresh()
         }
     }
@@ -2990,6 +3135,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        private const val LAST_PLACE = "lastPlace"
         /** The phone listener's limit for one upload (server/mobile.ts UPLOAD_LIMIT). */
         const val MAX_UPLOAD = 50 * 1024 * 1024
         private val PRETTY = kotlinx.serialization.json.Json { prettyPrint = true }

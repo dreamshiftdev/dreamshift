@@ -15,7 +15,7 @@ import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { asideUrls, BOLD, BOLD_ITALIC, BOLD_UNDER, MD_IMAGE, ITALIC_STAR, ITALIC_UNDER, setAsideCode, MD_WEB_LINK, botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, unbold, type Channel, type InMsg } from './channels.ts';
 import { UI_LANGUAGES, serverTextIn } from '../web/i18n/server.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 /** The bot's command menu (setMyCommands); the app's other languages come from web/i18n/<language>/server.ts. */
 const TG_COMMANDS = [
@@ -315,6 +315,26 @@ async function update(person: string | null, token: string, u: TgUpdate) {
 // ---------- the adapter ----------
 
 const IMAGE = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+/** The Bot API takes a photo up to 10 MB. */
+const PHOTO_MAX = 10_000_000;
+
+/** One file to the chat: a picture as a photo, or as a file when Telegram takes it as no photo (over 10 MB, width and
+ *  height together over 10,000 px, longer than 20 times its width: a full-page screenshot). */
+async function sendFile(token: string, chat: string, name: string, data: Buffer<ArrayBuffer>): Promise<void> {
+  const ext = path.extname(name).toLowerCase();
+  const post = (kind: 'photo' | 'video' | 'document') => {
+    const form = new FormData();
+    form.set('chat_id', chat);
+    form.set(kind, new Blob([data]), name);
+    return call(token, kind === 'photo' ? 'sendPhoto' : kind === 'video' ? 'sendVideo' : 'sendDocument', form);
+  };
+  if (!IMAGE.has(ext)) return void (await post(ext === '.mp4' ? 'video' : 'document'));
+  if (data.length > PHOTO_MAX) return void (await post('document'));
+  await post('photo').catch((e: Error & { status?: number }) => {
+    if (e.status !== 400 && e.status !== 413) throw e;
+    return post('document');
+  });
+}
 
 export const telegramChannel: Channel = {
   id: 'telegram',
@@ -348,13 +368,7 @@ export const telegramChannel: Channel = {
     }
     for (const f of msg.media) {
       const data = readMediaFor(person, f, MEDIA_MAX);
-      if (!data) continue;
-      const ext = path.extname(f).toLowerCase();
-      const kind = IMAGE.has(ext) ? 'photo' : ext === '.mp4' ? 'video' : 'document';
-      const form = new FormData();
-      form.set('chat_id', chat);
-      form.set(kind, new Blob([data]), path.basename(f));
-      await call(sec.token, kind === 'photo' ? 'sendPhoto' : kind === 'video' ? 'sendVideo' : 'sendDocument', form);
+      if (data) await sendFile(sec.token, chat, path.basename(f), data);
     }
   },
   typing(person) {

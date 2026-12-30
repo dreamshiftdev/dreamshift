@@ -9,7 +9,6 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-bugreport-'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
-delete process.env.TASKDESK_REPORT_URL;
 
 const br = await import('./bugreport.ts');
 const store = await import('./store.ts');

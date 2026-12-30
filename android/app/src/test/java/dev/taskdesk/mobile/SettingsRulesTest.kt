@@ -27,6 +27,7 @@ class SettingsRulesTest {
     @Test fun liveLocale() {
         assertEquals("de-DE", SettingsRules.liveLocale("auto", "de"))
         assertEquals("fr-FR", SettingsRules.liveLocale("auto", "fr"))
+        assertEquals("tr-TR", SettingsRules.liveLocale("auto", "tr"))
         assertEquals("es-ES", SettingsRules.liveLocale("auto", "es"))
         assertEquals("en-US", SettingsRules.liveLocale("auto", "it"))
         assertEquals("en-US", SettingsRules.liveLocale("en-US", "de"))
@@ -83,6 +84,11 @@ class SettingsRulesTest {
         assertNull(SettingsRules.limit(agy, now))
         val all = agy.copy(usage = listOf(ProviderUsage.Window("Gemini", "5h", 100.0, now + 5000)))
         assertEquals(now + 5000, SettingsRules.limit(all, now)?.resetsAt)
+        val codexSpark = ProviderUsage(id = "cx", kind = "codex", name = "Codex", ready = true, usage = listOf(
+            ProviderUsage.Window("Codex", "week", 100.0, now + 5000),
+            ProviderUsage.Window("GPT-5.3 Spark", "week", 0.0, now + 5000, oneModel = true),
+        ))
+        assertEquals(now + 5000, SettingsRules.limit(codexSpark, now)?.resetsAt)
         assertEquals(now + 9, SettingsRules.limit(agy.copy(limitedUntil = now + 9), now)?.resetsAt)
     }
 }

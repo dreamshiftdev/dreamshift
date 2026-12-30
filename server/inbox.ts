@@ -24,7 +24,8 @@ import { setAside } from './setaside.ts';
 import { readOut } from './inboxsend.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 import { searchParticipants } from '../web/inboxsearch.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type { InboxData, InboxMessage, InboxSource, InboxThread } from '../web/inbox-rules.ts';
 
@@ -64,10 +65,7 @@ function save(person: string | null, data: InboxData) {
   data.threads = keptThreads(data.threads, MAX_THREADS, new Set([...out.items.filter((i) => i.state === 'waiting' || i.state === 'sending').map((i) => i.thread), ...out.followups.map((f) => f.thread)].filter((x): x is string => !!x)));
   cache.set(key(person), data);
   const file = fileOf(person);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 1), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify(data, null, 1), { mode: 0o600 });
   broadcast({ type: 'inbox', person });
 }
 

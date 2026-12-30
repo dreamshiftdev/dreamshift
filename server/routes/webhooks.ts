@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import os from 'node:os';
 import { byAgent, type Ctx } from '../ctx.ts';
+import { isLocalNetwork, isThisMachine } from '../../kit/lib/localaddr.mjs';
 import { ctxPerson, insideHome, personHome } from '../authz.ts';
 import { isServer, publicHosts } from '../mode.ts';
 import { meshConfig } from '../mesh.ts';
@@ -33,16 +34,13 @@ import { allowedHost, expandHome, json, readBody, readCapped, requestHost, route
 import { replyTaskFromWebhook, startTaskFromWebhook } from './tasks.ts';
 
 
-const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', 'taskdesk.localhost', 'dreamshift.localhost']);
-
-/** A name only a private network reaches: a 100.64/10 address, the server's name on its Dreamshift network, the Dreamshift
- *  network's own control host (Headscale holds 443 there), this machine. CI or Sentry cannot post to it, so Settings
- *  never offers it as public. Pure. */
+/** A name only a private network reaches: this machine or a network behind it (kit/lib/localaddr.mjs isLocalNetwork:
+ *  the private and 100.64/10 ranges, link-local and unique local IPv6, .local, .internal and the like), the server's
+ *  name on its Dreamshift network, the Dreamshift network's own control host (Headscale holds 443 there). CI or Sentry
+ *  cannot post to it, so Settings never offers it as public. Pure. */
 export function privateWebhookHost(host: string, mesh: { name?: string | null; control?: string | null } = {}): boolean {
   const h = host.toLowerCase().replace(/:\d+$/, '');
-  if (LOCAL_HOSTS.has(h) || h.endsWith('.localhost') || h.endsWith('.local')) return true;
-  if (h.endsWith('.mesh.internal')) return true;
-  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(h)) return true;
+  if (isLocalNetwork(h)) return true;
   if (mesh.name && h === mesh.name.toLowerCase()) return true;
   if (mesh.control) {
     try {
@@ -59,7 +57,7 @@ export function pickWebhookBase(o: { server: boolean; publicHosts: string[]; req
   const pub = o.publicHosts.find((h) => !priv(h));
   if (o.server && pub) return { url: `https://${pub}`, public: true };
   const host = o.requestHost;
-  if (host && !LOCAL_HOSTS.has(host.toLowerCase())) return { url: `https://${host}`, public: !priv(host) };
+  if (host && !isThisMachine(host)) return { url: `https://${host}`, public: !priv(host) };
   return { url: `http://${o.rawHost || '127.0.0.1:5270'}`, public: false };
 }
 

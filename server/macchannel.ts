@@ -16,7 +16,7 @@
 // the output). A command while the Mac is away waits on its card and runs when the Mac comes back.
 import { type ComputerPlatform, cleanLabel, computerLabel, computerName, normPlatform } from '../web/device.ts';
 import fs from 'node:fs';
-import os from 'node:os';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -41,9 +41,11 @@ import { type ClaudeThere, claudeThereOf } from './claudethere.ts';
 import { type AgentsThere, agentsThereOf, computerBins } from './agentready.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
 import { computerUseOn } from '../web/features.ts';
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { clip, clipEnd } from '../shared/text/clip.ts';
 import { noteDevice, seenDevices } from './devices.ts';
 import { type ComputerFeed, type UpdateAnswer, answerOf, cleanFeed, shownFeed } from './computerupdate.ts';
+import { isThisMachine } from '../kit/lib/localaddr.mjs';
+import { ownAddresses } from './netaddr.ts';
 
 const FILE = path.join(DATA_DIR, 'mac.json');
 const LOG = path.join(DATA_DIR, 'mac-log.jsonl');
@@ -109,10 +111,7 @@ function load(): Saved {
   }
 }
 function save(d: Saved) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = `${FILE}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(d, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, FILE);
+  writeFileAtomic(FILE, JSON.stringify(d, null, 2), { mode: 0o600 });
 }
 
 /** All paired Macs of `key`, migrating a legacy single-Mac entry on read. */
@@ -312,8 +311,7 @@ export function setSelfNode(fn: (() => Promise<string | null>) | null) {
 }
 /** The connection comes from this machine: one of its own addresses, or its own network node. */
 async function isSelf(ip: string, nodeId: string): Promise<boolean> {
-  const own = Object.values(os.networkInterfaces()).flat().map((a) => a?.address);
-  if (own.includes(ip)) return true;
+  if (ownAddresses(true).has(ip.toLowerCase().replace(/^::ffff:(?=\d+\.)/, ''))) return true;
   const self = await selfId();
   return !!self && self === nodeId;
 }
@@ -331,7 +329,7 @@ export function forwardedFor(req: http.IncomingMessage): string | null {
  * named "test-mac", so the flow can be tried without a Mac; a real server never sets that.
  */
 export async function identify(req: http.IncomingMessage, ctx: Ctx): Promise<MacNode | string> {
-  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) {
+  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && isThisMachine(req.socket.remoteAddress ?? '')) {
     return { id: 'test-mac', name: process.env.TASKDESK_DEMO_MAC_NAME || 'test-mac' };
   }
   // Only serve's socket (TASKDESK_SOCKET): there X-Forwarded-For is serve's. Not the TCP port, not the admin socket.
@@ -367,7 +365,7 @@ export async function callerComputer(req: http.IncomingMessage, person: string |
   };
   // A request made in process (an agent's `api` call) has no socket: no device.
   if (!req.socket) return { known: false, ids: [] };
-  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) return { known: true, ids: same('test-mac') };
+  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && isThisMachine(req.socket.remoteAddress ?? '')) return { known: true, ids: same('test-mac') };
   if (!viaServe(req) || agentPeer(req.socket)) return { known: false, ids: [] };
   const ip = forwardedFor(req);
   const w = ip ? await whois(ip) : null;
@@ -1425,7 +1423,7 @@ export function setMacAuto(person: string | null, on: boolean, waiting = false):
     for (const t of listTasks()) {
       if ((t.owner ?? null) !== person || t.status === 'archived') continue;
       for (const e of getEvents(t.id)) {
-        if (e.kind !== 'ask' || e.answered || e.proposal?.kind !== 'mac' || (e as { mac?: MacState }).mac?.[0]) continue;
+        if (e.kind !== 'ask' || e.answered || e.copied || e.proposal?.kind !== 'mac' || (e as { mac?: MacState }).mac?.[0]) continue;
         if (e.commands[0]) approveCardCommand(t.id, e.id, 0, autoBy(person));
       }
     }
@@ -1575,6 +1573,7 @@ export async function passkeyOnMac(person: string | null, req: RelayRequest, tim
  * app on Windows and Linux writes what the server sends, and only one that says "chrome-extra" writes more than the
  * three files of the extension before 1.0 (an older one would leave the extension without its shared.js and pages).
  */
+// COMPAT-UNTIL 2027-07-06: desktop apps on Windows/Linux that do not say chrome-extra
 export function chromeExtraOk(platform: ComputerPlatform | undefined, caps: string[]): boolean {
   return (platform ?? 'mac') === 'mac' || caps.includes('chrome-extra');
 }
@@ -1979,9 +1978,12 @@ function agentOutput(cmd: { action?: MacAction }, output: string, max = 8000): s
 /** For the agent's tool result and the log: the output (or error) of a run, cut to the end (a file to its start). */
 export function resultText(cmd: { command: string; secret?: boolean; mac?: string; action?: MacAction }, r: MacResult, why: string): string {
   const on = cmd.mac && r.mac ? r.mac : 'the computer';
-  if (r.exitCode === null) return `It did not run on ${on}: ${r.error ?? 'unknown error'}.`;
+  // A command stopped at its time limit has no exit code on a Mac or Linux, but it ran: told that it did not, the agent
+  // would run it a second time.
+  if (r.exitCode === null && !/^stopped\b/.test(r.error ?? '')) return `It did not run on ${on}: ${r.error ?? 'unknown error'}.`;
+  const end = [r.exitCode === null ? '' : `exit code ${r.exitCode}`, r.error].filter(Boolean).join(': ');
   const out = cmd.secret ? '(Output not shown: secret.)' : `Output:\n\`\`\`\n${agentOutput(cmd, r.output || '')}\n\`\`\``;
-  return `Ran on ${on} (${why}), exit code ${r.exitCode}.\n${out}`;
+  return `Ran on ${on} (${why}), ${end}.\n${out}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

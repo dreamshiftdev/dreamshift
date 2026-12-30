@@ -17,10 +17,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { keptAnswersFile, loadConnectors, saveConnectors } from './connectors.mjs'
 import { readJson, writeJson } from './util.mjs'
+import { isThisMachine } from './localaddr.mjs'
 import { GOOGLE_KEYS } from './googleclient.mjs'
 import { emailOf } from './signin.mjs'
 
 /** The day the phone-held kind goes (server/vault.ts PHONE_ACCOUNTS_UNTIL): until then old ones still run here. */
+// COMPAT-UNTIL 2027-07-01: phone-held accounts added in older phone apps (server/vault.ts PHONE_ACCOUNTS_UNTIL too)
 export const PHONE_ACCOUNTS_UNTIL = '2027-06-30'
 
 /** The recipe a phone-held account moves to: the same MCP server, signed in on the server. */
@@ -94,10 +96,8 @@ export function readOnlyTool(cache, tool) {
   return cache?.tools?.find(t => t.name === tool)?.annotations?.readOnlyHint === true
 }
 
-const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-
 /** Only loopback requests come from Dreamshift itself; remote clients (another machine) cannot send approvals. */
-export const isLoopback = req => LOOPBACK.has(req?.socket?.remoteAddress)
+export const isLoopback = req => isThisMachine(req?.socket?.remoteAddress ?? '')
 
 /** The approval headers Dreamshift sends with a call, or null. */
 export function grantOf(req) {

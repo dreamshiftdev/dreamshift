@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import http2 from 'node:http2';
 import path from 'node:path';
 import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto';
-import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
+import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, isSuggestion, isTakeover, onChange, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
 import { clip, clipDots } from '../shared/text/clip.ts';
 import { chatLive, isChatTask } from './channels.ts';
@@ -33,6 +33,8 @@ import { onMintEvent } from './sitelogins.ts';
 import { isHiddenTask } from './store.ts';
 import { fixedBotShown } from './fixedbots.ts';
 import { onServer } from './people.ts';
+import { doneStands } from '../shared/items/chatitem.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type ApnsEnv = 'development' | 'production';
 /** What a notification is about. Each phone can turn single kinds off (Settings › Notifications on the iPhone, `off`):
@@ -58,7 +60,7 @@ export type Device = { token: string; env: ApnsEnv; person: string | null; name?
 // ---------- several servers on one phone (docs/multi-server-push.md) ----------
 
 /** A phone's id for this server: optional, a string of at most 256 characters without control characters. '' and
- *  undefined: none (an older app). Anything else is refused. */
+ *  undefined: none (an older app). Anything else is refused. COMPAT-UNTIL 2027-07-05: phone apps that send no sid */
 export function sidOf(raw: unknown): string | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined;
   if (typeof raw !== 'string' || raw.length > 256 || /[\u0000-\u001f\u007f]/.test(raw)) throw new Error('Bad sid');
@@ -179,9 +181,7 @@ export const phoneSeen = (person: string | null, now = Date.now()) => now - (loa
 
 // Written whole or not at all: a stop halfway leaves the old list, not half of one.
 function saveDevices(list: Device[]) {
-  const tmp = `${DEVICES_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, DEVICES_FILE);
+  writeFileAtomic(DEVICES_FILE, JSON.stringify(list, null, 2), { mode: 0o600 });
 }
 
 /** A phone tells us its device token (on every start: tokens can change) and whether its notifications are on (its
@@ -333,11 +333,15 @@ const plain = (t: string) => t.split('\n').map((l) => noMarks(l.replace(/^\s*(?:
 
 /** The text of a notification: the open question or the done summary, else why the task waits. */
 export function message(task: Task, events = getEvents(task.id)): { title: string; body: string } {
-  const last = [...events].reverse().find((e) => (e.kind === 'ask' && !isTakeover(e)) || e.kind === 'done' || e.kind === 'error');
+  // A done card that does not stand (still deciding, turned back: `doneStands`) is not the done report.
+  const last = [...events].reverse().find((e) => (e.kind === 'ask' && !isTakeover(e)) || doneStands(e) || e.kind === 'error');
+  // The done and the error line pass over a card Dreamshift suggests by itself (isSuggestion): the offer to report an
+  // error comes right behind that error (bugreport.ts offerReport) and would take its place.
+  const ended = events.findLast((e) => (e.kind === 'ask' && !isTakeover(e) && !isSuggestion(e)) || doneStands(e) || e.kind === 'error');
   let body = WHY[task.pending ?? ''] ?? 'Needs you';
   if (task.pending === 'ask' && last?.kind === 'ask') body = last.approval && !last.answered && !last.closed ? `${last.approval.label ?? last.question} waits for your passkey` : last.question;
-  else if (task.pending === 'done' && last?.kind === 'done') body = `Done: ${plain(last.summary)}`;
-  else if (task.pending === 'error' && last?.kind === 'error') body = `Error: ${plain(last.text)}`;
+  else if (task.pending === 'done' && ended?.kind === 'done') body = `Done: ${plain(ended.summary)}`;
+  else if (task.pending === 'error' && ended?.kind === 'error') body = `Error: ${plain(ended.text)}`;
   else if (task.asking && task.status === 'working') {
     // A card while the agent goes on working (a split proposal, a Mac command): its question.
     const open = [...events].reverse().find((e) => e.kind === 'ask' && !e.answered && !e.closed && !isTakeover(e));

@@ -186,6 +186,19 @@ export function addBodyFor(title: string, target: AddTarget, me: string, filter:
   return { title, tidy: true, ...(filter !== 'all' && filter !== 'none' ? { group: filter } : {}), ...fields };
 }
 
+/** An add field (the quick add, a column's or section's +) sends its text and is cleared only once the save went through:
+ *  a failed save keeps the typed title (its error shows), so nothing typed is lost. True when it was saved. The phone
+ *  apps' new to-do page does the same (`addThenClose`). */
+export async function addThenClear(save: () => Promise<unknown>, clear: () => void): Promise<boolean> {
+  try {
+    await save();
+  } catch {
+    return false;
+  }
+  clear();
+  return true;
+}
+
 /** The order inside a lane: urgent first by priority (none last), then the manual order (smaller first), newest first. */
 export function byPriority<T extends { priority: number; order?: number; at: number }>(a: T, b: T): number {
   const p = (x: T) => (x.priority === 0 ? 5 : x.priority);

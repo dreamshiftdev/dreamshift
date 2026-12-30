@@ -91,3 +91,15 @@ test('a refresh that fails before its first await does not leave the login stuck
   await assert.rejects(gw.accessToken(store, 'svc', c, { f }), /the login was removed/)
   assert.equal(await gw.accessToken(store, 'svc', c, { f }), 'at-2')
 })
+
+test('a renewal that ends after a new sign-in leaves that login alone (renewed or refused)', async () => {
+  const store = gw.storeAt(KIT, 'alice')
+  for (const [status, body] of [[200, { access_token: 'late-at', refresh_token: 'late-rt', expires_in: 3600 }], [400, { error: 'invalid_grant' }]]) {
+    const old = { clientId: 'own-cid', tokenEndpoint: 'https://auth.svc.example.com/token', accessToken: 'old-at', refreshToken: 'old-rt', expiresAt: Date.now() - 1000 }
+    store.saveLogin('svc', old)
+    // The person finishes a new sign-in while the token endpoint answers.
+    const late = async () => (store.saveLogin('svc', { ...old, accessToken: 'new-at', refreshToken: 'new-rt', expiresAt: Date.now() + 3600_000 }), new Response(JSON.stringify(body), { status }))
+    assert.equal(await gw.accessToken(store, 'svc', store.connectors().svc, { f: late }), 'new-at')
+    assert.deepEqual([store.logins().svc.refreshToken, store.logins().svc.error], ['new-rt', undefined])
+  }
+})

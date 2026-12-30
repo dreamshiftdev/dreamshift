@@ -581,6 +581,8 @@ test('webhook base: a Dreamshift network name is never offered as public', () =>
   // The Dreamshift network: its name and its control host (Headscale holds 443) are private.
   assert.equal(pick({ server: true, publicHosts: ['taskdesk.mesh.internal', '192-0-2-7.sslip.io'], requestHost: 'taskdesk.mesh.internal', rawHost: null, mesh }).public, false);
   assert.equal(pick({ server: true, publicHosts: [], requestHost: '100.64.0.5', rawHost: null }).public, false);
+  // A server on the home or office network (192.168/16, 10/8, 172.16/12) is private too.
+  assert.equal(pick({ server: true, publicHosts: [], requestHost: '192.168.1.5', rawHost: null }).public, false);
   assert.deepEqual(pick({ server: false, publicHosts: [], requestHost: null, rawHost: '127.0.0.1:5270' }), { url: 'http://127.0.0.1:5270', public: false });
   assert.equal(pick({ server: true, publicHosts: [], requestHost: 'taskdesk.example.com', rawHost: null }).public, true);
 });

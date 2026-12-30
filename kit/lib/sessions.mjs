@@ -22,7 +22,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import readline from 'node:readline'
+import { jsonLines } from './jsonlines.mjs'
 import zlib from 'node:zlib'
 import { clipDots } from './clip.mjs'
 
@@ -37,7 +37,7 @@ const MAX_TEXT = 6000
 const OWN_PREFIX = /^\s*(You are the (?:Dreamshift|Taskdesk)|\[(?:Dreamshift|Taskdesk)|You name and summari[sz]e|You summari[sz]e task requests|You pick the working folder for a new (?:task|chat)|\{"action"|Reply with exactly: Signed in to Antigravity)/
 
 /** A Codex user message that is context the CLI adds, not what the person typed. */
-const CODEX_CONTEXT = /^\s*(<environment_context>|<user_instructions>|<permissions|<user_shell_command>|<turn_aborted>|# AGENTS\.md|<INSTRUCTIONS>)/
+const CODEX_CONTEXT = /^\s*(<environment_context>|<recommended_plugins>|<user_instructions>|<permissions|<user_shell_command>|<turn_aborted>|# AGENTS\.md|<INSTRUCTIONS>)/
 
 // Codex Apps can send a page event with no page selected. Keep the whole message
 // if it contains a request, a populated field or an unrecognised payload.
@@ -99,14 +99,6 @@ function headTail(file, n = 128 * 1024) {
     return []
   } finally {
     if (fd !== undefined) fs.closeSync(fd)
-  }
-}
-
-function readLines(file) {
-  try {
-    return fs.readFileSync(file, 'utf8').split('\n')
-  } catch {
-    return []
   }
 }
 
@@ -174,6 +166,25 @@ export function readClaude(lines, id) {
     meta: { engine: 'claude', id, cwd, title: oneLine(title || summary || first || 'Claude Code session'), at: last, messages: messages.length },
     messages,
   }
+}
+
+/** The entries of a transcript that `readClaude` reads, of the messages only the text. Streamed line by line, as a
+ *  rollout: screenshots and tool output can make a transcript larger than one string can hold. */
+async function claudeEntries(file) {
+  const input = fs.createReadStream(file)
+  const out = []
+  try {
+    for await (const line of jsonLines(input)) {
+      const e = parse(line)
+      if (e?.message) out.push({ ...e, toolUseResult: undefined, message: { content: textOf(e.message.content) } })
+      else if (e?.customTitle || e?.aiTitle || e?.summary) out.push(e)
+    }
+  } catch {
+    return []
+  } finally {
+    input.destroy()
+  }
+  return out
 }
 
 function claudeFiles(home) {
@@ -383,7 +394,7 @@ async function codexEntries(file) {
   const out = []
   let last = null
   try {
-    for await (const line of readline.createInterface({ input: stream, crlfDelay: Infinity })) {
+    for await (const line of jsonLines(stream)) {
       const e = parse(line)
       if (!e) continue
       if (typeof e.timestamp === 'string') last = e.timestamp
@@ -561,7 +572,7 @@ export async function showSession(engine, id, { home = os.homedir() } = {}) {
       .filter((x) => path.basename(x, '.jsonl') === id)
       .sort((a, b) => mtime(b) - mtime(a))
     for (const file of copies) {
-      r = readClaude(readLines(file), id)
+      r = readClaude(await claudeEntries(file), id)
       if (r) break
     }
   } else if (engine === 'codex') {

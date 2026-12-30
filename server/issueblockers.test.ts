@@ -86,6 +86,16 @@ test('a blocker\'s chat id and summary go out only when the person may read that
   assert.equal(issues.doneBlockers(w, (id) => id === 'feed0002')[0]?.task, 'feed0002');
 });
 
+test("a blocker's summary is its chat's done report, not a card the orchestrator turned back", async () => {
+  const store = await import('./store.ts');
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann' });
+  store.addEvent(t.id, { kind: 'done', summary: 'Shipped 1.4.', links: [] });
+  store.addEvent(t.id, { kind: 'done', summary: 'Half way.', links: [], closed: 'Not done yet.', turnedBack: true });
+  const a = issues.addIssue(me, { text: 'Ship', status: 'done', taskId: t.id });
+  const w = issues.addIssue(me, { text: 'Tell the team', blockedBy: [a.key] });
+  assert.equal(issues.doneBlockers(w)[0]?.summary, 'Shipped 1.4.');
+});
+
 test('a to-do whose only blocker is deleted starts, as one whose other blocker is done', async () => {
   const a = issues.addIssue(me, { text: 'Book the venue' });
   const w = issues.addIssue(me, { text: 'Send the invites', blockedBy: [a.key], agentWhenReady: true });

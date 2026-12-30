@@ -11,7 +11,7 @@ import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { KEYMAP, type KeyAction, actionById, changeable, clashes, keysOf, normKeys, reassignKeys, withKeys } from '../../web/keymap.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 import { AGENT_TODOS, agentTodosOf, NAME_RULE, favoritesOf, getSettings, type Settings, isLanguage, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
 import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
@@ -60,6 +60,7 @@ function savePlacement(body: Record<string, unknown>, ctx: Parameters<typeof ctx
     const modes = (body.fallback as { modes?: unknown }).modes;
     if (modes !== undefined && (typeof modes !== 'object' || modes === null || Object.values(modes).some((m) => m !== 'auto' && m !== 'ask'))) return { status: 400, body: { error: 'fallback.modes must map a provider to auto or ask' } };
     const next = fallbackOf({ ...getSettings().fallback, ...(body.fallback as object) });
+    // COMPAT-UNTIL 2027-07-05: older apps that name accounts in the fallback order
     // One entry per agent: an account named by an older app counts for its agent (providers.ts baseIdOf).
     return { status: 200, body: saveSettings({ fallback: { ...next, order: [...new Set(next.order.map(baseIdOf))] } }) };
   }

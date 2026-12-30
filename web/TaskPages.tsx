@@ -15,7 +15,7 @@ import { rowMark, rowMarkText } from "./rowstatus.ts";
 import { needsYou, needsYouShown, viewOf } from "./view.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { moveScheduledSelection, resolveScheduledSelection, type ScheduledSelection } from "./scheduledselection.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping, ownEnter } from "./typing.ts";
 import { jobLabel } from "../shared/items/originsummary.ts";
 import { undoable } from "./undo.ts";
 import { Button, Dot, Empty, IconButton, StatusMark } from "./ui.tsx";
@@ -180,7 +180,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
       };
       if (k === "j" || e.key === "ArrowDown") go(() => setSel((s) => moveScheduledSelection(r.keys, s, 1)));
       else if (k === "k" || e.key === "ArrowUp") go(() => setSel((s) => moveScheduledSelection(r.keys, s, -1)));
-      else if (e.key === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) go(() => r.open(cur.t));
+      else if (e.key === "Enter" && !ownEnter(e)) go(() => r.open(cur.t));
       else if (e.shiftKey) return;
       else if (k === "r") go(() => r.act(cur, "run"));
       else if (k === "p") go(() => r.act(cur, "pause"));

@@ -25,7 +25,7 @@ import kotlin.concurrent.thread
  */
 object LiveText {
     /** "auto" (the phone's language when the app speaks it, else English: SettingsRules.liveLocale) or one of the app's languages. */
-    val languages get() = listOf("auto" to tr("The phone's language"), "de-DE" to tr("German"), "en-US" to tr("English"), "es-ES" to tr("Spanish"), "fr-FR" to tr("French"))
+    val languages get() = listOf("auto" to tr("The phone's language"), "de-DE" to tr("German"), "en-US" to tr("English"), "es-ES" to tr("Spanish"), "fr-FR" to tr("French"), "tr-TR" to tr("Turkish"))
     val language = MutableStateFlow("auto")
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("behavior", 0)

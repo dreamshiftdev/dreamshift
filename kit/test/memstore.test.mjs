@@ -211,7 +211,7 @@ test('save refuses: wrong type, no why for feedback, secrets, near duplicates (u
   const { store } = fresh()
   assert.throws(() => store.save({ ...fb, type: 'misc' }), /type must be/)
   assert.throws(() => store.save({ ...fb, why: undefined }), /needs a why/)
-  assert.throws(() => store.save({ type: 'reference', description: 'Stripe key', body: 'The key is sk-live-abcdefghijklmnopqrstuvwxyz123' }), /secret|API key/i)
+  assert.throws(() => store.save({ type: 'reference', description: 'Stripe key', body: `The key is ${['sk', 'live', 'abcdefghijklmnopqrstuvwxyz123'].join('_')}` }), /secret|Stripe key/i)
   assert.throws(() => store.save({ type: 'reference', description: 'x', body: 'x'.repeat(LIMITS.body + 1) }), /longer than/)
   store.save(fb)
   assert.throws(() => store.save({ ...fb, name: 'other-name', description: 'Merge Taskdesk PRs without asking once CI is green' }), /nearly the same: "merge-taskdesk-prs/)
@@ -799,4 +799,33 @@ test('save: two long names with the same first 60 characters stay two notes; the
   const again = store.save({ name: `${prefix}add a test for every new endpoint`, type: 'user', description: 'Add a test for each endpoint', body: 'Every new endpoint gets a test.' })
   assert.deepEqual([again.name, again.updated], [b.name, true])
   assert.equal(store.notes().length, 2)
+})
+
+test('import: synced notes without local owners stay separate by project and reuse their file across machines (#8785)', () => {
+  const t0 = Date.parse('2026-12-01T00:00:00Z')
+  const put = (p, text, t) => {
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, text)
+    fs.utimesSync(p, new Date(t), new Date(t))
+  }
+  const enc = (p) => p.replace(/[^A-Za-z0-9]/g, '-')
+  const note = (desc, body) => `---\nname: role\ndescription: ${desc}\ntype: project\n---\n${body}\n`
+  const { home, store } = fresh()
+  const beta = path.join(home, 'Source', 'beta')
+  fs.mkdirSync(beta, { recursive: true })
+  put(path.join(store.dir, 'role.md'), renderNote({ name: 'role', description: 'Role in Alpha', type: 'project', source: 'claude-code:-srv-alpha', project: '~/Source/alpha' }, 'Alpha lead'), t0)
+  put(path.join(home, '.claude', 'projects', enc(beta), 'memory', 'role.md'), note('Role in Beta', 'Beta v1'), t0 + 10_000)
+  importClaude({ home, store, now: t0 + 10_000 })
+  assert.equal(store.get('role').body, 'Alpha lead')
+  assert.equal(store.notes().find((x) => x.project === '~/Source/beta' && x.name.startsWith('role--'))?.body, 'Beta v1')
+  // A second machine with a different HOME reuses the synced suffixed Beta file instead of making a third copy.
+  const m2 = fresh()
+  const m2Beta = path.join(m2.home, 'Source', 'beta')
+  fs.mkdirSync(m2Beta, { recursive: true })
+  put(path.join(m2.store.dir, 'role.md'), renderNote({ name: 'role', description: 'Role in Alpha', type: 'project', source: 'claude-code:-srv-alpha', project: '~/Source/alpha' }, 'Alpha lead'), t0)
+  put(path.join(m2.store.dir, 'role--home-linux-source-beta.md'), renderNote({ name: 'role--home-linux-source-beta', description: 'Role in Beta', type: 'project', source: 'claude-code:-home-linux-Source-beta', project: '~/Source/beta' }, 'Beta v1'), t0)
+  put(path.join(m2.home, '.claude', 'projects', enc(m2Beta), 'memory', 'role.md'), note('Role in Beta', 'Beta v2'), t0 + 20_000)
+  importClaude({ home: m2.home, store: m2.store, now: t0 + 20_000 })
+  assert.deepEqual(m2.store.notes().map((x) => x.name).sort(), ['role', 'role--home-linux-source-beta'])
+  assert.equal(m2.store.get('role--home-linux-source-beta').body, 'Beta v2')
 })

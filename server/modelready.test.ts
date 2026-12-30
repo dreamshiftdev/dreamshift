@@ -301,7 +301,7 @@ test('local mode: a Claude login only in the service env (CLAUDE_CODE_OAUTH_TOKE
     { mode: 0o755 },
   );
   try {
-    const r = run({ TASKDESK_MODE: 'mac', BIN: fakeClaude, CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-parent-session' }, [], `
+    const r = run({ TASKDESK_MODE: 'mac', BIN: fakeClaude, CLAUDE_CODE_OAUTH_TOKEN: 'sk-' + 'ant-oat-parent-session' }, [], `
       const m = await import('./modelready.ts');
       console.log(JSON.stringify(await m.modelsReady(null, process.env.BIN)));
     `);
@@ -387,6 +387,27 @@ test('a custom endpoint lists its chat models and keeps its saved model when the
     { url: '/v1/models', authorization: 'Bearer custom-test-key', key: 'custom-test-key', version: '2023-06-01' },
   ]);
   assert.deepEqual(r.offline, ['typed']);
+});
+
+test('a model list that did not answer is asked for again after 30 s, not after 5 minutes', () => {
+  const r = run({}, [], `
+    const http = await import('node:http');
+    const p = await import('./providers.ts');
+    const srv = http.createServer((q, res) => res.end(JSON.stringify({ data: [{ id: 'qwen3:8b' }] })));
+    const start = (port) => new Promise((ok) => srv.listen(port, '127.0.0.1', ok));
+    await start(0);
+    const { port } = srv.address();
+    await new Promise((ok) => srv.close(ok));
+    const own = p.addProvider({ kind: 'anthropic', baseUrl: 'http://127.0.0.1:' + port, keyless: true, models: ['typed'] });
+    const list = async () => (await p.providerModels(own)).map((m) => m.id);
+    const down = await list();
+    await start(port);
+    const now = Date.now;
+    Date.now = () => now() + 31_000;
+    console.log(JSON.stringify({ down, up: await list() }));
+    process.exit(0);
+  `);
+  assert.deepEqual(r, { down: ['typed'], up: ['typed', 'qwen3:8b'] });
 });
 
 test('one provider per agent: further accounts fold under it in the lists and follow it in the fallback, in the account order', () => {

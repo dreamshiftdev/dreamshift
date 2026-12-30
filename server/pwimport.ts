@@ -3,7 +3,7 @@
 // Nothing here logs, and no warning or error message ever carries a value of the file (secrets stay out).
 import zlib from 'node:zlib';
 import { csvText } from '../web/csvtext.ts';
-import { csvSeparator } from './csvsep.ts';
+import { parseCsv } from './csvsep.ts';
 import { decodeEntities } from '../kit/lib/mailtext.mjs';
 import { findEocd } from './officezip.ts';
 
@@ -55,43 +55,6 @@ const MAX_NOTES = 10_000;
 const NO_PASSKEY = 'its passkey (passkeys are not imported: keep them in the old password manager or make new ones on your phone)';
 const NO_FILES = 'its attached files (files are not imported)';
 const MAX_ZIP_BYTES = 50 * 1024 * 1024;
-
-// ---------- CSV (RFC 4180) ----------
-
-/** Rows of a CSV text: quoted fields, "" inside quotes, CR/LF or LF line ends, newlines inside quotes, BOM stripped;
- * the separator as the to-do import finds it (`csvSeparator`), comma when the header has none. */
-export function parseCsv(text: string): string[][] {
-  const found = csvSeparator(text);
-  text = found.body;
-  const sep = found.sep ?? ',';
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let quoted = false;
-  let i = 0;
-  const n = text.length;
-  while (i < n) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"') {
-        if (text[i + 1] === '"') { field += '"'; i += 2; continue; }
-        quoted = false; i++; continue;
-      }
-      field += c; i++; continue;
-    }
-    if (c === '"' && field === '') { quoted = true; i++; continue; }
-    if (c === sep) { row.push(field); field = ''; i++; continue; }
-    if (c === '\r' || c === '\n') {
-      row.push(field); rows.push(row); row = []; field = '';
-      i += c === '\r' && text[i + 1] === '\n' ? 2 : 1;
-      continue;
-    }
-    field += c; i++;
-  }
-  // The last line without a line end.
-  if (field !== '' || row.length) { row.push(field); rows.push(row); }
-  return rows;
-}
 
 // ---------- ZIP ----------
 
@@ -399,9 +362,12 @@ function csvFormatOf(rows: string[][]): ImportFormat | null {
   return null;
 }
 
-const KEEPER_COLUMNS = ['folder', 'title', 'login', 'password', 'website address', 'notes'];
+const KEEPER_COLUMNS = ['folder', 'title', 'login', 'password', 'website address', 'notes', 'shared folder'];
 
-/** Keeper can export without a header: Folder, Title, Login, Password, Website Address, Notes, then custom fields. */
+/**
+ * Keeper can export without a header: Folder, Title, Login, Password, Website Address, Notes,
+ * Shared Folder, then custom fields in name, value pairs.
+ */
 function looksLikeKeeperWithoutHeader(rows: string[][]): boolean {
   const data = rows.filter((r) => !isBlankRow(r));
   if (!data.length || data.some((r) => r.length < 6)) return false;

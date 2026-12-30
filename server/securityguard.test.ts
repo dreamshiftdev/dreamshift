@@ -180,6 +180,35 @@ test('guardTick wakes the bot once per news, never while off or paused', async (
   assert.equal(await g.guardTick(wake), false, 'base layer only: no bot');
 });
 
+test('at its AI usage limit the bot is not woken, and its news waits until the limit is raised', async () => {
+  const { botFrom } = await import('./bots.ts');
+  const sent: string[] = [];
+  const wake = async (_id: string, text: string) => void sent.push(text);
+  await callApi(ctx('ann'), 'POST', '/api/server-security/settings', { mode: 'full' });
+  const id = g.botTaskId()!;
+  const bot = store.getTask(id)!.bot!;
+  const limit = (usd: number) => {
+    const next = botFrom({ aiLimit: { mode: 'spend', usd } }, bot, id);
+    if ('error' in next) throw new Error(next.error);
+    store.updateTask(id, { bot: next });
+  };
+  // It already spent $10 this month on a pay-per-use key.
+  const now = Date.now();
+  const usage = path.join(data, 'usage');
+  fs.mkdirSync(usage, { recursive: true });
+  fs.appendFileSync(path.join(usage, `${new Date(now).toISOString().slice(0, 10)}.jsonl`), JSON.stringify({ t: now, task: id, k: 'workflow', m: 'claude-opus-4-1', metered: true, i: 2_000_000, o: 0, cr: 0, cw: 0 }) + '\n');
+  fs.writeFileSync(path.join(state, 'scan.json'), JSON.stringify({ at: now, ok: true, errors: [], counts: {}, host: {}, ports: [], findings: [finding('z')] }));
+  limit(5);
+  assert.equal(await g.guardTick(wake), false);
+  assert.equal(await g.guardTick(wake), false);
+  assert.deepEqual(sent, [], 'it waits at the limit');
+  limit(50);
+  assert.equal(await g.guardTick(wake), true);
+  assert.equal(sent.length, 1, 'it wakes once the limit is raised');
+  assert.match(sent[0]!, /HIGH z 1 in ubuntu/);
+  store.updateTask(id, { bot });
+});
+
 test('wantsUpdateOffer: a server from before Server Security is asked once, only while nobody chose (#5178)', () => {
   const off = g.normalizeSettings({});
   const base = { installed: true, settings: off, offered: false, setupDone: true, declined: false };

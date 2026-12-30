@@ -16,7 +16,7 @@ process.env.TASKDESK_OWN_LOOP = '1';
 const store = await import('./store.ts');
 const providers = await import('./providers.ts');
 const { forkAt } = await import('./runner.ts');
-const { waitsForComputer } = await import('./macchannel.ts');
+const { askMacCard, setMacAuto, waitsForComputer } = await import('./macchannel.ts');
 
 const p = providers.addProvider({ kind: 'ollama', name: 'Loop', baseUrl: 'http://127.0.0.1:1', models: ['mock'] });
 assert.equal(providers.engineOf(providers.getProvider(p.id)), 'loop');
@@ -97,6 +97,18 @@ test('a command that waits for the computer stays with the chat it was approved 
   const dst = store.createTask({ prompt: 'd', cwd: dir, model: 'mock', provider: p.id });
   store.copyEvents(src.id, dst.id, later.id);
   assert.deepEqual([src, dst].map((t) => store.getEvents(t.id).some(waitsForComputer)), [true, false]);
+});
+
+test('Always run on my computer does not run a fork’s copy of a card', () => {
+  const src = store.createTask({ prompt: 's', cwd: dir, model: 'mock', provider: p.id });
+  askMacCard(src.id, 'Ship it.', { label: 'Deploy', command: 'deploy.sh', where: 'mac' }, true);
+  const later = store.addEvent(src.id, { kind: 'user', text: 'try another way', by: 'person', mode: 'continue' });
+  const dst = store.createTask({ prompt: 'd', cwd: dir, model: 'mock', provider: p.id });
+  store.copyEvents(src.id, dst.id, later.id);
+  // No computer is connected, so an approved command waits for it.
+  setMacAuto(null, true, true);
+  assert.deepEqual([src, dst].map((t) => store.getEvents(t.id).some(waitsForComputer)), [true, false]);
+  setMacAuto(null, false);
 });
 
 test('fork from a short message keeps an earlier one that holds its text in a word', async () => {

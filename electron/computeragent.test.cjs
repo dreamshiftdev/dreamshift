@@ -609,3 +609,24 @@ test('a job task title cut at 200 keeps a whole emoji', () => {
   const a = require('./computeragent.cjs');
   assert.deepEqual(a.taskOf({ task: { id: 't1', title: `${'a'.repeat(199)}📅tail` } }), { id: 't1', title: 'a'.repeat(199) + '📅' });
 });
+
+test('a job from an older server without a task: the task id from its TASKDESK_TASK, else none', () => {
+  const a = require('./computeragent.cjs');
+  assert.deepEqual(a.taskOf({ t: 'run', command: 'ls', env: { TASKDESK_TASK: 't7' } }), { id: 't7', title: '' });
+  assert.deepEqual(a.taskOf({ t: 'run', command: 'ls' }), { id: '', title: '' });
+  assert.deepEqual(a.taskOf({ t: 'run', command: 'ls', task: 'not an object', env: null }), { id: '', title: '' });
+});
+
+test('Developer install of the Chrome extension takes the address of the desktop app\'s relay (a server on the Dreamshift network)', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-chrome-install-'));
+  const agent = a.createAgent({ server: 'http://127.0.0.1:1', platform: 'windows', home });
+  const install = (server) => agent._execute({ t: 'chrome-install', files: { 'manifest.json': '{}', 'background.js': '', 'config.js': `server: "${server}", token: "${'a1'.repeat(24)}"` } });
+  try {
+    const r = await install('ws://127.0.0.1:41000/chromebridge/v2');
+    assert.equal(r.exitCode, 0, r.error);
+    assert.match(fs.readFileSync(path.join(home, '.taskdesk', 'chrome-extension', 'config.js'), 'utf8'), /ws:\/\/127\.0\.0\.1:41000\/chromebridge\/v2/);
+    assert.equal((await install('ws://192.0.2.7:41000/chromebridge/v2')).exitCode, 1, 'never another computer');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

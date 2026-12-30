@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { asciiFold } from '../kit/lib/letters.mjs';
 import { readTextSafe } from './safefile.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { plainLines } from '../web/headline.ts';
 import { firstJsonObject } from './modeljson.ts';
 import { execFile } from 'node:child_process';
@@ -68,7 +68,7 @@ export function aboutFolder(dir: string): string | undefined {
 const ABOUT_MAX = 1_000_000;
 
 /** A short folder name from what the model said: lowercase letters, digits and dashes. */
-export function slug(name: string): string {
+export function folderSlug(name: string): string {
   return asciiFold(name)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -79,7 +79,7 @@ export function slug(name: string): string {
 
 /** A path for a new folder in root that does not exist yet (name, name-2, name-3, …). */
 export function freePath(root: string, name: string, exists: (p: string) => boolean = fs.existsSync): string {
-  const base = slug(name) || 'new-project';
+  const base = folderSlug(name) || 'new-project';
   for (let i = 1; ; i++) {
     const p = path.join(root, i === 1 ? base : `${base}-${i}`);
     if (!exists(p)) return p;
@@ -105,7 +105,7 @@ export function homeRelative(p: string, home: string): string {
   return abs.startsWith(`${h}${path.sep}`) ? `~/${abs.slice(h.length + 1)}` : abs;
 }
 
-function isExistingDir(p: string): boolean {
+export function isExistingDir(p: string): boolean {
   try {
     return fs.statSync(p).isDirectory();
   } catch {
@@ -208,7 +208,7 @@ export function readChoice(out: string, candidates: Candidate[], root: string, e
     const hit = candidates.find((c) => c.path === want);
     return hit ? { cwd: hit.path, reason } : null;
   }
-  if (typeof j.new === 'string' && slug(j.new)) return { cwd: freePath(root, j.new, exists), reason, create: true };
+  if (typeof j.new === 'string' && folderSlug(j.new)) return { cwd: freePath(root, j.new, exists), reason, create: true };
   return null;
 }
 

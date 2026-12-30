@@ -10,7 +10,7 @@ final class LiveText: ObservableObject {
     @Published var language: String = UserDefaults.standard.string(forKey: "liveLocale") ?? "auto" {
         didSet { UserDefaults.standard.set(language, forKey: "liveLocale") }
     }
-    static var languages: [(id: String, name: String)] { [("auto", tr("German + English")), ("de-DE", tr("German")), ("en-US", tr("English")), ("es-ES", tr("Spanish")), ("fr-FR", tr("French"))] }
+    static var languages: [(id: String, name: String)] { [("auto", tr("German + English")), ("de-DE", tr("German")), ("en-US", tr("English")), ("es-ES", tr("Spanish")), ("fr-FR", tr("French")), ("tr-TR", tr("Turkish"))] }
     /// nil: German and English at once.
     var locale: Locale? { language == "auto" ? nil : Locale(identifier: language) }
 

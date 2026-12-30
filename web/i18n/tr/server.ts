@@ -626,6 +626,7 @@ export const TR_SERVER: Record<string, string> = {
   'Answer with one or more numbers (e.g. 1, 3), or write.': 'Bir veya daha fazla numarayla yanıtlayın (ör. 1, 3) veya yazın.',
   'Tap a choice, or write.': 'Bir seçeneğe dokunun veya yazın.',
   'Answer with a number, or write.': 'Bir numarayla yanıtlayın veya yazın.',
+  'Answer each question on its own line, with numbers or in words.': 'Her soruyu ayrı bir satırda, sayıyla veya yazıyla yanıtlayın.',
   'Answer 1 to send it, 2 to drop it, or write what to change.': 'Göndermek için 1, vazgeçmek için 2 yanıtlayın veya neyin değişeceğini yazın.',
   'Tap Send to post it, Not now to drop it, or write what to change.': "Paylaşmak için Gönder'e, vazgeçmek için Şimdi değil'e dokunun veya neyin değişeceğini yazın.",
   'Tap how to report it or Not now, or write what to change.': "Nasıl bildirileceğine veya Şimdi değil'e dokunun ya da neyin değişeceğini yazın.",
@@ -669,6 +670,8 @@ export const TR_SERVER: Record<string, string> = {
   '🔑 {name}: {reason} (and {n} more). Sign in again in Settings › Connectors: {url}': '🔑 {name}: {reason} (ve {n} tane daha). Ayarlar › Bağlayıcılar bölümünden yeniden giriş yapın: {url}',
   "That is your own WhatsApp number. Dreamshift needs a WhatsApp account of its own with a second number: you write to it from your own WhatsApp. Install WhatsApp Business as a second app, register it with a second number and link that account instead.": "Bu, kendi WhatsApp numaranız. Dreamshift'in ikinci bir numarayla kendi WhatsApp hesabı olmalıdır: ona kendi WhatsApp'ınızdan yazarsınız. WhatsApp Business'ı ikinci bir uygulama olarak yükleyin, ikinci bir numarayla kaydedin ve bunun yerine o hesabı bağlayın.",
   "That is the number Dreamshift is linked to. Add the number you write from, your own WhatsApp.": "Bu, Dreamshift'in bağlı olduğu numara. Yazdığınız numarayı, yani kendi WhatsApp'ınızı ekleyin.",
+  "Write each number with its country code, e.g. +1 555 0100.": 'Her numarayı ülke koduyla yazın, ör. +1 555 0100.',
+  "Write the agent number with its country code, e.g. +1 555 0100.": 'Ajanın numarasını ülke koduyla yazın, ör. +1 555 0100.',
 
   // Settings › Team: adding, inviting, changing and removing people (server/routes/peopleadmin.ts, addperson.ts,
   // removeperson.ts, mesh.ts)
@@ -765,6 +768,7 @@ export const TR_SERVER: Record<string, string> = {
   "Sign in with your Devin account.": 'Devin hesabınızla giriş yapın.',
   "Sign in with your Meta account.": 'Meta hesabınızla giriş yapın.',
   "Bring a key from OpenRouter or another provider.": "OpenRouter'dan veya başka bir sağlayıcıdan bir anahtar getirin.",
+  "Sent to {owner}: it reaches the agent once they allow it.": '{owner} adlı kişiye gönderildi: izin verdiğinde ajana ulaşır.',
   "{who}'s message waits for {owner}'s OK": '{who} adlı kişinin mesajı {owner} onayını bekliyor',
   "{owner} allowed {who}'s message": '{owner}, {who} adlı kişinin mesajına izin verdi',
   "{owner} declined {who}'s message": '{owner}, {who} adlı kişinin mesajını reddetti',

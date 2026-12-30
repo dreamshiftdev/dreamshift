@@ -14,7 +14,7 @@ import { getPublicSuffix } from 'tldts';
 import { registrable } from './sitefilter.ts';
 import { internalAddress } from './netaddr.ts';
 import { ORIGINAL_MESSAGE, outlookHeadAt, quoteHeadAt, sentFromAt, WHEN } from '../kit/lib/quotehead.mjs';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 import { isSignoff } from '../web/mailview.ts';
 import { ImapFlow, type MessageStructureObject } from 'imapflow';
 import { simpleParser, type ParsedMail } from 'mailparser';

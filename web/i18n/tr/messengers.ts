@@ -772,8 +772,6 @@ export const TR_MESSENGERS: Record<string, string> = {
   "Fills at once / Asks you / Never for agents": 'Hemen doldurur / Size sorar / Ajanlara asla',
   "Connector level…": 'Bağlayıcı düzeyi…',
   "Fills at once, Asks you or Never for agents": 'Hemen doldurur, Size sorar veya Ajanlara asla',
-  "That is your own WhatsApp number. Link the second WhatsApp with its own number instead.": "Bu, kendi WhatsApp numaranız. Bunun yerine kendi numarası olan ikinci WhatsApp'ı bağlayın.",
-  "Write your number with its country code, e.g. +1 555 0100.": 'Numaranızı ülke koduyla yazın, ör. +1 555 0100.',
   "Step 1: Your own WhatsApp number": '1. Adım: Kendi WhatsApp numaranız',
   "The number you use WhatsApp with every day. You write to the assistant from it, so it stays as it is and is never linked to Dreamshift.": "WhatsApp'ı her gün kullandığınız numara. Asistana buradan yazarsınız; bu yüzden olduğu gibi kalır ve asla Dreamshift'e bağlanmaz.",
   "Your WhatsApp number": 'WhatsApp numaranız',

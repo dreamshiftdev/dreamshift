@@ -200,6 +200,7 @@ export const TR_LOGINS: Record<string, string> = {
   '{name} deleted.': '{name} silindi.',
   'A new name; agents, login_fill and your phone keep using the vault · R': 'Yeni ad; ajanlar, login_fill ve telefonunuz kasayı kullanmaya devam eder · R',
   'Delete vault': 'Kasayı sil',
+  'To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.': 'Anahtarlarını ve bağlayıcı girişlerini görmek veya kaldırmak için Ayarlar › Şifreler ve anahtarlar › Anahtarlar ya da Ayarlar › Bağlayıcılar bölümünü açın. Kasa, bunlar kaldırıldıktan sonra silinebilir.',
   'Search title, site, username · /': 'Başlıkta, sitede, kullanıcı adında ara · /',
   'Add a login, card or note': 'Giriş, kart veya not ekle',
   'Add item': 'Öğe ekle',

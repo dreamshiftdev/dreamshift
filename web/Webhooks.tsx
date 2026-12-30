@@ -2,7 +2,7 @@
 // Tokens are shown once on creation and never retrievable afterwards.
 import { useEffect, useState } from "react";
 import { api, type WebhookItem } from "./api.ts";
-import { useT } from "./i18n.ts";
+import { useT, plural } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Badge, Button, InfoTip, Notice, SkeletonRows } from "./ui.tsx";
@@ -175,7 +175,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
             <SetRow
               key={item.id}
               label={item.name}
-              status={`${item.prefix}…${item.cwd ? ` · ${item.cwd}` : ""} · ${item.useCount === 1 ? tr("1 use") : tr("{n} uses", { n: item.useCount })}`}
+              status={`${item.prefix}…${item.cwd ? ` · ${item.cwd}` : ""} · ${plural("1 use", "{n} uses", item.useCount)}`}
             >
               <Button
                 variant="outline"

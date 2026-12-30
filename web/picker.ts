@@ -35,6 +35,9 @@ export type Picked = {
   /** Computed styles that matter for UI work, without the defaults. */
   styles: Record<string, string>;
   component?: Component;
+  /** A pick `at` a point: the element's box as fractions of the visual viewport (what a phone crops its snapshot to,
+   *  whatever the pinch zoom and pixel density). */
+  crop?: Box;
   /** Inside a frame of another site: the frame's address (its inside cannot be read, the frame itself is picked). */
   frame?: string;
   /** ⇧-click: the person picks more after this one. */
@@ -57,13 +60,15 @@ export type Component = {
   compiled?: string;
 };
 
-/** Options for the page script. `stop`: only end a running pick (the person pressed the button again). */
-export type PickOptions = { stop?: boolean; accent?: string };
+/** Options for the page script. `stop`: only end a running pick (the person pressed the button again). `at`: no
+ *  overlay, the element at this point at once (the phone apps: their own layer took the tap), as fractions of the
+ *  visual viewport. */
+export type PickOptions = { stop?: boolean; accent?: string; at?: { x: number; y: number } };
 
 /**
  * Runs in the page. Resolves with the picked element when the person clicks one (⇧-click: `more`), or the area they
  * mark by dragging (`area`, with the smallest element around it), or null when they press Esc or Dreamshift stops it
- * (`{stop: true}`). One pick runs at a time; a new one ends the old one.
+ * (`{stop: true}`). One pick runs at a time; a new one ends the old one. With `at`: the element at that point, or null.
  */
 export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
   type W = Window & { __dreamshiftPick?: { cancel: () => void } };
@@ -72,42 +77,8 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
   if (opts.stop) return Promise.resolve(null);
   const accent = opts.accent || '#2f6feb';
   const doc = document;
-
-  // The overlay: a box and a label in a shadow root on <html>, never in the page's own tree or styles.
-  const host = doc.createElement('taskdesk-picker');
-  const root = host.attachShadow({ mode: 'closed' });
-  Object.assign(host.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '2147483647', display: 'block' });
-  const box = doc.createElement('div');
-  Object.assign(box.style, {
-    position: 'fixed', border: `2px solid ${accent}`, background: 'rgba(47,111,235,.12)', borderRadius: '2px',
-    boxSizing: 'border-box', display: 'none', transition: 'all 60ms ease-out',
-  });
-  const tag = doc.createElement('div');
-  Object.assign(tag.style, {
-    position: 'fixed', display: 'none', font: '600 11px/1.3 -apple-system, system-ui, sans-serif', color: '#fff',
-    background: accent, padding: '3px 6px', borderRadius: '4px', whiteSpace: 'nowrap', maxWidth: '70vw',
-    overflow: 'hidden', textOverflow: 'ellipsis', boxShadow: '0 1px 4px rgba(0,0,0,.25)',
-  });
-  // A marked area: a dashed frame while the person drags.
-  const mark = doc.createElement('div');
-  Object.assign(mark.style, {
-    position: 'fixed', border: `1.5px dashed ${accent}`, background: 'rgba(47,111,235,.06)', boxSizing: 'border-box', display: 'none',
-  });
-  root.append(box, tag, mark);
-  doc.documentElement.append(host);
-  // The crosshair over the whole page: a constructed sheet (allowed under a strict CSP, unlike an inline <style>).
-  let cursor: CSSStyleSheet | null = null;
-  try {
-    cursor = new CSSStyleSheet();
-    cursor.replaceSync('*, *::before, *::after { cursor: crosshair !important; }');
-    doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, cursor];
-  } catch {
-    cursor = null;
-  }
-
-  let current: Element | null = null;
-  // ↑ goes to the parent; ↓ back down the way ↑ came.
-  const down: Element[] = [];
+  // The overlay's host (made below for a pick by pointer), never an element to pick.
+  let overlay: Element | null = null;
 
   /** The deepest element under the point: into open shadow roots and frames of the same site. */
   const deepest = (x: number, y: number): { el: Element | null; dx: number; dy: number; frame?: string } => {
@@ -117,7 +88,7 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     let el: Element | null = null;
     for (let i = 0; i < 20; i++) {
       const next: Element | null = d.elementFromPoint(x - dx, y - dy);
-      if (!next || next === el || next === host) break;
+      if (!next || next === el || next === overlay) break;
       el = next;
       if (el.shadowRoot && el.shadowRoot.mode === 'open') {
         d = el.shadowRoot;
@@ -156,27 +127,6 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
     const cls = Array.from(el.classList).filter((c) => c.length < 32).slice(0, 2);
     if (cls.length) s += `.${cls.join('.')}`;
     return s;
-  };
-
-  const draw = () => {
-    if (!current) {
-      box.style.display = tag.style.display = 'none';
-      return;
-    }
-    const r = rectOf(current);
-    Object.assign(box.style, { display: 'block', left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` });
-    const comp = componentOf(current);
-    tag.textContent = `${comp ? `<${comp.chain[0]}> ` : ''}${short(current)}  ${Math.round(r.width)}×${Math.round(r.height)}`;
-    tag.style.display = 'block';
-    const above = r.y > 24;
-    tag.style.left = `${Math.max(2, Math.min(r.x, innerWidth - 200))}px`;
-    tag.style.top = `${above ? r.y - 22 : Math.min(innerHeight - 22, r.y + r.height + 4)}px`;
-  };
-
-  const setCurrent = (el: Element | null, keep = false) => {
-    if (!keep) down.length = 0;
-    current = el;
-    draw();
   };
 
   // ---- what the agent reads ----
@@ -242,13 +192,20 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
   };
   const cutDots = (s: string, max: number) => (s.length <= max ? s : `${cut(s, max - 1).trimEnd()}…`);
 
+  // Never what a person typed: a framework may mirror a field into its HTML (React writes an input's value attribute
+  // and a textarea's text as they change), so a field has no text and its value stays out of the HTML.
   const textOf = (el: Element) => {
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return '';
     const t = ((el as HTMLElement).innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
     return cutDots(t, 300);
   };
+  const untyped = (html: string) =>
+    html
+      .replace(/<input\b(?:\s+[^\s"'>\/=]+(?:="[^"]*")?)*\s*\/?>/gi, (tag) => tag.replace(/\svalue="[^"]*"/gi, ''))
+      .replace(/(<textarea\b(?:\s+[^\s"'>\/=]+(?:="[^"]*")?)*\s*>)[\s\S]*?(<\/textarea>)/gi, '$1$2');
 
   const htmlOf = (el: Element) => {
-    const full = el.outerHTML;
+    const full = untyped(el.outerHTML);
     if (full.length <= 1500) return full;
     // Long: the opening tag, how many children, the closing tag.
     const open = full.slice(0, full.indexOf('>') + 1);
@@ -333,7 +290,9 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
         const n = c.type?.__name || c.type?.name || (c.type?.__file ? c.type.__file.split('/').pop()?.replace(/\.vue$/, '') : '');
         if (n && !chain.includes(n)) chain.push(n);
       }
-      return { framework: 'vue', chain: chain.length ? chain : ['?'], file: vue.type?.__file };
+      // The component whose template writes the element: for content in a slot that is not the component around it.
+      const owner = (any.__vnode as { ctx?: VueC | null } | undefined)?.ctx ?? vue;
+      return { framework: 'vue', chain: chain.length ? chain : ['?'], file: owner.type?.__file };
     }
     const vue2 = any.__vue__ as { $options?: { name?: string; __file?: string } } | undefined;
     if (vue2?.$options) return { framework: 'vue', chain: [vue2.$options.name || '?'], file: vue2.$options.__file };
@@ -466,6 +425,82 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
       frame: o?.frame,
       more,
     };
+  };
+
+  if (opts.at) {
+    const v = window.visualViewport;
+    const vw = v?.width || innerWidth;
+    const vh = v?.height || innerHeight;
+    const left = v?.offsetLeft || 0;
+    const top = v?.offsetTop || 0;
+    const hit = deepest(left + opts.at.x * vw, top + opts.at.y * vh);
+    const el = hit.el;
+    if (!el) return Promise.resolve(null);
+    offsets.set(el, { dx: hit.dx, dy: hit.dy, frame: hit.frame });
+    return describe(el, false).then((p) => {
+      const r = rectOf(el);
+      return { ...p, crop: { x: (r.x - left) / vw, y: (r.y - top) / vh, width: r.width / vw, height: r.height / vh } };
+    });
+  }
+
+  // ---- a pick by pointer or keys ----
+
+  // The overlay: a box and a label in a shadow root on <html>, never in the page's own tree or styles.
+  const host = doc.createElement('taskdesk-picker');
+  overlay = host;
+  const root = host.attachShadow({ mode: 'closed' });
+  Object.assign(host.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '2147483647', display: 'block' });
+  const box = doc.createElement('div');
+  Object.assign(box.style, {
+    position: 'fixed', border: `2px solid ${accent}`, background: 'rgba(47,111,235,.12)', borderRadius: '2px',
+    boxSizing: 'border-box', display: 'none', transition: 'all 60ms ease-out',
+  });
+  const tag = doc.createElement('div');
+  Object.assign(tag.style, {
+    position: 'fixed', display: 'none', font: '600 11px/1.3 -apple-system, system-ui, sans-serif', color: '#fff',
+    background: accent, padding: '3px 6px', borderRadius: '4px', whiteSpace: 'nowrap', maxWidth: '70vw',
+    overflow: 'hidden', textOverflow: 'ellipsis', boxShadow: '0 1px 4px rgba(0,0,0,.25)',
+  });
+  // A marked area: a dashed frame while the person drags.
+  const mark = doc.createElement('div');
+  Object.assign(mark.style, {
+    position: 'fixed', border: `1.5px dashed ${accent}`, background: 'rgba(47,111,235,.06)', boxSizing: 'border-box', display: 'none',
+  });
+  root.append(box, tag, mark);
+  doc.documentElement.append(host);
+  // The crosshair over the whole page: a constructed sheet (allowed under a strict CSP, unlike an inline <style>).
+  let cursor: CSSStyleSheet | null = null;
+  try {
+    cursor = new CSSStyleSheet();
+    cursor.replaceSync('*, *::before, *::after { cursor: crosshair !important; }');
+    doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, cursor];
+  } catch {
+    cursor = null;
+  }
+
+  let current: Element | null = null;
+  // ↑ goes to the parent; ↓ back down the way ↑ came.
+  const down: Element[] = [];
+
+  const draw = () => {
+    if (!current) {
+      box.style.display = tag.style.display = 'none';
+      return;
+    }
+    const r = rectOf(current);
+    Object.assign(box.style, { display: 'block', left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` });
+    const comp = componentOf(current);
+    tag.textContent = `${comp ? `<${comp.chain[0]}> ` : ''}${short(current)}  ${Math.round(r.width)}×${Math.round(r.height)}`;
+    tag.style.display = 'block';
+    const above = r.y > 24;
+    tag.style.left = `${Math.max(2, Math.min(r.x, innerWidth - 200))}px`;
+    tag.style.top = `${above ? r.y - 22 : Math.min(innerHeight - 22, r.y + r.height + 4)}px`;
+  };
+
+  const setCurrent = (el: Element | null, keep = false) => {
+    if (!keep) down.length = 0;
+    current = el;
+    draw();
   };
 
   // ---- events ----
@@ -666,6 +701,24 @@ export function pickInPage(opts: PickOptions = {}): Promise<Picked | null> {
 /** The page script to run: the function and its call, as one expression. */
 export const pickScript = (opts: PickOptions = {}) => `(${pickInPage.toString()})(${JSON.stringify(opts)})`;
 
+/** The function's text without the gaps Node's type stripping leaves where the types were (only runs of spaces before
+ *  `,;()={` or at a line's end: pickInPage writes none of its own). */
+const tidy = (js: string) => js.replace(/[ \t]+$/gm, '').replace(/(\S) {2,}(?=[,;()])/g, '$1').replace(/(\S) {2,}(?=[={])/g, '$1 ');
+
+/**
+ * The phone apps' script (web/phone-pick.js, written by `node scripts/phone-pick.mjs --write`; web/picker.test.ts fails
+ * when it is not this): one function of a tapped point (fractions of the visible web view) that resolves the pick `at`
+ * it as JSON, its styles as [name, value] pairs (the phones' JSON readers keep no key order), or null.
+ */
+export const phonePickScript = () =>
+  `// Made by scripts/phone-pick.mjs from pickInPage of web/picker.ts (do not edit here).
+(function (x, y) {
+  return (${tidy(pickInPage.toString())})({ at: { x: x, y: y } }).then(function (p) {
+    return p && JSON.stringify(Object.assign({}, p, { styles: Object.entries(p.styles) }));
+  });
+})
+`;
+
 // ---- the block in the message ----
 
 /** The line that starts the block, right after the person's text (before the composer's file list). */
@@ -721,9 +774,35 @@ export function pickLines(p: Picked, n: number): string[] {
   if (styles.length) lines.push(`  styles: ${styles.map(([k, v]) => `${k}: ${v}`).join('; ')}`);
   if (p.label && p.text) lines.push(`  label: ${one(p.label, 120)}`);
   lines.push(`  html: ${one(p.html, 1500)}`);
-  return lines;
+  // Each one line, whatever the page put into a selector or an address.
+  return lines.map((l) => l.replace(/[\r\n\u2028\u2029]+/g, ' '));
 }
 
+/** What the server browser's picker tells of an element (`info` of server/browser.ts PICK_JS): rect in page pixels. */
+export type PickInfo = { url: string; title: string; name: string; selector: string; text: string; html: string; rect: { x: number; y: number; w: number; h: number }; viewport: { w: number; h: number } };
+
+/** A server browser pick in the shape of a local one, for the same "Elements picked" block (web and the phone apps,
+ *  whose `lines` cases in web/picker.cases.json start from either). */
+export function pagePick(info: PickInfo): Picked {
+  const m = /^([a-z0-9-]+)(?:#([^.\s]+))?((?:\.[^.\s]+)*)/i.exec(info.name) ?? [];
+  const rect = { x: info.rect.x, y: info.rect.y, width: info.rect.w, height: info.rect.h };
+  return {
+    url: info.url,
+    title: info.title,
+    tag: (m[1] ?? 'element').toLowerCase(),
+    ...(m[2] ? { id: m[2] } : {}),
+    classes: (m[3] ?? '').split('.').filter(Boolean),
+    selector: info.selector,
+    path: info.selector,
+    text: info.text,
+    html: info.html,
+    rect,
+    visible: null,
+    viewport: { width: info.viewport.w, height: info.viewport.h },
+    dpr: 1,
+    styles: {},
+  };
+}
 /** The block for the message: one entry per picked element, with the number of its screenshot. Empty: ''. */
 export function pickBlock(picks: Array<{ pick: Picked; n: number }>): string {
   if (!picks.length) return '';

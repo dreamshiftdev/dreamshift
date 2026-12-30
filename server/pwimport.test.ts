@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
-import { FORMATS, detectFormat, parseCsv, parseImport, parseXml, readZip, type ImportFormat } from './pwimport.ts';
+import { FORMATS, detectFormat, parseImport, parseXml, readZip, type ImportFormat } from './pwimport.ts';
 
 // ---------- a tiny ZIP writer (deflate, or stored with `store`) ----------
 
@@ -71,18 +71,6 @@ function read(name: string, data: Buffer, expected: ImportFormat) {
 }
 
 // ---------- CSV ----------
-
-test('parseCsv: quotes, "" escapes, CRLF, newlines inside quotes, BOM', () => {
-  assert.deepEqual(parseCsv('﻿a,b,c\r\n1,"x, y","say ""hi"""\r\n2,"line1\r\nline2",\r\n'), [
-    ['a', 'b', 'c'],
-    ['1', 'x, y', 'say "hi"'],
-    ['2', 'line1\r\nline2', ''],
-  ]);
-  assert.deepEqual(parseCsv('a,b\nc,d'), [['a', 'b'], ['c', 'd']], 'no line end at the end');
-  assert.deepEqual(parseCsv('a,b\n\nc,d\n'), [['a', 'b'], [''], ['c', 'd']], 'an empty line is an empty row');
-  assert.deepEqual(parseCsv(''), []);
-  assert.deepEqual(parseCsv('"",""'), [['', '']]);
-});
 
 test('Chrome CSV: title, url, notes; a row without anything useful is skipped; blank lines are ignored', () => {
   const r = read('Chrome Passwords.csv', lines(
@@ -243,6 +231,16 @@ test('Keeper CSV: with a header, and without one (the fixed column order)', () =
   assert.equal(headless.items.length, 2);
   assert.deepEqual(headless.items[0], { kind: 'login', title: 'Example', urls: ['https://example.com'], username: 'alice', password: 'fake-pw-15', totp: 'otpauth://totp/Example?secret=ABC', notes: 'a note', folder: 'Work' });
   assert.equal(headless.items[1].title, 'Bank');
+});
+
+test('Keeper CSV without a header: the Shared Folder column keeps its name', () => {
+  const r = read('keeper.csv', lines(
+    ',Bank,bob,fake-pw-20,https://bank.example,,Family Shared,',
+    'Work,Example,alice,fake-pw-21,https://example.com,a note,,TFC:Keeper',
+  ), 'keeper-csv');
+  assert.equal(r.items[0].title, 'Bank');
+  assert.equal(r.items[0].folder, 'Family Shared');
+  assert.equal(r.items[1].folder, 'Work');
 });
 
 test('RoboForm CSV', () => {

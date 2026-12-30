@@ -5,7 +5,7 @@
 // and Documents, and the row says so before), 1–9 tick a part, ⌘↵ imports, and after the import ⌘↵ is Done (back to
 // Your computer): the results end the list, they never lead back to the same ticks (people imported again and again). The person's own click only (the server
 // refuses agents).
-import { ariaKeys } from "./keys.ts";
+import { ariaKeys, numberKey } from "./keys.ts";
 import { keyAway } from "./surface.tsx";
 import { Button } from "./ui/parts.tsx";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
@@ -153,7 +153,9 @@ export function ImportComputer({
       doScan(true);
       return true;
     }
-    const id = (Object.keys(keys) as ImportPartId[]).find((k) => keys[k] === e.key);
+    const digit = numberKey(e)?.toString();
+    if (!digit) return false;
+    const id = (Object.keys(keys) as ImportPartId[]).find((k) => keys[k] === digit);
     if (id && !results) {
       toggle(id);
       return true;

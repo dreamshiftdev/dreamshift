@@ -13,10 +13,16 @@
   "for a new chat": "yeni sohbet için",
   "to pick it": "seçmek için",
   "to undo": "geri almak için",
+  "After a tap on a main action (Archive, Later, New chat, …) with a keyboard connected, its key shows for a moment; rarely, and no more once you use the key; this device": "Klavye bağlıyken ana bir işleme (Arşivle, Sonra, Yeni sohbet, …) dokunduktan sonra tuşu kısa süre görünür; nadiren çıkar, tuşu kullandığınızda bir daha çıkmaz; bu cihaz",
+  "A key without Ctrl does nothing while you type in a text field. Meta+/ lists the keys too.": "Metin alanına yazarken Ctrl içermeyen tuşlar çalışmaz. Meta+/ da tuşları listeler.",
   "Search keys": "Tuşlarda ara",
   "Reset all": "Tümünü sıfırla",
   "No key": "Tuş yok",
+  "No matching keys": "Eşleşen tuş yok",
   "Change the key": "Tuşu değiştir",
+  "Key shortcut (e.g. ⇧⌘J or G X)": "Tuş kısayolu (ör. ⇧⌘J veya G X)",
+  "Write keys with ⌃ ⌥ ⇧ ⌘ and one key, or two letters like G X. Leave empty for no key.": "Tuşları ⌃ ⌥ ⇧ ⌘ ve tek bir tuşla ya da G X gibi iki harfle yazın. Tuş istemiyorsanız boş bırakın.",
+  "Back to default": "Varsayılana dön",
   "{keys} is used by {names}.": "{keys} zaten kullanılıyor: {names}.",
   "Use it here": "Burada kullan"
 }

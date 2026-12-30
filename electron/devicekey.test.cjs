@@ -79,6 +79,12 @@ test('the same boxes, codes and checks as the server and the Mac', async () => {
   assert.equal(dk.readUnpairOf(g.pub, 'other', text, g.sign(text)), null);
 });
 
+test('vault slugs: every case of web/vaultslug.cases.json, the same as the server, iPhone and Android', () => {
+  const { slugs } = require('../web/vaultslug.cases.json');
+  assert.ok(slugs.length > 20);
+  for (const c of slugs) assert.equal(dk.slugOf(c.name), c.slug, JSON.stringify(c.name));
+});
+
 test('the request and its words: the Mac\'s own checks and texts', async (t) => {
   const mac = await import('../server/loginsmac.ts');
   // The Mac's texts follow the computer's language: English here, whatever this computer speaks.
