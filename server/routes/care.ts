@@ -8,7 +8,7 @@
 //                                          while upstream reports are on
 //   POST /api/care/nightly                 {summary}: what the nightly care run did
 import type { Router } from './router.ts';
-import { json, readBody, route } from './router.ts';
+import { json, readBody, refuseAll, route } from './router.ts';
 import { getTask } from '../store.ts';
 import { getSettings, saveSettings } from '../settings.ts';
 import { isServer } from '../mode.ts';
@@ -103,7 +103,7 @@ export function register(router: Router) {
       if (parts.length === 5 && parts[4] === 'send' && method === 'POST') {
         // The private way for the nightly care run without a GitHub login (docs/care.md): allowed by the person's own
         // setting, so no click; never while they turned upstream reports off.
-        if (getSettings(person).careReports === 'off') return json(res, 403, { error: 'Upstream reports are off (Settings › Maintenance).' });
+        if (getSettings(person).careReports === 'off') return refuseAll(res, 'Upstream reports are off (Settings › Maintenance).');
         if (!reportUrl()) return json(res, 409, { error: 'Private reports are off on this install (TASKDESK_REPORT_URL=off).' });
         if (overLimit(person)) return json(res, 429, { error: 'Too many reports this hour. Try again later.' });
         const r = reportOf(person, f);

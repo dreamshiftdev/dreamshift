@@ -4,7 +4,7 @@ import { openModel, openState, refreshOpenModels } from '../openmodels.ts';
 import { AUTO_MODEL, AUTO_PROVIDER, isAuto } from '../modelroute.ts';
 import os from 'node:os';
 import type { Router } from './router.ts';
-import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, jsonGz, readBody, route } from './router.ts';
+import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, jsonGz, readBody, refuseAll, route } from './router.ts';
 import { checkProviderAgain, confirmGoogleVerification, googleVerificationAt, noteProviderStatus, providerLimitedUntil, resumeAfterSignIn, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { GOOGLE_VERIFICATION } from '../antigravity.ts';
 import { plainText } from '../../web/termlinks.ts';
@@ -718,7 +718,7 @@ export function register(router: Router) {
     // works without enabling device-code sign-in in ChatGPT settings. Desktop app catches the loopback redirect;
     // remote browsers/phones paste the redirected URL and the server forwards it to Codex's local listener.
     if (parts[1] === 'providers' && parts[2] && parts[3] === 'codex-login') {
-      if (DEMO) return json(res, 403, { error: 'Not available in demo mode.' });
+      if (DEMO) return refuseAll(res, 'Not available in demo mode.');
       if (byAgent(ctx)) return json(res, 403, { error: 'The sign-in is the person’s own.' });
       if (isMultiplayer() && (!byHand(ctx) || !ctx.person)) return json(res, 403, { error: 'Only a signed-in person can sign in to a provider.' });
       const p = listProviders().find((x) => x.id === parts[2]);

@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { meshConfig } from '../mesh.ts';
 import type { Router } from './router.ts';
-import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, RECORDING_LIMIT, ROOT, expandHome, json, readBody, readCapped, route } from './router.ts';
+import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, RECORDING_LIMIT, ROOT, expandHome, json, readBody, readCapped, refuseAll, route } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
 import { isExistingDir, projectsRoot, recentFolders, subfolders } from '../folderpick.ts';
@@ -307,7 +307,7 @@ export function register(router: Router) {
       const recording = await readCapped(req, res, RECORDING_LIMIT, 'The recording is too long.');
       if (!recording) return true;
       if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Dreamshift.' });
-      if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
+      if (!getSettings().voice) return refuseAll(res, 'Voice input is off (Settings › Voice).');
       try {
         // `before`/`after`: the box's text around the cursor (dictation into a box), for the clean-up.
         return json(res, 200, saveVoice(recording, ctx.person, url.searchParams.get('lang') ?? 'auto', boxDraftOf(url.searchParams.get('before'), url.searchParams.get('after'))));
@@ -331,7 +331,7 @@ export function register(router: Router) {
         return json(res, 200, { ...s, installed: s.installed && !off, off, languages: languagesOf(speechPrefs(ctx.person), getSettings(ctx.person).language) });
       }
       if (method === 'POST') {
-        if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
+        if (!getSettings().voice) return refuseAll(res, 'Voice input is off (Settings › Voice).');
         const recording = await readCapped(req, res, RECORDING_LIMIT, 'Too long');
         if (!recording) return true;
         const lang = url.searchParams.get('lang') ?? 'auto';

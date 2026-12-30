@@ -86,14 +86,19 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const DIST = path.join(ROOT, 'dist');
 
 /** Always true, so a route can `return json(...)` to say it answered. A request whose JSON body was over its route's
- *  limit (`readBody`) gets its 413 here, whichever catch answers the error. A refusal of a request through WSL's relay
- *  says why here too, for every "only the person" rule at once. */
+ *  limit (`readBody`) gets its 413 here, whichever catch answers the error. A 403 to a request through WSL's relay says
+ *  why here too, for every "only the person" rule at once; one that everybody gets goes through `refuseAll`. */
 export function json(res: http.ServerResponse, status: number, body: unknown): true {
-  if (res.req && overLimit.has(res.req)) return res.headersSent || tooLarge(res.req, res, TOO_LARGE);
   if (status === 403 && res.req && viaRelay(res.req)) {
     const refused = body as { error?: unknown };
     if (typeof refused.error === 'string') body = { ...refused, error: `${refused.error} ${RELAY_REFUSAL}` };
   }
+  return sendJson(res, status, body);
+}
+/** A 403 that does not depend on who asks (a feature is off, demo mode): never explained as an agent's. */
+export const refuseAll = (res: http.ServerResponse, error: string): true => sendJson(res, 403, { error });
+function sendJson(res: http.ServerResponse, status: number, body: unknown): true {
+  if (res.req && overLimit.has(res.req)) return res.headersSent || tooLarge(res.req, res, TOO_LARGE);
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(toWire(body));
   return true;

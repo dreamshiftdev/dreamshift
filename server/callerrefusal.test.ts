@@ -15,6 +15,8 @@ const { failedCallerLog } = await import('./localcaller.ts');
 const { withLocalCaller } = await import('./identity.ts');
 const { LOCAL_CTX, byAgent } = await import('./ctx.ts');
 const { Router, json } = await import('./routes/router.ts');
+const botsRoute = await import('./routes/bots.ts');
+const { saveSettings } = await import('./settings.ts');
 const mobileRoute = await import('./routes/mobile.ts');
 const { PHONE_PERSON_ONLY } = await import('./mobile.ts');
 const { RELAY_REFUSAL } = await import('./identity.ts');
@@ -74,6 +76,14 @@ test('phone pairing, which sets its own headers, explains the refusal too', asyn
   mobileRoute.register(router);
   const { answers } = await ask(0, 1, (ctx, req, res) => router.handle(ctx, req, res, new URL('http://localhost/api/mobile/pair')));
   assert.deepEqual(answers[0], { status: 403, body: { error: `${PHONE_PERSON_ONLY} ${RELAY_REFUSAL}` } });
+});
+
+test('a refusal everyone gets (Bots are off) does not blame the relay', async () => {
+  saveSettings({ bots: false });
+  const router = new Router();
+  botsRoute.register(router);
+  const { answers } = await ask(0, 1, (ctx, req, res) => (req.method = 'POST', router.handle(ctx, req, res, new URL('http://localhost/api/bots/brief'))));
+  assert.deepEqual(answers[0], { status: 403, body: { error: 'Bots are off.' } });
 });
 
 test('any other unknown caller gets the plain refusal', async () => {
