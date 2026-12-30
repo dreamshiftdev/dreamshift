@@ -11,9 +11,11 @@
 //        A connector that signs in starts its sign-in the same way POST /api/logins/login does (startSignin).
 //   GET  /api/connectors/prompt?id=&name=&failed=   { prompt }: the brief of the task that connects one service
 //        (connectprompt.ts). `id`: any id the catalog shows (a setup, the person's team entry, a GitHub or registry
-//        entry; a registry name a setup replaces is the setup) or a pick's id (GET /api/logins `catalog`). `name`: a
-//        connector of it that is there already (a retry after a failed sign-in, slack-2): the brief finishes that one.
-//        Read only, an agent may read it.
+//        entry; a registry name a setup replaces is the setup), a pick's id (GET /api/logins `catalog`), or a pasted
+//        https address of an MCP server. `name`: a connector of it that is there already (a retry after a failed
+//        sign-in, slack-2): the brief finishes that one. Read only, an agent may read it; for a pasted https address
+//        it runs `taskdesk add <address> --plan`, which asks that address which login it wants (intentional: an agent
+//        can run `taskdesk add` in its own shell anyway).
 // Team manifests of the server: /etc/taskdesk/connectors.d/*.json on a server (readable by every person's Linux user;
 // the data folder is not), <data>/connectors.d/*.json on a computer for one person (TASKDESK_TEAM_CONNECTORS_DIR
 // overrides both), written by an admin on the file system (no route writes there); the kit reads them through that env name.
@@ -355,13 +357,18 @@ async function workingOf(w: Who, id: string): Promise<string[]> {
 }
 
 async function pickOf(w: Who, id: string): Promise<Pick | null> {
-  if (!id || id.length > 300) return null;
+  if (!id || id.length > 500) return null;
   const row = (await catalogOf(w)).catalog.find(id);
   if (row) {
     const e = row.e;
     return { id: e.name, title: e.title, about: e.about, how: howOf({ auth: e.auth } as Manifest), add: e.id };
   }
-  return findPick(id);
+  const found = findPick(id);
+  if (found) return found;
+  const target = DEMO ? null : addTarget(id);
+  if (!target?.startsWith('https://')) return null;
+  const plan = planOf(await kitJson(w.kit, ['add', target, '--plan'], { env: kitEnv(), timeoutMs: SLOW }));
+  return { id: plan.name, title: new URL(target).host, about: '', how: howOf({ auth: { kind: plan.kind } } as Manifest), add: target };
 }
 
 export function register(router: Router) {
@@ -375,7 +382,12 @@ export function register(router: Router) {
       const sp = url.searchParams;
       const name = sp.get('name')?.trim() || undefined;
       if (name && !NEW_CONNECTOR_NAME.test(name)) return json(res, 400, { error: 'A connector name is lower-case letters, digits and dashes.' });
-      const e = await pickOf(w, sp.get('id')?.trim() ?? '');
+      let e: Pick | null;
+      try {
+        e = await pickOf(w, sp.get('id')?.trim() ?? '');
+      } catch (err) {
+        return kitFail(res, err);
+      }
       if (!e) return json(res, 404, { error: 'No such service.' });
       const failed = sp.get('failed') ? clip(sp.get('failed')!, 500) || undefined : undefined;
       // Connected already: the brief adds another account under a name of its own, never over one that works.

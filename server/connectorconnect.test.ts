@@ -420,3 +420,18 @@ test('the connect brief: a new connector never takes the name of another service
   assert.equal(r.status, 200, r.text);
   assert.match(String(r.json.prompt), /`taskdesk add io\.github\.someone\/gossip --name gossip-2`/, r.text);
 });
+
+test('the connect brief: a pasted https address', async () => {
+  fs.writeFileSync(path.join(dir, 'td-carol.json'), JSON.stringify({ connectors: {}, secrets: ['TASKDESK_KIT_GATEWAY_TOKEN'], values: {}, logins: {} }));
+  const r = await call('carol', 'GET', `/api/connectors/prompt?id=${encodeURIComponent('https://docs.example.com/mcp')}`);
+  assert.equal(r.status, 200, r.text);
+  assert.match(String(r.json.prompt), /^Connect docs\.example\.com /);
+  assert.match(String(r.json.prompt), /`taskdesk add https:\/\/docs\.example\.com\/mcp --name docs`/);
+  const retry = await call('carol', 'GET', `/api/connectors/prompt?id=${encodeURIComponent('https://docs.example.com/mcp')}&name=docs-a`);
+  assert.equal(retry.status, 200, retry.text);
+  assert.match(String(retry.json.prompt), /`docs-a` is added already/);
+  const bad = await call('carol', 'GET', `/api/connectors/prompt?id=${encodeURIComponent('https://unknown.example.com/mcp')}`);
+  assert.equal(bad.status, 502);
+  assert.match(String(bad.json.error), /No connector/);
+  assert.equal((await call('carol', 'GET', `/api/connectors/prompt?id=${encodeURIComponent('http://docs.example.com/mcp')}`)).status, 404);
+});
