@@ -473,6 +473,18 @@ test('reasoning_content goes back with every answer, also in the next turn (Deep
   assert.deepEqual(sent, ['I need the date.', 'Got it.']);
 });
 
+test("a tool call's extra_content goes back with it (Gemini's thought signature: 400 without it)", async () => {
+  const extra_content = { google: { thought_signature: 'sig-a' } };
+  const s = await fakeServer([
+    { raw: [{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'g1', function: { name: 'Bash', arguments: '{"command":"date"}' }, extra_content }] } }] }], finish: 'tool_calls' },
+    { text: 'Today.' },
+  ]);
+  await runLoop(base(s.url, 'signature'), 'what day is it?', 'loop-g');
+  await s.close();
+  const sent = s.seen[1].req.messages.flatMap((m) => (m.role === 'assistant' ? (m.tool_calls ?? []) : []));
+  assert.deepEqual(sent.map((c) => c.extra_content), [extra_content]);
+});
+
 test('answers: an empty one is not saved, a cut one says so, reasoning_details go back, index-less tool deltas', async () => {
   const s = await fakeServer([
     { raw: [
