@@ -185,6 +185,14 @@ test('number formats: text around the number stays (1.2K, 3 items, USD 1,234), s
   assert.equal(formatNumber(12.5, '0.0\\%'), '12.5%');
 });
 
+test('number formats: a negative section\'s sign is only its own minus or brackets, where it stands (#7653)', () => {
+  assert.equal(formatNumber(-1234.5, '_("$"* #,##0.00_);_("$"* -#,##0.00_)'), '$-1,234.50', 'the padding _( is no bracket');
+  assert.equal(formatNumber(-12.5, '#,##0.00 [$€-407];[Red]#,##0.00 [$€-407]'), '12.50 €', 'the - of a locale is no minus');
+  assert.equal(formatNumber(-5, '0;-0" (deficit)"'), '-5 (deficit)', 'a quoted bracket is text');
+  assert.equal(formatNumber(-5, '0;0-'), '5-');
+  assert.equal(formatNumber(-12345, '[<10]0.00E-00;0'), '-1.23E04', 'a dash between the digits is no sign');
+});
+
 test('number formats keep quoted and escaped semicolons in the same section', () => {
   const format = '"Gross; "0.0;[Red](0.0" kg; net");"none; n/a"';
   assert.equal(formatNumber(3.5, format), 'Gross; 3.5');
