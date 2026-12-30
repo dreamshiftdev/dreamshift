@@ -118,6 +118,22 @@ test('a deletion is logged once and never copied; an edit after it is copied bac
   assert.ok(out2.some(l => /Mac → server: y\.md/.test(l)), out2.join('\n'))
 })
 
+test('MEMORY.md: a line corrected or taken out on one side since the last sync stays out; the line of a note that is still there stays', () => {
+  for (const side of ['mac', 'server']) {
+    const p = pair()
+    put(p.server, 'a.md', fm('a', 'a'), T)
+    put(p.server, 'MEMORY.md', '- [A](a.md) — a\n- [Gone](gone.md) — old host\n- Answers in German\n', T)
+    let clock = T + 60_000
+    const sync = () => syncSides(...sides(p), { stateFile: p.state, target: 't', now: () => new Date((clock += 600_000)) })
+    sync() // copies the index
+    sync() // both have it: remembered
+    put(p[side], 'MEMORY.md', '- Answers in English\n', clock + 60_000)
+    put(p[side === 'mac' ? 'server' : 'mac'], 'MEMORY.md', '- [A](a.md) — a\n- [Gone](gone.md) — old host\n- Answers in German\n- New on the other side\n', clock + 60_000)
+    sync()
+    for (const d of [p.mac, p.server]) assert.deepEqual(read(d, 'MEMORY.md').trim().split('\n').sort(), ['- Answers in English', '- New on the other side', '- [A](a.md) — a'], side)
+  }
+})
+
 test('a file changed between plan and write is left alone (next run)', () => {
   const p = pair()
   put(p.mac, 'a.md', fm('a', 'mac newer'), T + 60_000)
