@@ -66,6 +66,30 @@ export function segments(cmd) {
 
 const home = (p) => p.replace(/^~(?=\/|$)/, process.env.HOME || '~')
 
+const CD_KNOWN = /^-[LPe@]+$/
+
+/** The directory operand of a cd command, or undefined (options only, cd -, or a variable path). */
+function cdDir(argv) {
+  let i = 1
+  while (i < argv.length) {
+    const a = argv[i]
+    if (a === '--') {
+      i++
+      break
+    }
+    if (a === '-L' || a === '-P' || a === '-e' || a === '-@' || CD_KNOWN.test(a)) {
+      i++
+      continue
+    }
+    break
+  }
+  const target = argv[i]
+  if (!target || target === '-' || /[$`]/.test(target)) return undefined
+  return target
+}
+
+const GIT_VAL_NEXT = new Set(['--git-dir', '--namespace', '--config-env'])
+
 /** Each simple command with the folder it runs in: { argv, dir }. Leading FOO=1 assignments are dropped from argv;
  *  `cd <dir>` moves the folder of the commands after it (a cd to a variable, or a bare cd, keeps it). */
 export function commands(cmd, cwd = process.cwd()) {
@@ -75,7 +99,10 @@ export function commands(cmd, cwd = process.cwd()) {
     let argv = seg
     while (argv.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[0])) argv = argv.slice(1) // FOO=1 git …
     if (!argv.length) continue
-    if (argv[0] === 'cd' && argv[1] && !/[$`]/.test(argv[1])) dir = path.resolve(dir, home(argv[1]))
+    if (argv[0] === 'cd') {
+      const target = cdDir(argv)
+      if (target) dir = path.resolve(dir, home(target))
+    }
     out.push({ argv, dir })
   }
   return out
@@ -88,8 +115,17 @@ export function gitCall({ argv, dir }) {
   let i = 1
   let at = dir
   while (i < argv.length && argv[i].startsWith('-')) {
-    if (argv[i] === '-C' && argv[i + 1]) at = path.resolve(at, home(argv[++i]))
-    else if (argv[i] === '-c') i++
+    const a = argv[i]
+    if (a === '-C' && argv[i + 1]) at = path.resolve(at, home(argv[++i]))
+    else if (a.startsWith('-C') && a.length > 2) at = path.resolve(at, home(a.slice(2)))
+    else if (a === '-c' && argv[i + 1]) i++
+    else if (a === '--work-tree' && argv[i + 1]) at = path.resolve(at, home(argv[++i]))
+    else if (GIT_VAL_NEXT.has(a) && argv[i + 1]) i++
+    else if (a.startsWith('--work-tree=')) at = path.resolve(at, home(a.slice('--work-tree='.length)))
+    else if (a.startsWith('--') && a.includes('=')) {
+      const eq = a.indexOf('=')
+      if (a.slice(0, eq) === '--work-tree') at = path.resolve(at, home(a.slice(eq + 1)))
+    }
     i++
   }
   return { sub: argv[i], args: argv.slice(i + 1), dir: at }

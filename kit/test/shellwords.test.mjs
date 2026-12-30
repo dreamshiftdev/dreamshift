@@ -1,5 +1,6 @@
 // kit/lib/shellwords.mjs: the one reading of a shell command for the kit's hooks (private-scan, squash-on-base).
 import assert from 'node:assert/strict'
+import path from 'node:path'
 import { test } from 'node:test'
 import { commands, gitCall, segments, words } from '../lib/shellwords.mjs'
 
@@ -35,4 +36,27 @@ test('commands: cd moves the folder of what follows, assignments go, a cd to a v
 test('gitCall: -C against the command folder, -c and flags taken off, other commands null', () => {
   assert.deepEqual(gitCall({ argv: ['git', '-C', 'sub', '-c', 'a=b', '--no-pager', 'reset', '--soft', 'x'], dir: '/w' }), { sub: 'reset', args: ['--soft', 'x'], dir: '/w/sub' })
   assert.equal(gitCall({ argv: ['gh', 'pr', 'create'], dir: '/w' }), null)
+})
+
+test('commands and gitCall: cd --/-P, attached -C, and separate-value global git options (#8973)', () => {
+  const base = path.resolve('/tmp')
+  const repo = path.join(base, 'sw-repro')
+  const gitDir = path.join(repo, '.git')
+  assert.equal(commands('cd -- sw-repro && git status', base)[1].dir, repo)
+  assert.equal(commands('cd -P sw-repro && git status', base)[1].dir, repo)
+  assert.equal(commands('cd - && cd -- sw-repro && git status', base)[2].dir, repo)
+  assert.deepEqual(gitCall({ argv: ['git', '-Csw-repro', 'reset', '--soft', 'origin/master'], dir: base }), {
+    sub: 'reset',
+    args: ['--soft', 'origin/master'],
+    dir: repo,
+  })
+  assert.deepEqual(
+    gitCall({ argv: ['git', '--git-dir', '.git', '--work-tree', 'sw-repro', 'reset', '--soft', 'origin/master'], dir: base }),
+    { sub: 'reset', args: ['--soft', 'origin/master'], dir: repo },
+  )
+  assert.deepEqual(gitCall({ argv: ['git', '--git-dir', gitDir, '--work-tree', repo, 'reset'], dir: base }), {
+    sub: 'reset',
+    args: [],
+    dir: repo,
+  })
 })
