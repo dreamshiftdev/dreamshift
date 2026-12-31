@@ -399,3 +399,14 @@ test('Claude Code: the desktop app\'s reminders in front of a message are cut of
   const r = readClaude([u('Fix the footer'), u('<side-sessions-event>\nDone.\n</side-sessions-event>'), u('<ci-monitor-event>\nCI failed.\n</ci-monitor-event>')], 'x')
   assert.deepEqual(r?.messages.map((m) => m.text), ['Fix the footer'])
 })
+
+test('Claude Code: a slash command that goes to the agent comes in as the person typed it; Claude Code\'s own commands are left out', () => {
+  const u = (content) => j({ type: 'user', entrypoint: 'cli', cwd: '/x', message: { role: 'user', content } })
+  const r = readClaude([
+    u('<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>opus</command-args>'),
+    u('<command-message>plan</command-message>\n<command-name>/plan</command-name>\n<command-args>the login page\nwith a test</command-args>'),
+    u('<command-message>review</command-message>\n<command-name>/review</command-name>'),
+  ], 'x')
+  assert.deepEqual(r?.messages.map((m) => m.text), ['/plan the login page\nwith a test', '/review'])
+  assert.equal(r.meta.title, '/plan the login page with a test')
+})

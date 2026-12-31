@@ -50,6 +50,10 @@ function codexContext(text) {
   return payload?.page_id === null && Object.values(payload).every(value => value === null)
 }
 
+/** A slash command that Claude Code sends to the agent (a skill, a custom command). One it runs itself (/clear, /model)
+ *  starts with `<command-name>` and stays noise. */
+const SLASH_COMMAND = /^\s*<command-message>[^<]*<\/command-message>\s*<command-name>(\/[^<]+)<\/command-name>(?:\s*<command-args>([\s\S]*)<\/command-args>)?\s*$/
+
 /** A user message without what the tools put before the person's words: Claude Code's and its desktop app's reminders,
  *  the VS Code extension's notes on the open file or selected lines (Claude Code), and the list of open files before
  *  `## My request for Codex:` (the Codex extension; Codex itself shows only what follows it, `strip_user_message_prefix`). */
@@ -57,6 +61,7 @@ const typedWords = (text) =>
   text
     .replace(/^(?:\s*<(system-reminder|ide_opened_file|ide_selection)>[\s\S]*?<\/\1>)+/, '')
     .replace(/^\s*# Context from my IDE setup:[\s\S]*?## My request for Codex:/, '')
+    .replace(SLASH_COMMAND, (_, name, words = '') => `${name} ${words}`)
     .trim()
 
 /** A Claude Code user line that is not the person's own words (command output, notes on background tasks, side
