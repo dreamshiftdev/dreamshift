@@ -1,0 +1,15 @@
+{
+  "Clear search": "Aramayı temizle",
+  "No {things} match “{q}”.": "“{q}” ile eşleşen {things} yok.",
+  "to-dos": "yapılacak",
+  "chats": "sohbet",
+  "folders": "klasör",
+  "items": "kayıt",
+  "languages": "dil",
+  "models": "model",
+  "No languages to add.": "Eklenecek dil yok.",
+  "providers and agents": "sağlayıcılar ve ajanlar",
+  "Search models, or type an ID": "Model arayın veya bir kimlik yazın",
+  "Search passwords": "Şifrelerde ara",
+  "sites": "site"
+}

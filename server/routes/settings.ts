@@ -102,7 +102,7 @@ const toggle = (key: 'smartOrder' | 'bots' | 'onlyMine' | 'sameTask' | 'quietFyi
 /** Each person's own name and the rebrand reveal: the person, never an agent. */
 const NAME_PERSON_ONLY = 'Only the person changes their name on a shared server: ask them to set it in Settings › Profile.';
 const REVEAL_PERSON_ONLY = 'Only the person completes the rebrand reveal.';
-/** "language must be en, de, es or fr": the languages of shared/i18n/languages.json. */
+/** "language must be en, de, es, fr or tr": the languages of shared/i18n/languages.json. */
 const LANGUAGE_ERROR = `language must be ${LANGUAGES.slice(0, -1).map((l) => l.code).join(', ')} or ${LANGUAGES[LANGUAGES.length - 1].code}`;
 const PERSONAL: Record<string, PersonalSetting> = {
   smartOrder: toggle('smartOrder'), bots: toggle('bots'), onlyMine: toggle('onlyMine'), sameTask: toggle('sameTask'), quietFyi: toggle('quietFyi'), fullContext: toggle('fullContext'),

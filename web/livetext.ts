@@ -7,8 +7,8 @@
 
 /** Settings › Voice › Live text: "auto" (this browser's language when it is one the app speaks, else English) or one
  *  of the app's languages (web/i18n.ts). */
-export type LiveLanguage = 'auto' | 'de-DE' | 'en-US' | 'es-ES' | 'fr-FR';
-export const LIVE_LANGUAGES: readonly LiveLanguage[] = ['auto', 'de-DE', 'en-US', 'es-ES', 'fr-FR'];
+export type LiveLanguage = 'auto' | 'de-DE' | 'en-US' | 'es-ES' | 'fr-FR' | 'tr-TR';
+export const LIVE_LANGUAGES: readonly LiveLanguage[] = ['auto', 'de-DE', 'en-US', 'es-ES', 'fr-FR', 'tr-TR'];
 /** The key in this browser's storage, the same name the phones use. */
 export const LIVE_KEY = 'liveLocale';
 
@@ -39,6 +39,7 @@ export function liveLocale(setting: LiveLanguage, browserLanguage: string): Excl
   if (language.startsWith('de')) return 'de-DE';
   if (language.startsWith('es')) return 'es-ES';
   if (language.startsWith('fr')) return 'fr-FR';
+  if (language.startsWith('tr')) return 'tr-TR';
   return 'en-US';
 }
 

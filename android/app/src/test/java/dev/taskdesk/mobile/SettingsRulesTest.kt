@@ -27,6 +27,7 @@ class SettingsRulesTest {
     @Test fun liveLocale() {
         assertEquals("de-DE", SettingsRules.liveLocale("auto", "de"))
         assertEquals("fr-FR", SettingsRules.liveLocale("auto", "fr"))
+        assertEquals("tr-TR", SettingsRules.liveLocale("auto", "tr"))
         assertEquals("es-ES", SettingsRules.liveLocale("auto", "es"))
         assertEquals("en-US", SettingsRules.liveLocale("auto", "it"))
         assertEquals("en-US", SettingsRules.liveLocale("en-US", "de"))

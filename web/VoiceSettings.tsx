@@ -399,6 +399,7 @@ function LiveTextRow() {
     { value: "en-US", label: tr("English") },
     { value: "es-ES", label: tr("Spanish") },
     { value: "fr-FR", label: tr("French") },
+    { value: "tr-TR", label: tr("Turkish") },
   ];
   const state =
     status === "available"

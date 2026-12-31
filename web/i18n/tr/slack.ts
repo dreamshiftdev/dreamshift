@@ -1,0 +1,23 @@
+// Turkish for Slack in the Inbox (web/SlackBody.tsx and its parts; see web/i18n/tr.ts). Keys are the English source strings.
+export const TR_SLACK: Record<string, string> = {
+  "Direct message with {who}": '{who} ile doğrudan mesaj',
+  "Group DM with {who}": '{who} ile grup mesajı',
+  "Thread": 'Mesaj dizisi',
+  "also sent to the channel": 'kanala da gönderildi',
+  "Open in Slack": "Slack'te aç",
+  "(edited)": '(düzenlendi)',
+  "{name} is no longer there": '{name} artık orada değil',
+  "Reacted with :{name}: in Slack": "Slack'te :{name}: ile tepki verildi",
+  "Took back :{name}: in Slack": "Slack'te :{name}: tepkisi geri alındı",
+  "Search emoji": 'Emoji ara',
+  "No emoji found": 'Emoji bulunamadı',
+  "Also send as a direct message": 'Doğrudan mesaj olarak da gönder',
+  "Also send to the group": 'Gruba da gönder',
+  "Also send to #{channel}": '#{channel} kanalına da gönder',
+  "Also send to the channel": 'Kanala da gönder',
+  "People to mention": 'Bahsedilecek kişiler',
+  "Loading people…": 'Kişiler yükleniyor…',
+  "How it looks in Slack": "Slack'te görünüşü",
+  "Emoji": 'Emoji',
+  "Loading the conversation from Slack…": "Konuşma Slack'ten yükleniyor…",
+};

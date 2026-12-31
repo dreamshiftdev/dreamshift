@@ -12,6 +12,8 @@ import { ES } from './es.ts';
 import { ES_SERVER } from './es/server.ts';
 import { FR } from './fr.ts';
 import { FR_SERVER } from './fr/server.ts';
+import { TR } from './tr.ts';
+import { TR_SERVER } from './tr/server.ts';
 import { LANGUAGES, languageOf, withFallbacks } from '../../shared/i18n/languages.ts';
 
 /** Every language's dictionaries, the UI's (web/i18n/<lang>.ts) and the server texts' (web/i18n/<lang>/server.ts): the
@@ -20,6 +22,7 @@ const OWN = {
   de: { server: DE_SERVER, ui: DE },
   es: { server: ES_SERVER, ui: ES },
   fr: { server: FR_SERVER, ui: FR },
+  tr: { server: TR_SERVER, ui: TR },
 };
 /** A UI language: English (the keys) or one with dictionaries. */
 export type Lang = 'en' | keyof typeof OWN;
@@ -43,8 +46,19 @@ type Template = { key: string; re: RegExp; names: string[] };
 
 /** "<name>'s" in English; German "<name>s", or "<name>'" after s, ß, x, z ("Max' Server", never "Maxs"). The one copy
  *  of the rule: the server's name (server/servername.ts), the devices' names (server/devicename.ts) and an English
- *  "Max's server" or "Alex's MacBook Pro" in a server text (below) all use it, so a row and the label say the same. */
-export const possessive = (name: string, lang: Lang = 'en') => (lang === 'de' ? `${name}${/[sßxz]$/i.test(name) ? "'" : 's'}` : `${name}'s`);
+ *  "Max's server" or "Alex's MacBook Pro" in a server text (below) all use it, so a row and the label say the same.
+ *  Turkish adds the suffix of the name's last vowel, with an n after a vowel: "Alex'in", "Ada'nın", "Umut'un". */
+export const possessive = (name: string, lang: Lang = 'en') =>
+  lang === 'de' ? `${name}${/[sßxz]$/i.test(name) ? "'" : 's'}` : lang === 'tr' ? `${name}'${genitiveTr(name)}` : `${name}'s`;
+
+/** The vowel a Turkish suffix takes after each vowel. İ/i and I/ı are different letters, so both cases are listed. */
+const TR_VOWELS = new Map(Object.entries({ ı: 'aâáàãåæıAÂÁÀÃÅÆI', i: 'eéèêëäiíìîïEÉÈÊËÄİÍÌÎÏ', u: 'oóòôõøuúùûOÓÒÔÕØUÚÙÛ', ü: 'öüÖÜ' }).flatMap(([v, all]) => [...all].map((c) => [c, v] as const)));
+function genitiveTr(name: string): string {
+  const letters = [...name.normalize('NFC')];
+  // A y after a consonant sounds like i ("Henry'nin"), after a vowel it is a consonant ("Koray'ın").
+  const vowels = letters.map((c, i) => TR_VOWELS.get(c) ?? (/y/i.test(c) && i > 0 && !TR_VOWELS.has(letters[i - 1]) ? 'i' : null));
+  return `${vowels.at(-1) ? 'n' : ''}${vowels.findLast((v) => v) ?? 'i'}n`;
+}
 
 /** The words server/devicename.ts names a device with when its own name says no model. */
 export const DEVICE_WORDS: Record<Lang, { computer: string; windows: string; linux: string; android: string; iphone: string; ipad: string; your: string }> = {
@@ -52,12 +66,38 @@ export const DEVICE_WORDS: Record<Lang, { computer: string; windows: string; lin
   de: { computer: 'Computer', windows: 'Windows-PC', linux: 'Linux-Computer', android: 'Android-Handy', iphone: 'iPhone', ipad: 'iPad', your: 'Dein' },
   es: { computer: 'ordenador', windows: 'PC con Windows', linux: 'ordenador Linux', android: 'móvil Android', iphone: 'iPhone', ipad: 'iPad', your: 'Tu' },
   fr: { computer: 'ordinateur', windows: 'PC Windows', linux: 'ordinateur Linux', android: 'téléphone Android', iphone: 'iPhone', ipad: 'iPad', your: 'Votre' },
+  tr: { computer: 'bilgisayar', windows: 'Windows bilgisayar', linux: 'Linux bilgisayar', android: 'Android telefon', iphone: 'iPhone', ipad: 'iPad', your: 'Sizin' },
 };
 
 /** Spanish capitalizes the first word ("Ordenador de Alex") but keeps a brand's casing ("iPad de Alex", "iMac de Alex"). */
 export const capModel = (s: string) => (/^[a-zà-öø-ÿ][a-zà-öø-ÿ]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
-/** A place named for its owner in English ("Max's server", "Alex's MacBook Pro", "Bea's Windows PC (2)") in German, Spanish or French; null for any other text. */
+/** Turkish marks the thing owned too: "Alex'in sunucusu", and without a name "Sunucunuz". [theirs, yours]. */
+const TR_OWNED: Record<string, [string, string]> = {
+  server: ['sunucusu', 'Sunucunuz'],
+  [DEVICE_WORDS.tr.computer]: ['bilgisayarı', 'Bilgisayarınız'],
+  [DEVICE_WORDS.tr.windows]: ['Windows bilgisayarı', 'Windows bilgisayarınız'],
+  [DEVICE_WORDS.tr.linux]: ['Linux bilgisayarı', 'Linux bilgisayarınız'],
+  [DEVICE_WORDS.tr.android]: ['Android telefonu', 'Android telefonunuz'],
+  iPhone: ["iPhone'u", "iPhone'unuz"],
+  iPad: ["iPad'i", "iPad'iniz"],
+  MacBook: ["MacBook'u", "MacBook'unuz"],
+  'MacBook Pro': ["MacBook Pro'su", "MacBook Pro'nuz"],
+  'MacBook Air': ["MacBook Air'i", "MacBook Air'iniz"],
+  'Mac mini': ["Mac mini'si", "Mac mini'niz"],
+  'Mac Studio': ["Mac Studio'su", "Mac Studio'nuz"],
+  'Mac Pro': ["Mac Pro'su", "Mac Pro'nuz"],
+  iMac: ["iMac'i", "iMac'iniz"],
+};
+/** A server or device with its owner in Turkish; another model ("iPhone 17") keeps its name, its suffix would depend
+ *  on how the number is read. */
+export function ownedTr(owner: string | null, thing: string): string {
+  const own = Object.hasOwn(TR_OWNED, thing) ? TR_OWNED[thing] : null;
+  if (owner) return `${possessive(owner, 'tr')} ${own?.[0] ?? thing}`;
+  return own?.[1] ?? `${DEVICE_WORDS.tr.your} ${thing}`;
+}
+
+/** A place named for its owner in English ("Max's server", "Alex's MacBook Pro", "Bea's Windows PC (2)") in German, Spanish, French or Turkish; null for any other text. */
 function ownedPlace(s: string, lang: Exclude<Lang, 'en'>): string | null {
   const m = /^(.+?)'s (.+?)( \(\d+\))?$/s.exec(s);
   if (!m) return null;
@@ -71,6 +111,7 @@ function ownedPlace(s: string, lang: Exclude<Lang, 'en'>): string | null {
     const ofFr = /^[aeiouyhàâéèêëîïôöùûü]/i.test(m[1]) ? `d’${m[1]}` : `de ${m[1]}`;
     return `${model} ${ofFr}${m[3] ?? ''}`;
   }
+  if (lang === 'tr') return `${ownedTr(m[1], word ? DEVICE_WORDS.tr[word] : m[2])}${m[3] ?? ''}`;
   const model = m[2] === 'server' ? 'Server' : word ? DEVICE_WORDS.de[word] : m[2];
   return `${possessive(m[1], 'de')} ${model}${m[3] ?? ''}`;
 }

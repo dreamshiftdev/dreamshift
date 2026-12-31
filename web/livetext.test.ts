@@ -7,6 +7,7 @@ test('the setting reads like the phones: auto or one of the app\'s languages; an
   assert.equal(readLiveLanguage('en-US'), 'en-US');
   assert.equal(readLiveLanguage('es-ES'), 'es-ES');
   assert.equal(readLiveLanguage('fr-FR'), 'fr-FR');
+  assert.equal(readLiveLanguage('tr-TR'), 'tr-TR');
   assert.equal(readLiveLanguage(null), 'auto');
   assert.equal(readLiveLanguage('it-IT'), 'auto');
 });
@@ -16,6 +17,7 @@ test('auto is the browser language when the app speaks it, else English (Android
   assert.equal(liveLocale('auto', 'DE'), 'de-DE');
   assert.equal(liveLocale('auto', 'fr-FR'), 'fr-FR');
   assert.equal(liveLocale('auto', 'es-MX'), 'es-ES');
+  assert.equal(liveLocale('auto', 'tr'), 'tr-TR');
   assert.equal(liveLocale('auto', 'it-IT'), 'en-US');
   assert.equal(liveLocale('en-US', 'de-DE'), 'en-US');
   assert.equal(liveLocale('de-DE', 'en-GB'), 'de-DE');

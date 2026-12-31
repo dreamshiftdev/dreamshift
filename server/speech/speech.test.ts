@@ -126,6 +126,8 @@ test('words: a filler at the end of a sentence leaves the sentence its mark', ()
 test('words: filler words out, the dictionary spells names', () => {
   assert.equal(removeSpeechFillerWords('Um, I think, uh, we should go.', 'en'), 'I think, we should go.');
   assert.equal(removeSpeechFillerWords('Hm, ähm, ich wollte öhm kurz fragen, ähem.', 'de'), 'ich wollte kurz fragen.');
+  assert.equal(removeSpeechFillerWords('Eee, yarın ııı toplantı var.', 'tr-TR'), 'yarın toplantı var.');
+  assert.equal(removeSpeechFillerWords('E peki, o hâlde ev ılık.', 'tr'), 'E peki, o hâlde ev ılık.', 'the word "e" is no filler');
   const fix = makeSpeechTextCorrector(['Dreamshift'], [{ term: 'Dreamshift', aliases: ['task desk'] }]);
   assert.equal(fix('Open task desk now'), 'Open Dreamshift now');
 });

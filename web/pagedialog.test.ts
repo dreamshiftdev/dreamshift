@@ -4,6 +4,7 @@ import { pageDialogText, PAGE_DIALOG_KEYS, type PageDialog } from './pagedialog.
 import { DE } from './i18n/de.ts';
 import { ES } from './i18n/es.ts';
 import { FR } from './i18n/fr.ts';
+import { TR } from './i18n/tr.ts';
 
 const d = (o: Partial<PageDialog>): PageDialog => ({ id: 'x', type: 'alert', message: '', origin: 'docs.example.com', defaultPrompt: '', ...o });
 
@@ -27,7 +28,7 @@ test('confirm has Cancel; a prompt has a field with its suggestion; no site: "Th
   assert.deepEqual([p.title, p.titleVars, p.field, p.cancel], ['This page says', undefined, 'Bob', 'Cancel']);
 });
 
-test('every word of the box has German, Spanish and French (the keys reach tr() only at run time)', () => {
+test('every word of the box has German, Spanish, French and Turkish (the keys reach tr() only at run time)', () => {
   const all = new Set<string>();
   for (const type of ['alert', 'confirm', 'prompt', 'beforeunload'] as const) {
     for (const origin of ['', 'a.example']) {
@@ -36,5 +37,5 @@ test('every word of the box has German, Spanish and French (the keys reach tr() 
     }
   }
   assert.deepEqual([...all].sort(), [...PAGE_DIALOG_KEYS].sort());
-  for (const [name, dict] of [['German', DE], ['Spanish', ES], ['French', FR]] as const) assert.deepEqual([...all, 'Your answer'].filter((k) => !(k in dict)), [], name);
+  for (const [name, dict] of [['German', DE], ['Spanish', ES], ['French', FR], ['Turkish', TR]] as const) assert.deepEqual([...all, 'Your answer'].filter((k) => !(k in dict)), [], name);
 });

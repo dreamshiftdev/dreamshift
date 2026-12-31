@@ -30,9 +30,9 @@ test("clock names the day of a time that is not today (a request valid until tom
   assert.match(clock(at(8, 9), now), new RegExp(esc(fmt(at(8, 9), { month: "short" }))));
 });
 
-test("non-today approval expiry strings avoid time-only prepositions across en, de, es, fr", async () => {
+test("non-today approval expiry strings avoid time-only prepositions across en, de, es, fr, tr", async () => {
   const { translate } = await import("./i18n.ts");
-  for (const lang of ["en", "de", "es", "fr"] as const) {
+  for (const lang of ["en", "de", "es", "fr", "tr"] as const) {
     const expired = translate(lang, "The request on {host} expired ({when}). Pick New request below for a fresh one.", { host: "bank.example", when: "tomorrow 09:00" });
     assert.ok(expired.includes("tomorrow 09:00"), `${lang}: ${expired}`);
     assert.doesNotMatch(expired, /\b(at|um|a las|à)\s+tomorrow\b/i, `${lang}: ${expired}`);

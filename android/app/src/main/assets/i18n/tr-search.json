@@ -1,0 +1,17 @@
+{
+  "Clear search": "Aramayı temizle",
+  "No {things} match “{q}”.": "“{q}” ile eşleşen {things} yok.",
+  "to-dos": "yapılacak",
+  "chats": "sohbet",
+  "folders": "klasör",
+  "languages": "dil",
+  "models": "model",
+  "password managers": "şifre yöneticisi",
+  "passwords": "şifre",
+  "Pick Other (CSV) when your app exports a CSV file.": "Uygulamanız CSV dosyası dışa aktarıyorsa Diğer (CSV) seçeneğini seçin.",
+  "providers or agents": "sağlayıcı veya ajan",
+  "Search models or type an ID": "Model arayın veya kimlik yazın",
+  "Search passwords": "Şifrelerde ara",
+  "Search services, or paste a connector URL": "Hizmet arayın veya bağlayıcı URL'si yapıştırın",
+  "services": "hizmet"
+}

@@ -35,6 +35,7 @@ object SettingsRules {
         phoneLanguage.lowercase(Locale.ROOT).startsWith("de") -> "de-DE"
         phoneLanguage.lowercase(Locale.ROOT).startsWith("es") -> "es-ES"
         phoneLanguage.lowercase(Locale.ROOT).startsWith("fr") -> "fr-FR"
+        phoneLanguage.lowercase(Locale.ROOT).startsWith("tr") -> "tr-TR"
         else -> "en-US"
     }
 

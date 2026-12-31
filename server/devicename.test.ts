@@ -61,3 +61,15 @@ test('French puts the owner after the model, elided before a vowel or h', () => 
   assert.equal(deviceLabel({ name: 'Max-MacBook-Pro.local' }, 'Alex', 'fr'), 'MacBook Pro d’Alex');
   assert.equal(deviceLabel({ name: 'Max-MacBook-Pro.local' }, null, 'fr'), 'Votre MacBook Pro');
 });
+
+test('Turkish: the owner and the device both take their suffix; without a name the device is "yours"', () => {
+  assert.equal(deviceModel({ name: 'build-box', platform: 'linux' }, 'tr'), 'Linux bilgisayar');
+  assert.equal(deviceLabel({ name: 'Max-MacBook-Pro.local' }, 'Max', 'tr'), "Max'ın MacBook Pro'su");
+  assert.equal(deviceLabel({ name: 'iphone' }, 'Sina', 'tr'), "Sina'nın iPhone'u");
+  assert.equal(deviceLabel({ name: 'build-box' }, 'Alex', 'tr'), "Alex'in bilgisayarı");
+  assert.equal(deviceLabel({ name: 'build-box' }, null, 'tr'), 'Bilgisayarınız');
+  assert.equal(deviceLabel({ name: 'Max-MacBook-Pro.local' }, null, 'tr'), "MacBook Pro'nuz");
+  // A model whose number is read aloud keeps its name: the suffix would depend on how it is read.
+  assert.equal(deviceLabel({ name: 'iphone-18-3' }, 'Alex', 'tr'), "Alex'in iPhone 17");
+  assert.equal(deviceLabel({ name: 'iphone-18-3' }, null, 'tr'), 'Sizin iPhone 17');
+});

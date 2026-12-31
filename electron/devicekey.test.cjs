@@ -10,6 +10,7 @@ const path = require('node:path');
 const { createECDH, generateKeyPairSync, randomBytes, sign } = require('node:crypto');
 const dk = require('./devicekey.cjs');
 const computerAgent = require('./computeragent.cjs');
+const i18n = require('./i18n.cjs');
 const { until } = require('../server/testuntil.ts');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'td-devicekey-'));
@@ -84,8 +85,12 @@ test('vault slugs: every case of web/vaultslug.cases.json, the same as the serve
   for (const c of slugs) assert.equal(dk.slugOf(c.name), c.slug, JSON.stringify(c.name));
 });
 
-test('the request and its words: the Mac\'s own checks and texts', async () => {
+test('the request and its words: the Mac\'s own checks and texts', async (t) => {
   const mac = await import('../server/loginsmac.ts');
+  // The Mac's texts follow the computer's language: English here, whatever this computer speaks.
+  const { _setLang } = await import('../server/macprompt.ts');
+  _setLang('en');
+  t.after(() => { _setLang(null); i18n.setLang('en'); });
   const k = key();
   const m = { ...askMsg(k.pub, 'alice', 'taxes'), vaultNames: { taxes: 'Holiday photos' } };
   assert.deepEqual(dk.readAsk(m), mac.readAsk(m));
@@ -101,6 +106,14 @@ test('the request and its words: the Mac\'s own checks and texts', async () => {
   assert.match(dk.askText(dk.readAsk(manual)).info, /^One payment, the agent presses pay\n/);
   const secret = { ...m, kind: 'secret', sites: ['google-work (read and write)'], minutes: 30 };
   assert.deepEqual(dk.askText(dk.readAsk(secret)), mac.askText(mac.readAsk(secret)));
+  for (const lang of ['de', 'tr']) {
+    _setLang(lang);
+    i18n.setLang(lang);
+    for (const x of [{ ...m, minutes: 60 }, card, manual, { ...card, amount: undefined }, secret]) assert.equal(dk.askText(dk.readAsk(x)).title, mac.askText(mac.readAsk(x)).title, `${lang}: the same question`);
+    for (const x of [card, manual]) assert.equal(dk.askText(dk.readAsk(x)).info.split('\n')[0], mac.askText(mac.readAsk(x)).info.split('\n')[0], `${lang}: the same payment line`);
+  }
+  _setLang('en');
+  i18n.setLang('en');
   for (const bad of [{ ...m, id: 'nope' }, { ...m, sealed: {} }, { ...m, vaultNames: {} }, { ...m, sealed: { 'Bad Slug': m.sealed.taxes } }]) assert.equal(dk.readAsk(bad), null);
   const share = { person: 'x', vaults: [{ slug: 'taxes', name: 'Holiday photos', level: 'approval', keepMac: m.sealed.taxes }] };
   assert.deepEqual(dk.readShare(share), mac.readShare(share));

@@ -99,12 +99,12 @@ test('claudeCodeContextProblem: a big enough context passes and is not asked aga
   assert.equal(o.calls.length, 4);
 });
 
-test('the texts of #5783 and #5784 show in German, Spanish and French', () => {
+test('the texts of #5783 and #5784 show in German, Spanish, French and Turkish', () => {
   const small = tooSmallText('Ollama', 'qwen2.5:1.5b', 4096);
   const failed = loopHttpText({ name: 'Ollama' }, 500, 'llama runner process has terminated: signal: killed', true);
   const bare = loopHttpText({ name: 'Ollama' }, 500, '', true);
   const tight = tightText('Ollama', 'qwen2.5-coder:7b', 32768);
-  for (const lang of ['de', 'es', 'fr'] as const) {
+  for (const lang of ['de', 'es', 'fr', 'tr'] as const) {
     for (const t of [small, failed, bare, tight]) {
       const out = serverTextIn(lang, t);
       assert.notEqual(out, t, `${lang}: ${t}`);

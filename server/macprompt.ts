@@ -60,6 +60,7 @@ export function loginLine(o: { sites: string[]; items: { title: string; host: st
     l === 'de' ? `Dreamshift: dich bei ${sites} anmelden?`
     : l === 'es' ? `Dreamshift: ¿iniciar sesión en ${sites}?`
     : l === 'fr' ? `Dreamshift\u00a0: vous connecter à ${sites}\u202f?`
+    : l === 'tr' ? `Dreamshift: ${sites} sitesine giriş yapılsın mı?`
     : `Dreamshift: sign you in to ${sites}?`;
   return {
     title,
@@ -74,11 +75,13 @@ export function cardLine(o: { sites: string[]; amount?: string; card: string; ta
     l === 'de' ? (o.submit ? 'Eine Zahlung, Dreamshift drückt auf Bezahlen' : 'Eine Zahlung, der Agent drückt auf Bezahlen')
     : l === 'es' ? (o.submit ? 'Un pago, Dreamshift pulsa pagar' : 'Un pago, el agente pulsa pagar')
     : l === 'fr' ? (o.submit ? 'Un paiement, Dreamshift clique sur Payer' : 'Un paiement, l’agent clique sur Payer')
+    : l === 'tr' ? (o.submit ? 'Tek ödeme, ödeme düğmesine Dreamshift basar' : 'Tek ödeme, ödeme düğmesine ajan basar')
     : o.submit ? 'One payment, Dreamshift presses pay' : 'One payment, the agent presses pay';
   const title =
     l === 'de' ? `Dreamshift: ${o.amount ? `${o.amount} ` : ''}auf ${sites} bezahlen?`
     : l === 'es' ? `Dreamshift: ¿pagar ${o.amount ? `${o.amount} ` : ''}en ${sites}?`
     : l === 'fr' ? `Dreamshift\u00a0: payer ${o.amount ? `${o.amount} ` : ''}sur ${sites}\u202f?`
+    : l === 'tr' ? `Dreamshift: ${sites} sitesinde ${o.amount ? `${o.amount} ödensin mi` : 'ödeme yapılsın mı'}?`
     : `Dreamshift: pay ${o.amount ? `${o.amount} ` : ''}on ${sites}?`;
   return {
     title,
@@ -93,6 +96,7 @@ export function secretLine(o: { sites: string[]; taskTitle: string; minutes: num
     l === 'de' ? `Dreamshift: einen Agenten ${sites} nutzen lassen?`
     : l === 'es' ? `Dreamshift: ¿dejar que un agente use ${sites}?`
     : l === 'fr' ? `Dreamshift\u00a0: autoriser un agent à utiliser ${sites}\u202f?`
+    : l === 'tr' ? `Dreamshift: bir ajan ${sites} kullansın mı?`
     : `Dreamshift: let an agent use ${sites}?`;
   return { title, info: join([o.taskTitle, duration(o.minutes), o.source]) };
 }
@@ -103,6 +107,7 @@ export function changeLine(o: { lines: string[]; taskTitle: string }, l: Lang = 
     l === 'de' ? 'Dreamshift: dein 1Password ändern?'
     : l === 'es' ? 'Dreamshift: ¿cambiar tu 1Password?'
     : l === 'fr' ? 'Dreamshift\u00a0: modifier votre 1Password\u202f?'
+    : l === 'tr' ? "Dreamshift: 1Password'ünüz değiştirilsin mi?"
     : 'Dreamshift: change your 1Password?';
   return { title, info: [o.lines.join('\n'), o.taskTitle].filter(Boolean).join('\n') };
 }
