@@ -31,6 +31,8 @@ export const ES_SENDTIME: Record<string, string> = {
   "Remind me if no reply in": "Recordármelo si no hay respuesta en",
   "Edit: the text goes back into the compose": "Editar: el texto vuelve al borrador",
   "Scheduled send cancelled": "Envío programado cancelado",
+  "Finish or discard your draft in New mail first. The scheduled send is unchanged.": "Termina o descarta primero el borrador de «Nuevo correo». El envío programado no ha cambiado.",
+  "A new draft appeared. The scheduled mail was cancelled. Use Undo to schedule it again.": "Hay un borrador nuevo. Se canceló el envío programado. Usa Deshacer para volver a programarlo.",
   "Cancel the scheduled send; Z brings it back": "Cancelar el envío programado; Z lo recupera",
   "since your message {when}": "desde tu mensaje {when}",
   "Reminds you {when} if nobody replies": "Te lo recuerda {when} si nadie responde",
