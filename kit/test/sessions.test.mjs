@@ -399,3 +399,12 @@ test('Claude Code: the desktop app\'s reminders in front of a message are cut of
   const r = readClaude([u('Fix the footer'), u('<side-sessions-event>\nDone.\n</side-sessions-event>'), u('<ci-monitor-event>\nCI failed.\n</ci-monitor-event>')], 'x')
   assert.deepEqual(r?.messages.map((m) => m.text), ['Fix the footer'])
 })
+
+test('Claude Code: text the person pasted comes in without the tags Claude Code puts around it', () => {
+  const u = (content) => j({ type: 'user', entrypoint: 'cli', cwd: '/x', message: { role: 'user', content } })
+  const paste = (text) => `\n\n<pasted_content id="4e94">\n${text}\n</pasted_content id="4e94">`
+  const about = 'What does <pasted_content id="1"> mean?'
+  const r = readClaude([u(`${paste('Error: port 3000 is in use')}\n\nwhy?`), u(`compare${paste('a\nb')}${paste('c')}`), u(about)], 'x')
+  assert.deepEqual(r.messages.map((m) => m.text), ['Error: port 3000 is in use\n\nwhy?', 'compare\n\na\nb\n\nc', about])
+  assert.equal(r.meta.title, 'Error: port 3000 is in use why?')
+})

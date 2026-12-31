@@ -50,6 +50,9 @@ function codexContext(text) {
   return payload?.page_id === null && Object.values(payload).every(value => value === null)
 }
 
+/** Text the person pasted into Claude Code: it puts tags around it, the id in the closing one too. */
+const PASTED = /<pasted_content id="(\w+)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g
+
 /** A user message without what the tools put before the person's words: Claude Code's and its desktop app's reminders,
  *  the VS Code extension's notes on the open file or selected lines (Claude Code), and the list of open files before
  *  `## My request for Codex:` (the Codex extension; Codex itself shows only what follows it, `strip_user_message_prefix`). */
@@ -57,6 +60,7 @@ const typedWords = (text) =>
   text
     .replace(/^(?:\s*<(system-reminder|ide_opened_file|ide_selection)>[\s\S]*?<\/\1>)+/, '')
     .replace(/^\s*# Context from my IDE setup:[\s\S]*?## My request for Codex:/, '')
+    .replace(PASTED, '$2')
     .trim()
 
 /** A Claude Code user line that is not the person's own words (command output, notes on background tasks, side
