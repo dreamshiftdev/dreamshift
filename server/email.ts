@@ -10,6 +10,7 @@
 // mail seen) and secret.json (the password and the servers), 0600 in a 0700 folder. Routes: routes/channels.ts.
 import path from 'node:path';
 import dns from 'node:dns/promises';
+import { createHash } from 'node:crypto';
 import { getPublicSuffix } from 'tldts';
 import { registrable } from './sitefilter.ts';
 import { internalAddress } from './netaddr.ts';
@@ -326,8 +327,14 @@ export function resultClauses(h: string): string[][] {
  * by the sender. iCloud and Fastmail write others (bimi, arc, x-csa) above their verdict.
  */
 export function senderVerified(headers: string[], from: string, trusted: string[]): boolean {
+  return senderPasses(headers, from, trusted).size > 0;
+}
+
+/** Which of the provider's checks confirmed the From domain (`senderVerified`'s rule): dmarc, dkim, spf; none: empty. */
+export function senderPasses(headers: string[], from: string, trusted: string[]): Set<'dmarc' | 'dkim' | 'spf'> {
+  const passed = new Set<'dmarc' | 'dkim' | 'spf'>();
   const d = domainOf(from);
-  if (!d || !trusted.length) return false;
+  if (!d || !trusted.length) return passed;
   const under = (x: string, base: string) => x === base || x.endsWith(`.${base}`);
   const sameOrSub = (x: string) => x.includes('.') && d.includes('.') && (under(x, d) || under(d, x));
   for (const raw of headers) {
@@ -346,14 +353,36 @@ export function senderVerified(headers: string[], from: string, trusted: string[
         const dom = w.slice(k.length + 1).replace(/^"(.*)"$/, '$1').replace(/^.*@/, '');
         return /^[a-z0-9.-]+$/.test(dom) ? dom : '';
       };
-      if (result === 'dmarc=pass' && sameOrSub(prop('header.from') ?? '')) return true;
-      if (result === 'dkim=pass' && sameOrSub(prop('header.d') ?? prop('header.i') ?? '')) return true;
-      if (result === 'spf=pass' && sameOrSub(prop('smtp.mailfrom') ?? '')) return true;
+      if (result === 'dmarc=pass' && sameOrSub(prop('header.from') ?? '')) passed.add('dmarc');
+      if (result === 'dkim=pass' && sameOrSub(prop('header.d') ?? prop('header.i') ?? '')) passed.add('dkim');
+      if (result === 'spf=pass' && sameOrSub(prop('smtp.mailfrom') ?? '')) passed.add('spf');
     }
-    // Checks on first trusted header did not confirm the sender. headers further down cannot overrule it.
-    return false;
+    // Only the first trusted header with a verdict counts: headers further down cannot add to it.
+    return passed;
   }
-  return false;
+  return passed;
+}
+
+/**
+ * Whether the agent's `address` is in a To or Cc this confirmation stands for. With the provider's spf=pass for the
+ * From domain the mail came from that domain's own servers now, so its To and Cc are the sender's. Confirmed by a
+ * signature alone (dkim, or dmarc through it), a mail may have been sent to someone else and delivered here again
+ * with its To changed or a Cc added, unless the signature covers them: then To or Cc count only when every DKIM
+ * signature of the From domain names it in `h=` (one that names Cc also signs that the mail had none). Headers alone.
+ */
+export function addressedTo(mail: Pick<ParsedMail, 'headerLines' | 'from' | 'to' | 'cc'>, address: string | null, spf: boolean): boolean {
+  if (!address) return false;
+  const from = lower(mail.from?.value[0]?.address ?? '');
+  const own = from.includes('@') ? baseDomain(from.slice(from.lastIndexOf('@') + 1)) : '';
+  const tag = (v: string, t: string) => new RegExp(`(?:^|;)\\s*${t}\\s*=([^;]*)`).exec(v)?.[1] ?? '';
+  const signed = (mail.headerLines ?? [])
+    .filter((l) => l.key === 'dkim-signature')
+    .map((l) => l.line.replace(/^[^:]*:/, '').replace(/\r?\n(?=[ \t])/g, ''))
+    .filter((v) => own && baseDomain(tag(v, 'd').replace(/\s+/g, '')) === own)
+    .map((v) => new Set(tag(v, 'h').split(':').map((x) => x.trim().toLowerCase())));
+  const counts = (k: 'to' | 'cc') => spf || (signed.length > 0 && signed.every((h) => h.has(k)));
+  const list = (k: 'to' | 'cc') => ([] as { value: { address?: string }[] }[]).concat(mail[k] ?? []).flatMap((a) => a.value.map((v) => bare(v.address ?? '')));
+  return (['to', 'cc'] as const).some((k) => counts(k) && list(k).includes(bare(address)));
 }
 
 /** Mail no person wrote: auto-replies, lists, bounces. Never answered, so two robots cannot mail each other forever. */
@@ -370,18 +399,50 @@ export function isAutomatic(mail: Pick<ParsedMail, 'headers'>, from: string): bo
 export const MAIL_MAX_AGE = 7 * 24 * 3600_000;
 const bare = (a: string) => lower(a).replace(/\+[^@]*@/, '@');
 
+/** How many keys of mails that reached the agent `seen` keeps (`seenKeys`: at most SIGS_MAX + 1 per mail). */
+export const SEEN_MAX = 1000;
+/** A mail with more DKIM signatures than this is not read (`oneOfEach`); a mail of a person has one or two. */
+export const SIGS_MAX = 4;
+const digest = (s: string | Buffer) => createHash('sha256').update(s).digest('hex').slice(0, 32);
+const tagOf = (v: string, t: string) => new RegExp(`(?:^|;)\\s*${t}\\s*=([^;]*)`).exec(v)?.[1]?.replace(/\s+/g, '') ?? '';
+
+/**
+ * What a mail is known by in `seen`: each DKIM signature of the sender's own domain (`d=` the From's registrable
+ * domain; its `b=` as the bytes its base64 letters stand for, the same each time the same signed mail arrives, also
+ * with other letters put in) and its Message-ID;
+ * a mail with neither, its From, Date and Subject. Read from the headers alone, so the gate before a mail is
+ * downloaded and the one after it read the same keys.
+ */
+export function seenKeys(mail: Pick<ParsedMail, 'headerLines' | 'messageId' | 'from' | 'date' | 'subject'>): string[] {
+  const from = lower(mail.from?.value[0]?.address ?? '');
+  const own = from.includes('@') ? baseDomain(from.slice(from.lastIndexOf('@') + 1)) : '';
+  const sigs = (mail.headerLines ?? [])
+    .filter((l) => l.key === 'dkim-signature')
+    .map((l) => l.line.replace(/^[^:]*:/, '').replace(/\r?\n(?=[ \t])/g, ''))
+    .filter((v) => own && baseDomain(tagOf(v, 'd')) === own)
+    // Read the way a lenient checker reads it: only the base64 letters up to the first padding (one with `-`, `_`
+    // or other letters put in would still check, so it must not be another mail here).
+    .map((v) => Buffer.from(tagOf(v, 'b').split('=')[0].replace(/[^A-Za-z0-9+/]/g, ''), 'base64'))
+    .filter((b) => b.length >= 16)
+    .map((b) => `dkim:${digest(b)}`);
+  const keys = [...new Set(sigs), ...(mail.messageId ? [mail.messageId] : [])];
+  if (keys.length) return keys;
+  const subject = (mail.subject ?? '').replace(/\s+/g, ' ').trim();
+  return [`mail:${digest(JSON.stringify([from, mail.date?.getTime() ?? 0, subject]))}`];
+}
+
 /**
  * A mail written to the agent now, not an old signed mail sent elsewhere and delivered here again: the agent's
- * address is in To or Cc, its Date is within MAIL_MAX_AGE (a day ahead at most, for clocks), and its Message-ID
- * was not seen before. DKIM signs these headers, so a replay cannot change them.
+ * address is in To or Cc, its Date is within MAIL_MAX_AGE (a day ahead at most, for clocks), and none of its
+ * `seenKeys` was seen before, so a mail without a Message-ID is known the second time too.
  */
-export function freshMail(mail: Pick<ParsedMail, 'to' | 'cc' | 'date' | 'messageId'>, address: string | null, seen: string[], now = Date.now()): boolean {
+export function freshMail(mail: Pick<ParsedMail, 'to' | 'cc' | 'date' | 'messageId' | 'headerLines' | 'from' | 'subject'>, address: string | null, seen: string[], now = Date.now()): boolean {
   if (!address) return false;
   const to = ([] as { value: { address?: string }[] }[]).concat(mail.to ?? [], mail.cc ?? []).flatMap((a) => a.value.map((v) => bare(v.address ?? '')));
   if (!to.includes(bare(address))) return false;
   const at = mail.date?.getTime();
   if (!at || now - at > MAIL_MAX_AGE || at - now > 24 * 3600_000) return false;
-  return !mail.messageId || !seen.includes(mail.messageId);
+  return !seenKeys(mail).some((k) => seen.includes(k));
 }
 
 // ---------- state ----------
@@ -678,12 +739,20 @@ const MAX_HEAD = 256_000;
  *  the code is in its Subject (the link's own way), only up to this size: a code mail is a line of text. */
 const CODE_MAIL_MAX = 256_000;
 
-/** Whether a sender passes every check of its headers alone: exactly one From, not automatic, written to this address
+/** The headers the checks here read, which a mail has at most once (RFC 5322 3.6), From exactly once: with a second
+ *  line on top of a signed mail, the one read here would not be the one signed. And at most SIGS_MAX signatures. */
+const ONCE = ['date', 'to', 'cc', 'subject', 'message-id'];
+export function oneOfEach(mail: Pick<ParsedMail, 'headerLines' | 'from'>): boolean {
+  const n = (k: string) => mail.headerLines.filter((l) => l.key === k).length;
+  return n('from') === 1 && mail.from?.value.length === 1 && ONCE.every((k) => n(k) <= 1) && n('dkim-signature') <= SIGS_MAX;
+}
+
+/** Whether a sender passes every check of its headers alone: exactly one From and at most one of each header that a mail has once (`oneOfEach`), not automatic, written to this address
  *  now (`freshMail`), confirmed by the provider and on the list ('yes'); confirmed but not on the list while a link code
  *  is open ('code'); else 'no'. Pure but for the config it reads. */
 export function senderGate(person: string | null, head: ParsedMail, now = Date.now()): 'yes' | 'code' | 'no' {
-  if (head.headerLines.filter((l) => l.key === 'from').length !== 1 || head.from?.value.length !== 1) return 'no';
-  const from = lower(head.from.value[0].address ?? '');
+  if (!oneOfEach(head)) return 'no';
+  const from = lower(head.from!.value[0]!.address ?? '');
   if (!from || isAutomatic(head, from)) return 'no';
   const cfg = files.read(person);
   if (!freshMail(head, cfg.address, cfg.seen ?? [], now) || !confirmed(person, head, from)) return 'no';
@@ -707,12 +776,14 @@ function unread(person: string | null): null {
 }
 
 /** Whether the provider confirmed this sender (Authentication-Results), and it is not the agent's own address. */
-function confirmed(person: string | null, mail: Pick<ParsedMail, 'headers'>, from: string): boolean {
+function confirmed(person: string | null, mail: Pick<ParsedMail, 'headers' | 'headerLines' | 'from' | 'to' | 'cc'>, from: string): boolean {
   const cfg = files.read(person);
   if (from === cfg.address) return false;
   const results = ([] as unknown[]).concat(mail.headers.get('authentication-results') ?? []).filter((x): x is string => typeof x === 'string');
   const sec = files.secret(person);
-  return senderVerified(results, from, sec?.authserv ?? (sec ? serversFor(cfg.address ?? '', {}).authserv : []));
+  const passes = senderPasses(results, from, sec?.authserv ?? (sec ? serversFor(cfg.address ?? '', {}).authserv : []));
+  // Confirmed, and written to the agent by the sender (not a mail to someone else delivered here again).
+  return passes.size > 0 && addressedTo(mail, cfg.address, passes.has('spf'));
 }
 
 /** The person this mail writes as: an allowed, confirmed sender, or one joining now with a code. */
@@ -733,10 +804,9 @@ function allowed(person: string | null, mail: ParsedMail, from: string, text: st
 
 async function onMail(person: string | null, mail: ParsedMail, slim: InMsg['lostFile'] = false) {
   const key = keyOf(person);
-  // Exactly one sender: a mail with two From addresses (or two From lines) is not answered.
-  const froms = mail.headerLines.filter((l) => l.key === 'from').length;
-  if (froms !== 1 || mail.from?.value.length !== 1) return;
-  const from = lower(mail.from.value[0].address ?? '');
+  // Exactly one sender (a mail with two From addresses or two From lines is not answered), one Date, To, Subject…
+  if (!oneOfEach(mail)) return;
+  const from = lower(mail.from!.value[0]!.address ?? '');
   if (!from || isAutomatic(mail, from)) return;
   const cfg = files.read(person);
   if (!freshMail(mail, cfg.address, cfg.seen ?? [])) {
@@ -754,7 +824,8 @@ async function onMail(person: string | null, mail: ParsedMail, slim: InMsg['lost
     return;
   }
   const id = mail.messageId ?? '';
-  if (id) files.write(person, { seen: [...(files.read(person).seen ?? []), id].slice(-200) });
+  const seen = files.read(person).seen ?? [];
+  files.write(person, { seen: [...seen, ...seenKeys(mail).filter((k) => !seen.includes(k))].slice(-SEEN_MAX) });
   const refs = [...([] as string[]).concat(mail.references ?? []), ...(id ? [id] : [])].slice(-20);
   files.write(person, { to: from, thread: id ? { id, refs, subject: subject.replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '') || 'Dreamshift' } : files.read(person).thread });
   if (who === 'joined') return say(person, ownWords(person, 'Linked. This mail thread is your Dreamshift agent now: write or reply to start. "help" lists the commands.'), [], { via: emailChannel });
