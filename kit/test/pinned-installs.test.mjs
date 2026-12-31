@@ -131,6 +131,14 @@ test('a redirection after an install is not a package', () => {
   assert.deepEqual(loose('pip install requests==2.32.5 &>/dev/null flask'), ['pip install flask'])
 })
 
+test('install option values are not packages, and packages after them still need pins', () => {
+  for (const c of ['npm install --omit dev', 'pip install -c constraints.txt requests==2.31.0', 'uv pip install --constraint constraints.txt requests==2.31.0'])
+    assert.deepEqual(loose(c), [], c)
+  assert.deepEqual(pinned('pip install -c constraints.txt requests==2.31.0'), [{ eco: 'pypi', name: 'requests', version: '2.31.0' }])
+  assert.deepEqual(loose('npm install --omit dev left-pad'), ['npm install left-pad'])
+  assert.deepEqual(loose('pip install -c constraints.txt requests'), ['pip install requests'])
+})
+
 test('a pinned version younger than 3 days is refused; an unknown age passes', async () => {
   const now = Date.parse('2026-11-27T12:00:00Z')
   const lookup = async p => (p.name === 'fresh' ? now - 5 * 3_600_000 : p.name === 'old' ? now - 10 * 86_400_000 : null)

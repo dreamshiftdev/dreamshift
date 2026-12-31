@@ -43,7 +43,7 @@ const PKG_OPTS_WITH_VALUE = new Set(['--registry', '--prefix', '-C', '--dir', '-
 // A redirection (2>&1, >/dev/null, > log, &>> log, < in): the operator and its target, attached or the next word.
 const REDIRECT = /^(?:\d+|&)?(?:>>|>&|<&|<<<|<<|<>|>|<)(.*)$/
 /** The package words (not options, not values of options, not redirections) of an install command. */
-function packages(words) {
+function packages(words, valueOptions = []) {
   const out = []
   for (let i = 0; i < words.length; i++) {
     const redirect = REDIRECT.exec(words[i])
@@ -52,7 +52,7 @@ function packages(words) {
       continue
     }
     const w = words[i].replace(/^['"]|['"]$/g, '')
-    if (PKG_OPTS_WITH_VALUE.has(w)) {
+    if (PKG_OPTS_WITH_VALUE.has(w) || valueOptions.includes(w)) {
       i++
       continue
     }
@@ -116,7 +116,7 @@ export function check(call) {
     for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
       const words = argsAfter(cmd, m.index + m[0].length)
       if (opts.needs && !words.some(w => opts.needs.includes(w))) continue
-      for (const p of packages(words)) {
+      for (const p of packages(words, opts.valueOptions)) {
         if (local(p)) continue
         const v = npmVersion(p)
         if (!exact(v)) loose.push(`${label} ${p}`)
@@ -152,7 +152,7 @@ export function check(call) {
     if (exact(v)) pinned.push({ eco: 'npm', name: npmName(first), version: v })
     else if (yes || v || (!no && !npxInstalled(first, call?.cwd))) loose.push(`npx ${first}`)
   }
-  npmLike('npm install -g', String.raw`npm\s+(?:i|install|add)\s+`, { needs: ['-g', '--global'] })
+  npmLike('npm install -g', String.raw`npm\s+(?:i|install|add)\s+`, { needs: ['-g', '--global'], valueOptions: ['--omit', '--include'] })
   npmLike('pnpm add -g', String.raw`pnpm\s+(?:add|install|i)\s+`, { needs: ['-g', '--global'] })
   npmLike('bun add -g', String.raw`bun\s+(?:add|install|i)\s+`, { needs: ['-g', '--global'] })
   npmLike('yarn global add', String.raw`yarn\s+global\s+add\s+`)
@@ -161,7 +161,7 @@ export function check(call) {
     for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
       const words = argsAfter(cmd, m.index + m[0].length)
       if (words.some(w => w === '-g' || w === '--global')) continue
-      for (const p of packages(words)) {
+      for (const p of packages(words, label === 'npm install' ? ['--omit', '--include'] : [])) {
         if (local(p)) continue
         const v = npmVersion(p)
         if (!exact(v)) loose.push(`${label} ${p}`)
@@ -170,13 +170,13 @@ export function check(call) {
     }
   }
   // Python: uvx, uv tool install, pipx install/run, pip install, uv pip install.
-  const py = (label, re, firstOnly) => {
+  const py = (label, re, firstOnly, valueOptions = []) => {
     for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
       const words = argsAfter(cmd, m.index + m[0].length)
       if (words.includes('-r') || words.includes('--requirement') || words.includes('-e') || words.includes('--editable')) continue
       // --from PKG names the package the command comes from; --with PKG (repeatable, comma lists) adds more.
       const from = optionValues(words, ['--from'])
-      const list = [...(from.length ? from : firstOnly ? packages(words).slice(0, 1) : packages(words)), ...optionValues(words, ['--with'], true)]
+      const list = [...(from.length ? from : firstOnly ? packages(words, valueOptions).slice(0, 1) : packages(words, valueOptions)), ...optionValues(words, ['--with'], true)]
       for (const p of list) {
         if (local(p) || p === '.') continue
         const s = pySplit(p.replace(/^['"]|['"]$/g, ''))
@@ -188,8 +188,8 @@ export function check(call) {
   py('uvx', String.raw`uvx\s+`, true)
   py('uv tool install', String.raw`uv\s+tool\s+(?:install|run)\s+`, true)
   py('pipx', String.raw`pipx\s+(?:install|run)\s+`, true)
-  py('pip install', String.raw`(?:uv\s+)?pip3?\s+install\s+`, false)
-  py('python -m pip install', String.raw`python3?\s+-m\s+pip\s+install\s+`, false)
+  py('pip install', String.raw`(?:uv\s+)?pip3?\s+install\s+`, false, ['-c', '--constraint'])
+  py('python -m pip install', String.raw`python3?\s+-m\s+pip\s+install\s+`, false, ['-c', '--constraint'])
   // Install scripts piped straight into a shell.
   if (new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b`).test(cmd) || new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*python3?\b`).test(cmd)) loose.push('curl … | sh')
   return { loose, pinned }
