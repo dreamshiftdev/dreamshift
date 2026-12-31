@@ -216,7 +216,7 @@ async function giveBack(person: string | null, item: OutItem, error?: string) {
   const fields: Record<string, unknown> = {};
   const wasSending = item.body.mode !== 'forward' && t.draft?.state === 'sending';
   // A newer draft stays on failure or cancellation. Restore checks it before requeueing the old text.
-  const newer = t.draft?.state === 'ready' && t.draft.text !== item.body.text;
+  const newer = t.draft && t.draft.state !== 'sending' && t.draft.text !== item.body.text;
   if (item.body.mode !== 'forward' && item.body.text?.trim() && t.draft?.state !== 'sending' && !newer) fields.draft = item.body.text;
   if (item.body.mode !== 'forward' && t.state === 'done' && !error) {
     fields.state = item.before?.state && item.before.state !== 'done' ? item.before.state : 'needs';
