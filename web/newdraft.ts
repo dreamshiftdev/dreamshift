@@ -203,7 +203,7 @@ export function notStarted(drafts: Draft[], started: (id: string) => boolean): D
   return left.length === drafts.length ? drafts : left;
 }
 
-// The error a failed start left on its draft, as shown now. The offline refusal (api.ts VIEW_ONLY) is about the
+// The error a failed start left on its draft, as shown now. The offline refusal (api.ts viewOnlyText) is about the
 // connection, not the draft: it shows only while the app is still view only and goes once Dreamshift is reachable again.
 export function shownError(error: string | null | undefined, viewOnly: boolean, offlineText: string, folderChecked = false): string | null {
   if (!error) return null;

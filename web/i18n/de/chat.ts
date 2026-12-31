@@ -621,6 +621,7 @@ export const DE_CHAT: Record<string, string> = {
   "{n} of {count} commands not run": "{n} von {count} Befehlen nicht ausgeführt",
   "The card was answered without running this command": "Die Karte wurde beantwortet, ohne diesen Befehl auszuführen",
   // Offline: the reply box keeps its text, nothing is sent
+  "Offline: view only. Nothing is sent until Dreamshift is reachable again.": "Offline: nur ansehen. Nichts wird gesendet, bis Dreamshift wieder erreichbar ist.",
   "Offline: your reply stays in the box. Send it once Dreamshift is reachable again.": "Offline: Deine Antwort bleibt im Feld. Sende sie, sobald Dreamshift wieder erreichbar ist.",
   // A chat whose load failed (#1322)
   "The chat did not load": "Der Chat ließ sich nicht laden",

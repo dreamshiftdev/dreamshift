@@ -1,7 +1,7 @@
 // Instant UI: an action changes the task on screen at once; the service gets it in the background.
 // The local change stays on top of the service's list until the service shows it (or after 15 s, or when the call fails).
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, forgetKept, isViewOnly, keptRequest, sendKey, VIEW_ONLY, type ChatEvent, type KeptRequest, type Task, type VoiceMeta } from "./api.ts";
+import { api, forgetKept, isViewOnly, keptRequest, sendKey, ViewOnlyError, type ChatEvent, type KeptRequest, type Task, type VoiceMeta } from "./api.ts";
 import { chatOf, useChats } from "./eventstore.ts";
 import { clip } from "../shared/text/clip.ts";
 import { afterPrevious } from "./sendorder.ts";
@@ -134,7 +134,7 @@ export function useOptimisticTasks(server: Task[]) {
 
   /** Hide the chat through deletion and invalidate its full read when the service confirms. */
   const removeChat = useCallback(async <T,>(id: string, call: () => Promise<T>): Promise<T> => {
-    if (isViewOnly()) throw new Error(VIEW_ONLY);
+    if (isViewOnly()) throw new ViewOnlyError();
     const operation = { id };
     setDeleting((list) => [...list, operation]);
     try {
@@ -151,7 +151,7 @@ export function useOptimisticTasks(server: Task[]) {
 
   /** Show the change now, run the call in the background; a failed call takes the change back and throws. */
   const mutate = useCallback(async <T,>(id: string, patch: TaskPatch, call: () => Promise<T>): Promise<T> => {
-    if (isViewOnly()) throw new Error(VIEW_ONLY);
+    if (isViewOnly()) throw new ViewOnlyError();
     const mine = ++seq.current;
     setLocal((all) => ({ ...all, [id]: { patch: { ...all[id]?.patch, ...patch }, at: Date.now(), seq: mine } }));
     try {
@@ -169,7 +169,7 @@ export function useOptimisticTasks(server: Task[]) {
 
   /** Show a new task now, create it in the background; a failed call takes it out again and throws. */
   const add = useCallback(async (task: Task, call: () => Promise<Task>): Promise<Task> => {
-    if (isViewOnly()) throw new Error(VIEW_ONLY);
+    if (isViewOnly()) throw new ViewOnlyError();
     setAdded((list) => [task, ...list.filter((t) => t.id !== task.id)]);
     try {
       return await call();
@@ -429,7 +429,7 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
 
   /** Show a change to one event now, run the call in the background; a failed call takes it back and throws. */
   const patch = useCallback(async <T,>(taskId: string, evId: string, change: Record<string, unknown>, call: () => Promise<T>): Promise<T> => {
-    if (isViewOnly()) throw new Error(VIEW_ONLY);
+    if (isViewOnly()) throw new ViewOnlyError();
     const ev = chatOf(taskId)?.find((e) => e.id === evId);
     const mine = ++seq.current;
     if (ev)
@@ -495,7 +495,7 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
       // Its event came meanwhile (the answer got lost on the way back, a restart): it was sent.
       await new Promise((ok) => setTimeout(ok, 0));
       if (!stillLocal(taskId, id)) return undefined as T;
-      if (isLost(e) || (queued && (e as Error)?.message === VIEW_ONLY)) {
+      if (isLost(e) || (queued && e instanceof ViewOnlyError)) {
         setState(taskId, id, "failed");
         throw new KeptUnsent((e as Error).message);
       }
@@ -510,7 +510,7 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
    *  the outbox keep the files. */
   const send = useCallback(
     async <T,>(taskId: string, text: string, mode: "wait" | "continue", askId: string | undefined, call: (key: string, text: string) => Promise<T>, voice?: VoiceMeta, full?: () => Promise<string>): Promise<T> => {
-      if (isViewOnly()) throw new Error(VIEW_ONLY);
+      if (isViewOnly()) throw new ViewOnlyError();
       const id = `local-${++seq.current}`;
       const key = sendKey();
       const run = async (k: string) => {
@@ -542,7 +542,7 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
   /** Retry on a "Not sent" message: the same call again, with the same Idempotency-Key. */
   const retry = useCallback(
     async (taskId: string, id: string) => {
-      if (isViewOnly()) throw new Error(VIEW_ONLY);
+      if (isViewOnly()) throw new ViewOnlyError();
       const m = localRef.current[taskId]?.msgs.find((x) => x.ev.id === id);
       if (!m || m.state !== "failed") return;
       setState(taskId, id, "sending");

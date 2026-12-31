@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { type Draft, NEW_DRAFT_FILES, backDraft, canMoveDraft, chooseDraft, write, draftPlace, undoPlace, interruptedStart, notStarted, startDraft, openDraft, readWaiting, rescueStart, startFiles, saveDraft, saveWaiting, shownError } from './newdraft.ts';
-import { onViewOnly, setViewOnly, VIEW_ONLY } from './api.ts';
+import { onViewOnly, setViewOnly, viewOnlyText } from './api.ts';
+
+const VIEW_ONLY = viewOnlyText();
 
 const opened = (waiting: Draft[], project: string | null = null) => openDraft(waiting, project).draft;
 

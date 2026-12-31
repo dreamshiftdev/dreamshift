@@ -368,3 +368,17 @@ test('typed search text with half an emoji is sent as the replacement character,
     globalThis.fetch = realFetch;
   }
 });
+
+test('offline: the refusal of a change is in the language of the app', async (t) => {
+  const { setViewOnly } = await import('./api.ts');
+  const { setLang } = await import('./i18n.ts');
+  t.after(() => {
+    setViewOnly(false);
+    setLang('en');
+  });
+  setViewOnly(true);
+  for (const [lang, want] of [['en', /view only/], ['de', /nur ansehen/], ['es', /solo lectura/], ['fr', /lecture seule/]] as const) {
+    setLang(lang);
+    await assert.rejects(api.rename('t1', 'New name'), { message: want });
+  }
+});

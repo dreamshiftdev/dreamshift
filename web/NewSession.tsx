@@ -6,7 +6,7 @@ import { RefChips, useAttachments } from './Attach.tsx';
 import { dropRef, goneRefs, plainRefs, promptFirstLine } from './imagerefs.ts';
 import { clipDots } from '../shared/text/clip.ts';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isViewOnly, onViewOnly, VIEW_ONLY, type GitInfo, type RouteMode, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
+import { api, isViewOnly, onViewOnly, viewOnlyText, type GitInfo, type RouteMode, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
 import { AUTO_PICK, isAutoPick, providerCan, syncDefaultModel, useModels, type Pick } from './Models.tsx';
 import { ModelPicker, optionsOf } from './ModelPicker.tsx';
@@ -248,7 +248,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     return onViewOnly(setViewOnlyState);
   }, []);
   const folderChecked = !!draft.folder && (draft.folder !== folder || info !== null);
-  const error = shownError(localError ?? draft.error, viewOnly, VIEW_ONLY, folderChecked);
+  const error = shownError(localError ?? draft.error, viewOnly, viewOnlyText(), folderChecked);
   const textRef = useRef<HTMLTextAreaElement>(null);
   // Enter or R on the New task page while its text field lost focus (App's key handler sends it).
   useEffect(() => {
