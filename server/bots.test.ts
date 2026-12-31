@@ -286,6 +286,24 @@ test('runJobNow: Run now wakes a Bot at once, skips the gate, keeps the schedule
   assert.match(runJobNow(t.id, 'r1') ?? '', /busy/);
 });
 
+test('runJobNow: Run now starts after an error, Stop or in Later; still refuses a limit or computer wait', () => {
+  const start = (patch: Record<string, unknown>) => {
+    const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+    store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'r1', cron: '0 9 * * *', prompt: 'x', nextRunAt: Date.now() + 3_600_000, fresh: true }] }, ...patch });
+    return t.id;
+  };
+  for (const [label, patch] of [['error', { pending: 'error' }], ['Stop', { pending: 'stopped' }], ['Later', { remindAt: Date.now() + 60_000 }]] as const) {
+    const id = start(patch);
+    assert.equal(runJobNow(id, 'r1'), null, label);
+    assert.ok(store.getTask(id)?.freshRun, `the run after ${label} started`);
+  }
+  for (const [label, patch] of [['a usage limit', { pending: 'limit' }], ['a computer wait', { macWait: Date.now() }]] as const) {
+    const id = start(patch);
+    assert.match(runJobNow(id, 'r1') ?? '', /It is busy now/, label);
+    assert.equal(store.getTask(id)?.freshRun ?? null, null, `nothing started during ${label}`);
+  }
+});
+
 test('botFrom: team, manager and notify; botNote tells the agent its team and manager', () => {
   const b = bots.botFrom({ name: 'T', job: 'j', team: ['Janik', 'janik'], manager: 'janik', notify: 'manager' }, null, 'tteam1');
   if ('error' in b) throw new Error(b.error);
