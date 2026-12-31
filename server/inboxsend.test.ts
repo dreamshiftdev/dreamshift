@@ -190,6 +190,26 @@ test('cancel preserves a newer draft and restore refuses the superseded reply', 
   await assert.rejects(out.restoreSend(null, key), /changed the text/);
 });
 
+test('cancelling an older scheduled reply keeps a newer failed draft and its error', async () => {
+  const id = await thread('failed-newer');
+  const reply = { kind: 'reply', thread: id };
+  await out.createSend(null, { ...reply, key: 'older-scheduled', body: { text: 'Later' }, sendAt: now + 60_000 });
+  const { item } = await out.createSend(null, { ...reply, key: 'newer-failed', body: { text: 'Send this now' } });
+  failThread = 'failed-newer';
+  try {
+    now = item.sendAt;
+    await out.tickOut(null, now);
+  } finally {
+    failThread = '';
+  }
+  const draft = structuredClone(inbox.findThread(null, id)!.draft);
+  assert.equal(draft?.state, 'failed');
+  assert.equal(draft.text, 'Send this now');
+  await out.cancelSend(null, 'older-scheduled');
+  assert.deepEqual(inbox.findThread(null, id)!.draft, draft);
+  await assert.rejects(out.restoreSend(null, 'older-scheduled'), /changed the text/);
+});
+
 test('cancel puts back a pending snooze without overwriting a newer one', async () => {
   for (const changed of [false, true]) {
     const id = await thread(`snooze-${changed}`);
