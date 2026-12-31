@@ -1222,6 +1222,8 @@ export type ImportedIssue = {
   text: string;
   notes?: string;
   status: IssueStatus;
+  /** The status it has there, when `status` is Backlog only because nobody is on it. */
+  state?: IssueStatus;
   priority: number;
   labels: string[];
   /** The labels' colors there, by name. */
@@ -1240,6 +1242,8 @@ const sourceName = (e: IssueExt) => (e.linear ? 'Linear' : e.github ? 'GitHub' :
  *  last run (`seen`), so a change made here stays; an issue from before `seen` was kept follows only a close there. */
 export function followsOutside(seen: IssueStatus | undefined, outside: IssueStatus, here: IssueStatus): boolean {
   if (outside === here) return false;
+  // Older imports saved an unassigned To do there as Backlog: that pair alone never moves one taken further here.
+  if (seen === 'backlog' && outside === 'todo') return here === 'backlog';
   return seen === undefined ? closed(outside) && !closed(here) : outside !== seen;
 }
 
@@ -1271,7 +1275,7 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     const old = here.get(k);
     if (old) {
       const visible = sees(f, me, old);
-      const follow = visible && followsOutside(old.ext?.state, x.status, old.status);
+      const follow = visible && x.status !== old.status && followsOutside(old.ext?.state, x.state ?? x.status, old.status);
       if (follow) {
         log(old, me, `set the status to ${STATUS_NAME[x.status]} (as in ${sourceName(x.ext)})`);
         // Reopened outside: as in `apply`, no late reminder.
@@ -1282,7 +1286,7 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
         old.updatedAt = now;
         updated++;
       } else skipped++;
-      old.ext = { ...old.ext, ...(visible && x.ext.linearTeam ? { linearTeam: x.ext.linearTeam } : {}), state: x.status };
+      old.ext = { ...old.ext, ...(visible && x.ext.linearTeam ? { linearTeam: x.ext.linearTeam } : {}), state: x.state ?? x.status };
       continue;
     }
     if (closed(x.status)) {
@@ -1298,7 +1302,7 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     else f.seq[g.key] = Math.max(f.seq[g.key] ?? 0, num);
     const labels = ensureLabels(f, x.labels, x.labelColors);
     const from = x.key ? `${sourceName(x.ext)} (${x.key})` : sourceName(x.ext);
-    const i: Issue = { id: randomUUID().slice(0, 8), key, text: clip(x.text, 500), status: x.status, priority: x.priority, labels, group: g.id, assignee: x.assignee, creator: me, order: ++bottom, ext: { ...x.ext, state: x.status }, at: x.at, updatedAt: now, activity: [{ at: now, by: me, text: `imported it from ${from}` }] };
+    const i: Issue = { id: randomUUID().slice(0, 8), key, text: clip(x.text, 500), status: x.status, priority: x.priority, labels, group: g.id, assignee: x.assignee, creator: me, order: ++bottom, ext: { ...x.ext, state: x.state ?? x.status }, at: x.at, updatedAt: now, activity: [{ at: now, by: me, text: `imported it from ${from}` }] };
     // Its key there still finds it (LIN-12 in a group with another key); a GitHub "owner/repo#12" is no key.
     if (/^[A-Z][A-Z0-9]*-\d+$/.test(x.key) && x.key !== key) i.aliases = [x.key];
     if (x.notes) i.notes = clip(x.notes, 20_000);
@@ -1320,10 +1324,10 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
 export function importUpdates(person: string | null, list: ImportedIssue[]): number {
   const me = meOf(person);
   const f = load();
-  const outside = new Map(list.map((x) => [extKey(x.ext), x.status]));
+  const outside = new Map(list.map((x) => [extKey(x.ext), x]));
   return f.issues.filter((i) => {
-    const status = outside.get(extKey(i.ext));
-    return status !== undefined && sees(f, me, i) && followsOutside(i.ext?.state, status, i.status);
+    const x = outside.get(extKey(i.ext));
+    return x !== undefined && sees(f, me, i) && x.status !== i.status && followsOutside(i.ext?.state, x.state ?? x.status, i.status);
   }).length;
 }
 
