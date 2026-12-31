@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { isLoginToken } from './pwmanagers.ts';
 import { resolveClaude } from './claudebin.ts';
@@ -53,6 +53,28 @@ function readSecret(file: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** A key of this server's own (an HMAC key), made once and kept across restarts, updates and new tokens of what it
+ *  signs or compares: `<TASKDESK_SECRETS_DIR>/keys/<name>.key`, 32 random bytes. The one place such a key is made
+ *  (the Chrome bridge's task signatures, the hashes of "Keep in sync"). Two processes that make it at once end up with
+ *  the same key: the first link wins, the other reads it. */
+export function serverKey(name: string): Buffer {
+  if (!SAFE_ID.test(name)) throw new Error(`Bad key name "${name}".`);
+  const file = path.join(secretsDir(), 'keys', `${name}.key`);
+  if (!fs.existsSync(file)) {
+    ensureDir(path.dirname(file));
+    const tmp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
+    fs.writeFileSync(tmp, randomBytes(32).toString('base64url'), { mode: 0o600, flag: 'wx' });
+    try {
+      fs.linkSync(tmp, file);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  }
+  return Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'base64url');
 }
 
 function removeSecret(file: string): boolean {

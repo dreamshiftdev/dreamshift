@@ -153,7 +153,8 @@ and the file stays until the person has those items elsewhere. The setup agent a
 A connected vault that fills at once (its token is on the server) can be copied into a Dreamshift vault (Settings ›
 Passwords › Copy a connected vault in). With "Keep in sync" it is copied again every 6 hours (a 30-minute timer,
 `TASKDESK_PASSWORD_SYNC=off` turns it off). A sync takes over a secret field only when it changed in the connected
-vault since the last copy, so a password changed in Dreamshift stays until the connected vault changes it too (title,
+vault since the last copy, so a password changed in Dreamshift stays until the connected vault changes it too, also when the connected vault is
+connected again with a new token (title,
 websites and folder always follow the connected vault). Connected vaults that ask each time have no token on the
 server: export them from the app and import the file.
 

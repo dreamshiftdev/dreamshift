@@ -9,6 +9,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-chromebridge-test-'));
 process.env.TASKDESK_DATA = TMP;
+process.env.TASKDESK_SECRETS_DIR = path.join(TMP, 'secrets'); // also in the server-mode run (else /srv/taskdesk/secrets)
 
 const cb = await import('./chromebridge.ts');
 const { installChromeExtension } = await import('./macagent.ts');
@@ -228,7 +229,7 @@ test('task signature: binds a connection to one task of one person', () => {
   assert.equal(cb.verifyBridgeTaskSig('bob', 't1', sig), false);
   assert.equal(cb.verifyBridgeTaskSig('alice', 't1', ''), false);
   assert.equal(cb.verifyBridgeTaskSig('alice', 't1', 'x'.repeat(64)), false);
-  assert.equal(fs.statSync(path.join(TMP, 'chrome-bridge-task.key')).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.join(TMP, 'secrets', 'keys', 'chrome-bridge-task.key')).mode & 0o777, 0o600);
 });
 
 test('installChromeExtension: writes 0700 dir and 0600 config.js, rejects extra files or bad URLs', () => {

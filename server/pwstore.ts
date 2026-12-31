@@ -34,7 +34,7 @@ import { type Sealed, aadFor, isSealed, keyCode as keyCodeOf, open, seal } from 
 import { type Manager, decodeToken, encodeToken, managerFor } from './pwmanagers.ts';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf, parseTotp, slugOf, totpCode, totpLeft } from './onepass.ts';
 import { type MacKey, COMPUTERS_COMPAT_UNTIL, boxFor, byName, computersOf, forgetHeldItem, macKeyOf, onComputerRemoved, phoneKeyOf, withBox, withoutBox, putVault, setPhoneRelease, removeVault as removeLoginVault, renameVault as renameLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
-import { readLoginToken as readVaultToken } from './tokenstore.ts';
+import { readLoginToken as readVaultToken, serverKey } from './tokenstore.ts';
 import { setAside } from './setaside.ts';
 import type { ImportedItem } from './pwimport.ts';
 import { suggestProtected, type SplitSuggestion } from './pwsplit.ts';
@@ -983,8 +983,11 @@ export function itemsOf(person: string, slug: unknown) {
 // ---------- import ----------
 
 const sourceKey = (kind: string, parts: string[]) => `${kind}:${createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 24)}`;
-const syncHash = (key: string, source: string, field: string, value: string) =>
+const syncHash = (key: string | Buffer, source: string, field: string, value: string) =>
   createHmac('sha256', key).update(`${source}\u0000${field}\u0000${value}`).digest('base64url');
+/** Before the server's own key (12.2026) the hashes were made with the connected vault's token: the first sync after
+ *  the update still takes them as unchanged and writes new ones. Not read after this day (then remove it and its test). */
+const SYNC_TOKEN_HASH_UNTIL = Date.parse('2027-06-30T00:00:00Z');
 
 /** A card import whose number cleanCard refuses (a library/loyalty card, or only the last 4 digits) is kept as a note
  *  with its fields instead of being dropped. */
@@ -1011,7 +1014,7 @@ function keepableCard(it: ImportedItem): ImportedItem {
 /** Imported items (pwimport.ts) into a vault. The same item imported again (same source id, or the same title,
  *  websites and username) is updated, not added twice. */
 /** `addOnly` (an agent's import): items already in the vault stay as they are (counted as skipped), only new ones go in. */
-export function importItems(person: string, slug: unknown, items: ImportedItem[], origin: string, addOnly = false, syncKey?: string): { added: number; updated: number; failed: number; kept?: number } {
+export function importItems(person: string, slug: unknown, items: ImportedItem[], origin: string, addOnly = false, syncToken?: string): { added: number; updated: number; failed: number; kept?: number } {
   const v = mustRead(person, slug);
   mustOpen(person, v);
   let added = 0;
@@ -1020,6 +1023,10 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
   let kept = 0;
   const moved = new Set(v.movedSources ?? []);
   const seen = new Map<string, number>();
+  // "Keep in sync" compares hashes made with the server's own key, so a connected vault's new token (connected again,
+  // or removed and connected again) does not make every field look changed (#7660).
+  const syncKey = syncToken ? serverKey('password-sync') : null;
+  const oldHashes = syncToken && Date.now() < SYNC_TOKEN_HASH_UNTIL ? syncToken : null;
   for (const raw of items) {
     const base = raw.sourceId ? sourceKey(origin, [raw.sourceId]) : sourceKey('file', [raw.kind, raw.title, ...raw.urls, raw.username ?? '', raw.card?.number.slice(-4) ?? '']);
     const n = (seen.get(base) ?? 0) + 1;
@@ -1047,14 +1054,12 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
           otp: it.totp,
           notes: it.notes,
         };
-        for (const f of ['username', 'password', 'otp', 'notes'] as const) {
-          const h = syncHash(syncKey, key, f, vals[f] ?? '');
-          synced[f] = h;
-          if (prev?.[f] !== h) input[f] = vals[f];
-        }
-        const cardHash = syncHash(syncKey, key, 'card', it.card ? JSON.stringify(it.card) : '');
-        synced.card = cardHash;
-        if (prev?.card !== cardHash) input.card = it.card;
+        const same = (f: string, value: string) => {
+          synced![f] = syncHash(syncKey, key, f, value);
+          return prev?.[f] === synced![f] || (!!oldHashes && prev?.[f] === syncHash(oldHashes, key, f, value));
+        };
+        for (const f of ['username', 'password', 'otp', 'notes'] as const) if (!same(f, vals[f] ?? '')) input[f] = vals[f];
+        if (!same('card', it.card ? JSON.stringify(it.card) : '')) input.card = it.card;
       } else {
         input.username = it.username;
         input.password = it.password;

@@ -18,6 +18,7 @@ import type { Ctx } from './ctx.ts';
 import { viaUnixSocket } from './identity.ts';
 import { clip } from '../shared/text/clip.ts';
 import { DATA_DIR, broadcast } from './store.ts';
+import { serverKey } from './tokenstore.ts';
 import { macAgentFilter } from './macrules.ts';
 import { TabClaims } from './tabclaims.ts';
 import { readCapped } from './routes/router.ts';
@@ -96,21 +97,10 @@ export function verifyBridgeToken(person: string | null | undefined, given: stri
 }
 
 // A task's browser_mac connection names its task (`?task=`) with a signature only the service can make
-// (`&sig=`, HMAC with a key in the data folder that agents cannot read), so an agent cannot connect as another task
+// (`&sig=`, HMAC with the service's own key, serverKey, that agents cannot read), so an agent cannot connect as another task
 // and use the tabs shared with that one.
-const TASK_KEY_FILE = () => path.join(DATA_DIR, 'chrome-bridge-task.key');
 let taskKey: Buffer | null = null;
-function taskSigKey(): Buffer {
-  if (taskKey) return taskKey;
-  try {
-    const k = fs.readFileSync(TASK_KEY_FILE());
-    if (k.length >= 32) return (taskKey = k);
-  } catch {}
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const k = crypto.randomBytes(32);
-  fs.writeFileSync(TASK_KEY_FILE(), k, { mode: 0o600 });
-  return (taskKey = k);
-}
+const taskSigKey = (): Buffer => (taskKey ??= serverKey('chrome-bridge-task'));
 
 /** The signature that binds a browser_mac connection to `taskId` of `person`. */
 export function bridgeTaskSig(person: string | null | undefined, taskId: string): string {

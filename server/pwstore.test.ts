@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createECDH } from 'node:crypto';
+import { createECDH, createHmac } from 'node:crypto';
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-pw-'));
 process.env.TASKDESK_SECRETS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'td-pw-secrets-'));
@@ -315,16 +315,28 @@ test('keep in sync: a password changed in Dreamshift stays until that field chan
   const secrets: Record<string, string> = { username: 'ann', password: 'old' };
   _setManager('onepassword', { id: 'onepassword', label: '1Password', listItems: async () => [meta], getItem: async () => ({ meta, secrets: { ...secrets } }), listCards: async () => [], getCard: async () => ({ meta: null, secrets: null }) } as never);
   try {
-    sl.putVault(P, { name: 'Connected', account: 'x', tier: 'free', token: `ops_${'C'.repeat(60)}` });
+    const token = `ops_${'C'.repeat(60)}`;
+    sl.putVault(P, { name: 'Connected', account: 'x', tier: 'free', token });
     const v = pw.createVault(P, { name: 'Synced', level: 'free' });
     await pw.copyConnected(P, 'connected', v.slug, true);
     const id = pw.itemsOf(P, v.slug)[0].id;
+    // A copy from before the server's own key: its hashes were made with the token (counted until SYNC_TOKEN_HASH_UNTIL).
+    const file = path.join(process.env.TASKDESK_DATA!, 'passwords', P, `${v.slug}.json`);
+    const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const it = stored.items[0];
+    const old = (f: string, value: string) => createHmac('sha256', token).update(`${it.source}\u0000${f}\u0000${value}`).digest('base64url');
+    it.synced = { username: old('username', 'ann'), password: old('password', 'old'), otp: old('otp', ''), notes: old('notes', ''), card: old('card', '') };
+    fs.writeFileSync(file, JSON.stringify(stored));
     pw.agentChange(P, { op: 'edit', vault: v.slug, item_id: id, fields: { password: 'new-at-the-site' } });
     const sync = async (hours: number) => {
       assert.equal(await pw.syncDue(Date.now() + hours * 3600_000), 1);
       return pw.revealItem(P, v.slug, id).password;
     };
     assert.equal(await sync(7), 'new-at-the-site');
+    assert.equal(pw.itemsOf(P, v.slug)[0].versions, 1);
+    // Connected again with a new token (a new master password): what changed in Dreamshift stays (#7660).
+    sl.putVault(P, { name: 'Connected', account: 'x', tier: 'free', token: `ops_${'D'.repeat(60)}` });
+    assert.equal(await sync(10), 'new-at-the-site');
     assert.equal(pw.itemsOf(P, v.slug)[0].versions, 1);
     secrets.otp = 'JBSWY3DPEHPK3PXP';
     assert.equal(await sync(14), 'new-at-the-site');
