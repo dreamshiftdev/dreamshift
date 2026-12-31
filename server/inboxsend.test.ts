@@ -179,6 +179,24 @@ test('a restart: a waiting send goes out after it; one in the middle of sending 
   assert.equal(t4.draft?.text, 'Was sending.');
 });
 
+test('restoring a scheduled reply leaves a newer incoming message unread and in the Inbox', async () => {
+  const id = await thread('restore-new-mail');
+  const key = 'restore-new-mail';
+  await out.createSend(null, { key, kind: 'reply', thread: id, body: { text: 'Confirmed.' }, sendAt: now + 3600_000 });
+  await out.cancelSend(null, key);
+  now += 60_000;
+  const message = { id: 'changed-price', from: 'Ann', at: now, text: 'The price changed.' };
+  applyResults(null, [{ id: src.id, ok: true, threads: [{ ext: 'restore-new-mail', subject: 'Pricing', url: '', people: ['Ann'], messages: [message] }] } as never], now);
+  assert.equal(inbox.findThread(null, id)!.unread, true);
+  const restored = await out.restoreSend(null, key);
+  assert.equal(restored.state, 'waiting');
+  const t = inbox.findThread(null, id)!;
+  assert.equal(t.draft, undefined);
+  assert.equal(t.unread, true);
+  assert.notEqual(t.state, 'done');
+  await out.cancelSend(null, key); // Keep this send out of later clock ticks.
+});
+
 test('cancel preserves a newer draft and restore refuses the superseded reply', async () => {
   const id = await thread('new-draft');
   const key = 'cancel-new-draft';
@@ -537,7 +555,12 @@ test('a failed restore leaves a cancelled send cancelled', async () => {
   await out.cancelSend(null, key);
   const unblock = blockOutbox();
   try {
-    await assert.rejects(out.restoreSend(null, key), { code: 'EISDIR' });
+    // Renaming a file over the directory created by blockOutbox fails with EPERM on Windows.
+    await assert.rejects(out.restoreSend(null, key), {
+      code: process.platform === 'win32' ? 'EPERM' : 'EISDIR',
+      syscall: 'rename',
+      dest: path.join(dir, 'data', 'inbox-out.json'),
+    });
   } finally {
     unblock();
   }
