@@ -749,10 +749,8 @@ export function xlsxPage(name: string, buf: Buffer, shim: string): string {
   const themePart = [...wbRels.values()].find((r) => r.type.endsWith('/theme'))?.target;
   const theme = themeColors(zip, themePart);
   // Spreadsheet theme indexes: 0 lt1, 1 dk1, 2 lt2, 3 dk2, then the accents.
-  const shared: string[] = [];
   const ssPart = [...wbRels.values()].find((r) => r.type.endsWith('/sharedStrings'))?.target ?? 'xl/sharedStrings.xml';
-  const ss = zip.text(ssPart);
-  if (ss) for (const si of findAll(parseXml(ss), 'si')) shared.push(textOf(si, new Set(['rPh', 'phoneticPr'])));
+  const shared = sharedStrings(zip.text(ssPart) ?? '');
   const styles: XfStyle[] = [];
   const stPart = [...wbRels.values()].find((r) => r.type.endsWith('/styles'))?.target ?? 'xl/styles.xml';
   const st = zip.text(stPart);
@@ -808,13 +806,42 @@ export function xlsxPage(name: string, buf: Buffer, shim: string): string {
       sheets.push({ name: sheetName, html: '<div class="empty">This sheet is a chart or is empty.</div>' });
       continue;
     }
-    if (raw.length > 40 * 1024 * 1024) {
+    const { xml, rows } = firstRows(raw.toString('utf8'));
+    if (xml.length > 40 * 1024 * 1024) {
       sheets.push({ name: sheetName, html: '<div class="empty">This sheet is too big to preview. Download the file to open it.</div>' });
       continue;
     }
-    sheets.push({ name: sheetName, html: sheetHtml(parseXml(raw.toString('utf8')), rels(zip, target!), shared, styles, date1904, room) });
+    sheets.push({ name: sheetName, html: sheetHtml(parseXml(xml), rels(zip, target!), shared, styles, date1904, room, rows) });
   }
   return tabbed(name, sheets, shim);
+}
+
+/** The workbook's shared strings by number, each read when a shown cell asks for it: a big export has hundreds of
+ *  thousands of them. */
+function sharedStrings(xml: string): (i: number) => string {
+  const at: number[] = [];
+  for (const m of xml.matchAll(/<(?:[\w.-]+:)?si[\s/>]/g)) at.push(m.index);
+  const read = new Map<number, string>();
+  return (i) => {
+    let s = read.get(i);
+    if (s === undefined) read.set(i, (s = i in at ? textOf(parseXml(xml.slice(at[i], at[i + 1])), new Set(['rPh', 'phoneticPr'])) : ''));
+    return s;
+  };
+}
+
+/** A sheet's XML without the rows past MAX_ROWS at its end, which the page leaves out, and how many rows the sheet has
+ *  (0: nothing was cut). A tree of 50,000 rows took half a gigabyte and held the service for a second. */
+function firstRows(xml: string): { xml: string; rows: number } {
+  const end = xml.search(/<\/(?:[\w.-]+:)?sheetData\s*>/);
+  let n = 0;
+  let rows = 0;
+  let cut = 0;
+  for (const m of xml.slice(0, Math.max(0, end)).matchAll(/<(?:[\w.-]+:)?row(?=[\s/>])([^>]*)/g)) {
+    n = Number(/\sr\s*=\s*["'](\d+)/.exec(m[1]!)?.[1] ?? n + 1);
+    rows = Math.max(rows, n);
+    cut = n > MAX_ROWS ? cut || m.index : 0;
+  }
+  return cut ? { xml: xml.slice(0, cut) + xml.slice(end), rows } : { xml, rows: 0 };
 }
 
 /** A text as Excel shows it. The file has a code for each control character: the return in a Windows line break is
@@ -884,10 +911,10 @@ function movedFormula(parts: (string | FormulaRef)[], down: number, right: numbe
   return out;
 }
 
-function sheetHtml(t: XmlNode, targets: ReturnType<typeof rels>, shared: string[], styles: XfStyle[], date1904: boolean, room: { left: number }): string {
+function sheetHtml(t: XmlNode, targets: ReturnType<typeof rels>, shared: (i: number) => string, styles: XfStyle[], date1904: boolean, room: { left: number }, allRows: number): string {
   const rows = new Map<number, Map<number, Cell>>();
   const hidden: Hidden = { rows: new Set(), cols: new Set() };
-  let nRows = 0;
+  let nRows = allRows;
   let nCols = 0;
   const data = find(t, 'sheetData');
   // The sheet names the cell of a link (of a merge, its first one); the address is in the sheet's rels part.
@@ -929,7 +956,7 @@ function sheetHtml(t: XmlNode, targets: ReturnType<typeof rels>, shared: string[
       const style = styles[Number(c.attrs.s ?? 0)];
       let text = '';
       let num = false;
-      if (type === 's') text = formatCellText(shared[Number(v)] ?? '', style?.fmt);
+      if (type === 's') text = formatCellText(shared(Number(v)), style?.fmt);
       else if (type === 'inlineStr') text = formatCellText(textOf(child(c, 'is') ?? c), style?.fmt);
       else if (type === 'b') text = isOn(v) ? 'TRUE' : 'FALSE';
       else if (type === 'str') text = formatCellText(excelText(v), style?.fmt);

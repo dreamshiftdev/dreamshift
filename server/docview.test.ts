@@ -305,6 +305,20 @@ test('the note over a cut table counts the columns of the file, not the empty on
   assert.match(delimitedPage('w.csv', wide, ',', ''), / and 200 columns of 1 × 250\./);
 });
 
+test('a sheet with 60,000 rows and more than 40 MB shows its first 3,000 rows', () => {
+  const row = (n: number) => `<row r="${n}">${[...'ABCDEFGHIJKLMNOPQRST'].map((c) => `<c r="${c}${n}" t="s"><v>${n - 1}</v></c>`).join('')}</row>`;
+  const numbers = Array.from({ length: 60_000 }, (_, i) => i + 1);
+  const html = xlsxPage('orders.xlsx', zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="Orders" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/sharedStrings.xml': `<sst>${numbers.map((n) => `<si><t>Order ${n}</t></si>`).join('')}</sst>`,
+    'xl/worksheets/sheet1.xml': `<worksheet><sheetData>${numbers.map(row).join('')}</sheetData></worksheet>`,
+  }), '');
+  assert.match(html, /Showing the first 3000 rows and 20 columns of 60000 × 20\./);
+  assert.match(html, />Order 3000</);
+  assert.doesNotMatch(html, />Order 3001</);
+});
+
 test('CSV and TSV previews read the UTF-16 byte order mark before splitting rows and columns', async () => {
   const csv = Buffer.from('\uFEFFCity;Note\r\nLondon;"£1,200, paid, shipped"\r\n', 'utf16le');
   const tsv = Buffer.from('\uFEFFCity\tNote\r\nLondon\t£1,200, paid, shipped\r\n', 'utf16le').swap16();
