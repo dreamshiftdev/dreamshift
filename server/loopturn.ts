@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { KINDS, type Provider } from './providers.ts';
+import { chatUrl } from './agentloop.ts';
 import { dayOf } from '../web/inboxcalendar.ts';
 import { importRefs, importTarget } from '../kit/lib/claudeimports.mjs';
 import { homeData } from './datahome.ts';
@@ -58,6 +59,15 @@ export function lmStudioWindow(list: unknown, model: string): number | null {
   return hit && hit.n > 0 ? hit.n : null;
 }
 
+/** The context a custom endpoint gives `model`, from its model list, or null when it does not say. The field has no
+ *  common name: `max_model_len` (vLLM, SGLang), `context_length` (Kimi), `context_window` (DeepSeek). */
+export function endpointWindow(list: unknown, model: string): number | null {
+  const data = (list as { data?: ({ id?: string } & Record<string, unknown>)[] } | null)?.data;
+  const m = Array.isArray(data) ? data.find((x) => x?.id === model) : undefined;
+  const n = m?.max_model_len ?? m?.context_length ?? m?.context_window;
+  return typeof n === 'number' && n > 0 ? n : null;
+}
+
 const WINDOW_TTL = 12 * 3_600_000;
 /** Short cooldown after a failed lookup so a hanging endpoint does not add a 5-15 s timeout to every turn start,
  *  while an overestimated fallback (e.g. Ollama's 32k guess vs an 8k num_ctx) recovers quickly. */
@@ -78,7 +88,8 @@ export function _resetLoopWindowCache(): void {
 /**
  * The model's context window in tokens: TASKDESK_LOOP_CONTEXT, else OpenRouter's model list, else the context
  * Dreamshift asks Ollama for (ollamaWindow), else the one LM Studio loaded the model with (lmStudioWindow, asked every
- * time: the person can load it again with another one; 32k while it is not loaded), else 128k for other endpoints.
+ * time: the person can load it again with another one; 32k while it is not loaded), else what a custom endpoint's model
+ * list says (endpointWindow, asked every time too), else 128k.
  */
 export async function loopWindow(p: Provider, model: string, key: string | null, f: typeof fetch = fetch): Promise<number> {
   const env = Number(process.env.TASKDESK_LOOP_CONTEXT);
@@ -110,6 +121,12 @@ export async function loopWindow(p: Provider, model: string, key: string | null,
       const r = await f(`${(p.baseUrl ?? KINDS.lmstudio.baseUrl)!.replace(/\/+$/, '')}/api/v1/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(5000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return lmStudioWindow(await r.json(), model) ?? value;
+    } else if (p.kind === 'anthropic' && p.baseUrl) {
+      const { baseUrl, headers } = loopEndpoint(p, key);
+      // Next to the address the chat goes to. A custom endpoint's key must stay at its own address.
+      const r = await f(chatUrl(baseUrl).replace(/chat\/completions$/, 'models'), { headers: key ? { ...headers, authorization: `Bearer ${key}` } : headers, redirect: key ? 'error' : 'follow', signal: AbortSignal.timeout(5000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return endpointWindow(await r.json(), model) ?? value;
     }
   } catch {
     ok = false;
