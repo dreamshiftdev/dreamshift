@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { FAV, SHOWN, foldAccounts, foldPicks, forPlace, initialTab, kindTags, rowsFor } from './modelpicker.ts';
 
 const providers = [
@@ -136,6 +139,24 @@ test('foldPicks: favourites of other accounts move onto the shown one, no double
     { provider: 'codex', model: 'gpt-6.2' },
     { provider: 'claude', model: 'opus' },
   ]);
+});
+
+test('the model picker rail buttons have names for assistive technology', async () => {
+  const { createServer } = await import('vite');
+  const server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent', optimizeDeps: { noDiscovery: true } });
+  try {
+    const { ModelPicker } = await server.ssrLoadModule('/web/ModelPicker.tsx');
+    const html = renderToStaticMarkup(createElement(ModelPicker, {
+      models: [m('claude', 'opus', 'Opus 5.6')],
+      providers: [{ id: 'claude', name: 'Claude', kind: 'claude' as const, ready: true }],
+      current: { provider: 'claude', model: 'opus' },
+      onPick() {}, onClose() {}, loading: false,
+    }));
+    const names = [...html.matchAll(/<button\b[^>]*\bmp-rail-btn\b[^>]*>/g)].map((b) => b[0].match(/\saria-label="([^"]*)"/)?.[1]);
+    assert.deepEqual(names, ['Favorites', 'Claude']);
+  } finally {
+    await server.close();
+  }
 });
 
 test('forPlace: a provider whose agent is not on the task\'s computer shows as not ready there, with the reason', () => {

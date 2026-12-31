@@ -262,21 +262,23 @@ export function ModelPicker({
       {!only && (
         <div className="mp-rail" ref={rail} role="toolbar" aria-orientation="horizontal" aria-label={tr('Providers')}>
           <div className="mp-rail-list">
-            <Btn className={`mp-rail-btn mp-fav-tab${tab === FAV && !q ? ' sel' : ''}`} aria-pressed={tab === FAV} data-tip={tr('Favorites')} onClick={() => { setQ(''); setTab(FAV); }}
+            <Btn className={`mp-rail-btn mp-fav-tab${tab === FAV && !q ? ' sel' : ''}`} aria-pressed={tab === FAV} aria-label={tr('Favorites')} data-tip={tr('Favorites')} onClick={() => { setQ(''); setTab(FAV); }}
               onKeyDown={(e) => railKey(e, rail.current, input.current)}>
               <I.heart />
             </Btn>
             <span className="mp-rail-sep" />
-            {shownProviders.map((p) => (
-              <Btn key={p.id} className={`mp-rail-btn${tab === p.id && !q ? ' sel' : ''}${p.ready === false ? ' off' : ''}`} aria-pressed={tab === p.id}
-                data-tip={(count.get(p.id) ?? 1) > 1
-                  ? `${p.name} · ${tr('{n} accounts', { n: count.get(p.id) ?? 1 })}`
-                  : [p.ready === false ? tr('{name}: Not ready. {msg}', { name: p.name, msg: p.status ?? '' }) : p.name, p.email].filter(Boolean).join(' · ')}
-                onClick={() => { setQ(''); setTab(p.id); }} onKeyDown={(e) => railKey(e, rail.current, input.current)}>
-                <Logo kind={logoKey(p)} size={18} />
-                {tags.get(p.id) && <Count size="compact" tone="strong" className="mp-rail-tag" n={tags.get(p.id)} />}
-              </Btn>
-            ))}
+            {shownProviders.map((p) => {
+              const label = (count.get(p.id) ?? 1) > 1
+                ? `${p.name} · ${tr('{n} accounts', { n: count.get(p.id) ?? 1 })}`
+                : [p.ready === false ? tr('{name}: Not ready. {msg}', { name: p.name, msg: p.status ?? '' }) : p.name, p.email].filter(Boolean).join(' · ');
+              return (
+                <Btn key={p.id} className={`mp-rail-btn${tab === p.id && !q ? ' sel' : ''}${p.ready === false ? ' off' : ''}`} aria-pressed={tab === p.id} aria-label={label} data-tip={label}
+                  onClick={() => { setQ(''); setTab(p.id); }} onKeyDown={(e) => railKey(e, rail.current, input.current)}>
+                  <Logo kind={logoKey(p)} size={18} />
+                  {tags.get(p.id) && <Count size="compact" tone="strong" className="mp-rail-tag" n={tags.get(p.id)} />}
+                </Btn>
+              );
+            })}
           </div>
           <Btn className="mp-rail-add" data-tip={tr('Add provider')} aria-label={tr('Add provider')}
             onClick={() => { onClose(); window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'add-provider' })); }}>
