@@ -220,6 +220,7 @@ async function giveBack(person: string | null, item: OutItem, error?: string) {
   if (item.body.mode !== 'forward' && item.body.text?.trim() && t.draft?.state !== 'sending' && !newer) fields.draft = item.body.text;
   if (item.body.mode !== 'forward' && t.state === 'done' && !error) {
     fields.state = item.before?.state && item.before.state !== 'done' ? item.before.state : 'needs';
+    if (item.before?.unread) fields.unread = true;
     const until = item.before?.snoozeUntil;
     if (!t.snoozeUntil && until && until > clock()) fields.snoozeUntil = until;
   }
