@@ -143,13 +143,19 @@ export function buildReport(input) {
   // The internet reaches these programs (same rule as the port table: ufw, loopback, the private network).
   const ports = audit(listeners.map((l) => ({ proto: l.proto, addr: l.addr, port: l.port, ...(l.what ? { what: l.what } : {}) })), ufw);
   const openPorts = new Set(ports.filter((p) => p.exposure === 'open').map((p) => `${p.proto}/${p.port}`));
-  const publicExe = new Map(); // exe path or package → "443/tcp (headscale)"
+  const publicExe = new Map(); // exe path or package → ["443/tcp (headscale)", "80/tcp (headscale)"]
   for (const l of listeners) {
     // Per socket: tailscaled on 100.x:443 is private even when headscale's 443 on the public address is open.
     if (audit([{ proto: l.proto, addr: l.addr, port: l.port }], ufw)[0]?.exposure !== 'open') continue;
     const label = `${l.port}/${l.proto}${l.what ? ` (${l.what})` : ''}`;
-    if (l.exe) publicExe.set(`exe:${l.exe}`, label);
-    if (l.pkg) publicExe.set(`pkg:${l.pkg}`, label);
+    // One program or package can listen on several ports; every one of them is reachable, so a later socket adds to
+    // the labels rather than replacing them.
+    for (const key of [l.exe && `exe:${l.exe}`, l.pkg && `pkg:${l.pkg}`]) {
+      if (!key) continue;
+      const labels = publicExe.get(key) ?? [];
+      if (!labels.includes(label)) labels.push(label);
+      publicExe.set(key, labels);
+    }
   }
   for (const c of containers) c.public = containerPublic(c, openPorts);
   // scan.sh scans an image once, under the first name it sees. Containers that run the same image under another tag
@@ -210,7 +216,7 @@ export function buildReport(input) {
     } else {
       const hit = publicExe.get(`exe:${g.target.startsWith('/') ? g.target : `/${g.target}`}`) ?? publicExe.get(`pkg:${g.pkg}`);
       exposed = !!hit;
-      why = exposed ? `listens on ${hit}, open to the internet` : 'no program of it listens on a port the internet reaches';
+      why = exposed ? `listens on ${hit.join(', ')}, open to the internet` : 'no program of it listens on a port the internet reaches';
     }
     const fixable = g.fixed.size > 0;
     const kevList = [...g.kev].sort();
