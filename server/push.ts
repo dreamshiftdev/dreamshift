@@ -662,12 +662,15 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
   }));
   if (!devices.length) return web;
   let sent = await web;
+  // A reply typed in the notification is compared with the chat by this time (the server's clock, not the phone's).
+  const chatAt = events.at(-1)?.at;
   for (const d of devices) {
     const alert: Record<string, string> = say(d.person);
     if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = inLang(d.person ?? task.owner ?? null, `Recommended: ${card.answerLabel}`);
     const payload = {
       aps: taskAps(alert, badgeFor(d.person), task.id, categoryOf(card), prio),
       taskId: task.id,
+      ...(chatAt ? { chatAt } : {}),
       ...(prio ? { priority: true } : {}),
       ...(card?.kind === 'ask' ? { askId: card.askId, ...(card.answer ? { answer: card.answer } : {}) } : {}),
     };

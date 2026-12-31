@@ -330,3 +330,13 @@ test("a teammate's phone push reads in the teammate's language, the owner's in t
   // Then
   assert.deepEqual(alertsOf(phones), { ana: { title: 'Dreamshift', body: 'Wartet auf deine Antwort' }, ben: { title: 'Dreamshift', body: 'Waits for your reply' } });
 });
+
+// A reply typed in the notification is compared with the chat by this time (the server's clock, not the phone's).
+test("a task's push carries the time of the newest event of its chat", async () => {
+  const { task, phones } = await botTask('reply');
+  const { addEvent } = await import('./store.ts');
+  const newest = addEvent(task.id, { kind: 'user', by: 'person', text: 'ok' } as never);
+  await notifyTask(task);
+  const hit = apple.find((a) => a.url.endsWith(phones.ana))!;
+  assert.equal((open(Buffer.from(KEY, 'base64'), hit.body.e!) as { chatAt?: number }).chatAt, newest.at);
+});

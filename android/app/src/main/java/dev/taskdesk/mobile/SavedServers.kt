@@ -221,6 +221,14 @@ object ServerFiles {
         f.writeText(JsonObject(saved).toString())
     }
 
+    /** A notification's reply while its server is not the current one: changes that server's saved outbox. */
+    fun changeOutbox(ctx: Context, id: String, f: (List<TextOutbox.Item>) -> List<TextOutbox.Item>) {
+        val d = dir(ctx, id)
+        // As for drafts: a removed server's folder must not come back.
+        if (!d.isDirectory) return
+        TextOutbox.changeIn(File(d, "text-outbox"), f)
+    }
+
     /** What the current server left in the usual places goes (the demo's, or a removed server's). */
     fun clearLive(ctx: Context) {
         for (s in spots) live(ctx, s).deleteRecursively()

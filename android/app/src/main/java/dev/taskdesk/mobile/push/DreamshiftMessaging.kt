@@ -109,8 +109,9 @@ class DreamshiftMessaging : FirebaseMessagingService() {
                 b.addAction(0, recommended(answer).first.take(40), action(NotificationActions.ANSWER) { putExtra(NotificationActions.ASK, d["askId"]); putExtra(NotificationActions.TEXT, answer) })
             }
             val input = RemoteInput.Builder(NotificationActions.REPLY_TEXT).setLabel(dev.taskdesk.mobile.tr("Your answer")).build()
+            val after = NotificationActions.after(d["chatAt"], System.currentTimeMillis())
             b.addAction(
-                NotificationCompat.Action.Builder(0, dev.taskdesk.mobile.tr("Reply"), action(NotificationActions.REPLY, mutable = true) { putExtra(NotificationActions.ASK, d["askId"]) })
+                NotificationCompat.Action.Builder(0, dev.taskdesk.mobile.tr("Reply"), action(NotificationActions.REPLY, mutable = true) { putExtra(NotificationActions.ASK, d["askId"]); putExtra(NotificationActions.AFTER, after) })
                     .addRemoteInput(input).setAllowGeneratedReplies(false).build(),
             )
             b.addAction(0, dev.taskdesk.mobile.tr("Remind in 1 hour"), action(NotificationActions.REMIND) {})
