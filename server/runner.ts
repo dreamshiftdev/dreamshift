@@ -6640,18 +6640,22 @@ async function settleTurn(taskId: string, run: Run) {
   // picks another model, unless a close replacement exists (replaceRemoved).
   if (outcome.error && removedProvider(outcome.error)) {
     setTries(taskId, 'crash', null);
-    if (await replaceRemoved(taskId)) {
-      if (turnSuperseded(taskId, run)) return;
-      const text = 'Your provider was removed, so Dreamshift moved this chat to the closest one. Continue where you stopped.';
+    // The chat goes on with another provider — either the replacement found below or the person's meanwhile
+    // pick: one shared go-on, so the rule lives in one place (#8993).
+    const goOnWith = async (current: Task, text: string) => {
       addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue', resume: true });
       run.keepFresh = true;
       goOn();
       // A scheduled run's prompt goes along: no session read it, and as Dreamshift's own message it does not wait in Task.unread.
       // Only this run's own job (its fresh run's, else runJobs): never another automation message in the chat, such as
       // an Inbox manager round (jobId 'inbox') that came in after the job's prompt.
-      const runJob = scheduled ? (task.freshRun?.jobId ?? jobId) : undefined;
+      const runJob = scheduled ? (current.freshRun?.jobId ?? jobId) : undefined;
       const job = runJob ? getEvents(taskId).findLast((e): e is UserEv => e.kind === 'user' && e.origin?.kind === 'automation' && e.origin.jobId === runJob) : undefined;
-      await runTurn(getTask(taskId) ?? task, job ? `${job.text}\n\n${text}` : text, 'continue', 'system', undefined, false, undefined, job ? [job.id] : []);
+      await runTurn(current, job ? `${job.text}\n\n${text}` : text, 'continue', 'system', undefined, false, undefined, job ? [job.id] : []);
+    };
+    if (await replaceRemoved(taskId)) {
+      if (turnSuperseded(taskId, run)) return;
+      await goOnWith(getTask(taskId) ?? task, 'Your provider was removed, so Dreamshift moved this chat to the closest one. Continue where you stopped.');
       return;
     }
     // No close replacement, but the person picked another model meanwhile (during the search above): their pick
@@ -6661,13 +6665,7 @@ async function settleTurn(taskId: string, run: Run) {
     const curId = cur ? (cur.provider || 'claude') : null;
     if (cur && cur.status !== 'archived' && !turnSuperseded(taskId, run) && removedId && curId && curId !== removedId && getProvider(cur.provider).id === curId) {
       const here = getProvider(cur.provider);
-      const text = `Your provider was removed, so this chat goes on with ${here.name}. Continue where you stopped.`;
-      addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue', resume: true });
-      run.keepFresh = true;
-      goOn();
-      const runJob = scheduled ? (cur.freshRun?.jobId ?? jobId) : undefined;
-      const job = runJob ? getEvents(taskId).findLast((e): e is UserEv => e.kind === 'user' && e.origin?.kind === 'automation' && e.origin.jobId === runJob) : undefined;
-      await runTurn(cur, job ? `${job.text}\n\n${text}` : text, 'continue', 'system', undefined, false, undefined, job ? [job.id] : []);
+      await goOnWith(cur, `Your provider was removed, so this chat goes on with ${here.name}. Continue where you stopped.`);
       return;
     }
     addEvent(taskId, { kind: 'error', text: outcome.error });
