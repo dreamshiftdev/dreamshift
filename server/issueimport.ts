@@ -328,11 +328,11 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
 
 export type CsvField = 'title' | 'id' | 'status' | 'priority' | 'assignee' | 'labels' | 'due' | 'notes' | 'created' | 'group' | 'completed' | 'url';
 
-/** The header names each field goes by in the common exports (Jira, Asana, Trello, ClickUp, Notion, Linear, GitHub). */
+/** The header names each field goes by in the common exports (Jira, Asana, Trello, ClickUp, Notion, Linear, GitHub, Microsoft Planner). */
 const HEADERS: Record<CsvField, string[]> = {
   title: ['summary', 'title', 'name', 'task name', 'card name', 'task', 'issue', 'subject'],
   id: ['issue key', 'key', 'id', 'issue id', 'task id', 'card id', 'identifier', 'task custom id', 'number'],
-  status: ['status', 'state', 'list name', 'section/column', 'list', 'column', 'stage'],
+  status: ['status', 'state', 'list name', 'section/column', 'list', 'column', 'stage', 'progress'],
   priority: ['priority'],
   assignee: ['assignee', 'assignee email', 'assignees', 'owner', 'assigned to', 'members'],
   // Every column of these names, together (Jira repeats Labels; its Issue Type, Bug or Story, is a label too).
@@ -341,7 +341,7 @@ const HEADERS: Record<CsvField, string[]> = {
   notes: ['description', 'notes', 'card description', 'task content', 'content', 'body', 'details'],
   created: ['created', 'created at', 'created date', 'date created', 'created on'],
   group: ['project', 'team', 'board name', 'board', 'project name', 'projects', 'space'],
-  completed: ['completed at', 'completed', 'done', 'closed', 'resolved', 'date done', 'due complete', 'archived'],
+  completed: ['completed at', 'completed', 'done', 'closed', 'resolved', 'date done', 'completed date', 'due complete', 'archived'],
   url: ['url', 'link', 'card url', 'task url', 'issue url'],
 };
 
@@ -380,6 +380,17 @@ export function csvColumns(header: string[]): Partial<Record<CsvField, number[]>
     }
   }
   return out;
+}
+
+/** Which row is the header: the first one, unless it names no title and one of the next few names a title and at least
+ *  two more columns. Microsoft Planner writes the plan's name, its id and the export date above the header. */
+function headerRow(rows: string[][]): number {
+  if (csvColumns(rows[0] ?? []).title) return 0;
+  const at = rows.slice(0, 10).findIndex((r) => {
+    const col = csvColumns(r);
+    return !!col.title && Object.keys(col).length >= 3;
+  });
+  return Math.max(at, 0);
 }
 
 /** A status or priority cell as the tables below write it: lower case, straight apostrophe, `_` and `-` as spaces. */
@@ -545,7 +556,7 @@ const TRELLO_COLOR = / \((?:green|yellow|orange|red|purple|blue|sky|lime|pink|bl
 /** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project; `tz`: the
  *  person's time zone, for Unix times (csvDate). */
 export function fromCsv(rows: string[][], name: string, personOf: (cell: string) => string | null = personByCell(), tz?: string | null): { items: ImportedIssue[]; columns: Partial<Record<CsvField, string>> } {
-  const [header = [], ...body] = rows;
+  const [header = [], ...body] = rows.slice(headerRow(rows));
   const col = csvColumns(header);
   const columns = Object.fromEntries(Object.entries(col).map(([f, at]) => [f, [...new Set(at!.map((i) => header[i].trim()))].join(', ')])) as Partial<Record<CsvField, string>>;
   if (col.title === undefined) return { items: [], columns };
