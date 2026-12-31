@@ -615,7 +615,7 @@ test('cancelling a scheduled reply restores unread state on needs and fyi thread
   assert.equal((await api('POST', '/api/inbox/outbox/cancel-unread-needs/cancel')).status, 200);
   assert.equal((await api('POST', '/api/inbox/outbox/cancel-unread-fyi/cancel')).status, 200);
   assert.equal((await api('POST', '/api/inbox/outbox/cancel-read-needs/cancel')).status, 200);
-  await new Promise((r) => setTimeout(r, 20));
+  await until('UNREAD mirrored back for both unread threads', () => ['t-unread-needs', 't-unread-fyi'].every((id) => modified.some((m) => m.thread === id && (m.body.addLabelIds as string[] | undefined)?.includes('UNREAD'))));
 
   const needs = inbox.findThread(null, needsId)!;
   const fyi = inbox.findThread(null, fyiId)!;
