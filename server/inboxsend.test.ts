@@ -557,7 +557,12 @@ test('a failed restore leaves a cancelled send cancelled', async () => {
   await out.cancelSend(null, key);
   const unblock = blockOutbox();
   try {
-    await assert.rejects(out.restoreSend(null, key), { code: 'EISDIR' });
+    // Renaming a file over the directory created by blockOutbox fails with EPERM on Windows.
+    await assert.rejects(out.restoreSend(null, key), {
+      code: process.platform === 'win32' ? 'EPERM' : 'EISDIR',
+      syscall: 'rename',
+      dest: path.join(dir, 'data', 'inbox-out.json'),
+    });
   } finally {
     unblock();
   }
