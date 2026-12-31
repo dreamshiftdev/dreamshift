@@ -192,6 +192,8 @@ export type Dictated = { rec: Promise<string | null>; text: () => Promise<string
 
 /** Texts of this box still being written down (not sent). */
 export const working = (box: string) => jobs.get(box)?.length ?? 0;
+/** Whether a text of any box is still being written down: it lives only in this page (App's reload of a new build waits). */
+export const workingAny = () => [...jobs.values()].some((l) => l.length > 0);
 /** Combined live preview of pending jobs for this box (shown in grey until the final cleaned text replaces it). */
 export const previewOf = (box: string) => (jobs.get(box) ?? []).map((j) => j.preview).filter(Boolean).join(" ");
 export const errorOf = (box: string) => errors.get(box)?.[0]?.error ?? null;

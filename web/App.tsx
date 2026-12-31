@@ -62,7 +62,7 @@ import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
 import { type Draft, type PendingStart, interruptedStart, notStarted, startDraft, readWaiting, rescueStart, saveWaiting, undoPlace } from "./newdraft.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
-import { draftKey, joinSaid, swapLive, type Dictated } from "./voicetext.ts";
+import { draftKey, joinSaid, swapLive, workingAny as dictationAny, type Dictated } from "./voicetext.ts";
 import { I } from "./icons.tsx";
 import { ROW_WORD_TEXT, nextRunOf, rowKind, rowMark, rowMarkText, rowWord } from "./rowstatus.ts";
 import { BotFace, followBotPointer, startBotRowHover, stopBotPointer, stopBotRowHover, type BotAlert } from "./BotFace.tsx";
@@ -247,7 +247,9 @@ import { DOCK_KEY } from "./Dock.tsx";
 import { appVersionLabel, behindLabel, meshNotice, serverVersionLabel, sharedChatsNotice, updateBadge, updateLabel, updateNowLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
 import { clientOs, computerLabel, computerName } from "./device.ts";
-import { isTyping, inOverlay, escUsed, ownEnter } from "./typing.ts";
+import { isTyping, inField, inOverlay, escUsed, ownEnter } from "./typing.ts";
+import { reloadNow, replyHeld } from "./updatereload.ts";
+import { active as recordingNow } from "./recorder.ts";
 import { badgeClass } from "./ui/classes.ts";
 import { calmState, lastRestart, noteRestart } from "./restartnotice.ts";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
@@ -2764,7 +2766,8 @@ export function App() {
 
   // A new UI build: never reload under the person's hands. It loads when the window is in the background, after
   // 15 seconds without input (a banner top right counts down; any input starts it again), or at once with ⇧U or a
-  // click on the banner. Never while the person types. Drafts stay in local storage.
+  // click on the banner. Never while the person types or records. Drafts stay in local storage; an open reply box gives
+  // way only in the background and only while it holds nothing (updatereload.ts reloadNow).
   const UPDATE_IDLE_MS = 15_000;
   const [updateReady, setUpdateReady] = useState(false);
   const updateReadyRef = useRef(false);
@@ -2821,10 +2824,19 @@ export function App() {
     let first: string | null = null;
     let ready = false;
     let tick: ReturnType<typeof setInterval> | null = null;
-    const quiet = () => !isTyping() && !composingNow();
     const tryReload = () => {
-      if (!ready || !quiet()) return;
-      if (document.hidden || !document.hasFocus() || Date.now() - lastInput.current > UPDATE_IDLE_MS) location.reload();
+      if (!ready) return;
+      const focus = document.activeElement;
+      const inReply = !!focus && (focus === composerRef.current || focus === sideComposerRef.current);
+      const now = {
+        away: document.hidden || !document.hasFocus(),
+        idleMs: Date.now() - lastInput.current,
+        field: (inField(focus) && !inReply) || inOverlay(),
+        reply: composingNow() || inReply,
+        replyHeld: replyHeld(),
+        voice: !!recordingNow() || dictationAny(),
+      };
+      if (reloadNow(now, UPDATE_IDLE_MS)) location.reload();
     };
     const check = () =>
       api

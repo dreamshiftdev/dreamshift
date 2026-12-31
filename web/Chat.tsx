@@ -48,6 +48,7 @@ import { Checkbox } from "./components/ui/checkbox.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { record } from "./undo.ts";
+import { holdReply } from "./updatereload.ts";
 import { isServerMode, useServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
 import { widgetVersions } from "./widget.ts";
@@ -2511,6 +2512,9 @@ export const Chat = memo(function Chat(props: {
   const voice = useVoice(task.id, toBox, { label: task.title });
   const dictation = useDictationBox(task.id, composerRef, setDraft);
   const hold = useHoldMark(composerRef);
+  // A new UI build does not load in the background while this box holds something (updatereload.ts).
+  const holding = draft !== "" || files.items.length > 0 || hold.phase !== null;
+  useEffect(() => holdReply(holding), [holding]);
   const liveText = [dictation.preview, voice.live].map((s) => s.trim()).filter(Boolean).join(" ");
   // Only files, and an upload failed: they are back in the box, the error shows (#2971).
   const notSent = (e: Error) => flashNote(tr("Not sent: {error}", { error: e.message }));
