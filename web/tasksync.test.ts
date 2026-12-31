@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { forkedTitle, loadRetryMs, mergeLoaded, mergeSome } from './tasksync.ts';
+import { forkedTitle, loadRetryMs, mergeLoaded, mergeSome, pruneDeleted } from './tasksync.ts';
 
 const t = (id: string, createdAt: number, updatedAt: number, status = 'input') => ({ id, createdAt, updatedAt, status });
 
@@ -97,4 +97,18 @@ test('a fork keeps its marker, and a whole emoji, at the title limit', () => {
   const cut = forkedTitle(`${'a'.repeat(82)}📅rest`);
   assert.equal(cut, `${'a'.repeat(82)} (fork)`);
   assert.ok(!/[\uD800-\uDBFF]/.test(cut));
+});
+
+test('a task deleted while a list load was in flight does not reappear; an earlier deletion does not block a later load', () => {
+  const loaded = [t('gone-during', 1, 5), t('gone-same-ms', 1, 5), t('gone-before', 1, 5), t('keep', 1, 5)];
+  const deleted = new Map([
+    ['gone-during', 25],
+    ['gone-same-ms', 20],
+    ['gone-before', 19],
+  ]);
+  const out = mergeLoaded([t('keep', 1, 5)], loaded, 20, false, deleted);
+  assert.deepEqual(out.map((x) => x.id), ['gone-before', 'keep']);
+
+  pruneDeleted(deleted, 200_000, 120_000);
+  assert.deepEqual([...deleted.keys()], []);
 });

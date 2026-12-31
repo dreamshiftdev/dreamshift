@@ -111,7 +111,7 @@ import { forLists, linkTarget, mainOf, readSidePicks, shownSide, sideChatCounts,
 import { giveSideInput, setSideRoot, sideOwns, useSideOwns } from "./chatowner.ts";
 import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
-import { RESYNC_MS, forkedTitle, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
+import { RESYNC_MS, forkedTitle, loadRetryMs, mergeLoaded, mergeSome, pruneDeleted } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, showRowOwner, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { HANDOVER_EVENT, OFFER_HEAD, TEAMMATE_ALLOW, TEAMMATE_DECLINE, handoverShown, heldMessageOf, offeredToMe, withOffers } from "./takeover.ts";
 import { Avatar } from "./Team.tsx";
@@ -422,6 +422,7 @@ export function App() {
   const serverTasks = useTaskList();
   // Every action shows at once; the service gets it in the background (web/optimistic.ts).
   const { tasks: tasksAll, mutate, add: addNow, pending: pendingTasks, removeChat, deletingIds, fullLoaded } = useOptimisticTasks(serverTasks);
+  const deletedAtRef = useRef(new Map<string, number>());
   const pendingTasksRef = useRef(pendingTasks);
   pendingTasksRef.current = pendingTasks;
   // The newest mutate for undo steps that run long after the click (undo.ts).
@@ -1077,7 +1078,7 @@ export function App() {
           // late boot response can never undo a live delete or overwrite a newer list.
           if (first) first.tasks.then((list) => {
             if (stopped || !Array.isArray(list)) return;
-            setTasks((live) => mergeLoaded(live, list, first.at, false));
+            setTasks((live) => mergeLoaded(live, list, first.at, false, deletedAtRef.current));
             setLoaded(true);
           });
         })
@@ -2939,7 +2940,7 @@ export function App() {
         .tasks()
         .then((t) => {
           loadTry = 0;
-          setTasks((live) => mergeLoaded(live, t, askedAt, false));
+          setTasks((live) => mergeLoaded(live, t, askedAt, false, deletedAtRef.current));
           setLoaded(true);
         })
         .catch(() => {
@@ -3009,6 +3010,7 @@ export function App() {
           return;
         }
         if (msg.type === "task") {
+          deletedAtRef.current.delete(msg.task.id);
           setTasks((list) => {
             const i = list.findIndex((t) => t.id === msg.task.id);
             if (i === -1) return [msg.task, ...list];
@@ -3018,6 +3020,10 @@ export function App() {
             return next;
           });
         } else if (msg.type === "task-deleted") {
+          const now = Date.now();
+          deletedAtRef.current.set(msg.id, now);
+          pruneDeleted(deletedAtRef.current, now);
+          fullLoaded.current.delete(msg.id);
           setTasks((list) => list.filter((t) => t.id !== msg.id));
         } else if (msg.type === "event") {
           const owner = tasksRef.current.find((t) => t.id === msg.taskId);

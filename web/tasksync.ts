@@ -41,11 +41,12 @@ function keepHeavy<T extends Synced>(loaded: T, live: T | undefined): T {
 
 /**
  * The list after a full load that was asked for at `askedAt`. The loaded list wins, except where a live message
- * came while the load ran: a task changed after it (newer `updatedAt`) keeps the live copy, and a task created after
- * `askedAt` that the load does not have yet stays. `withArchive: false` (the list without the archive, which comes in
- * pages): archived tasks the app has stay, unless the load has them.
+ * came while the load ran: a task changed after it (newer `updatedAt`) keeps the live copy, a task created after
+ * `askedAt` that the load does not have yet stays, and a task deleted at or after `askedAt` (`deleted`) stays gone.
+ * `withArchive: false` (the list without the archive, which comes in pages): archived tasks the app has stay, unless
+ * the load has them.
  */
-export function mergeLoaded<T extends Synced>(live: T[], loaded: T[], askedAt: number, withArchive = true): T[] {
+export function mergeLoaded<T extends Synced>(live: T[], loaded: T[], askedAt: number, withArchive = true, deleted?: ReadonlyMap<string, number>): T[] {
   const byId = new Map<string, T>();
   for (const t of live) if (!byId.has(t.id)) byId.set(t.id, t);
   const ids = new Set(loaded.map((t) => t.id));
@@ -61,6 +62,8 @@ export function mergeLoaded<T extends Synced>(live: T[], loaded: T[], askedAt: n
   const merged: T[] = [];
   for (const t of loaded) {
     if (seen.has(t.id)) continue;
+    const deletedAt = deleted?.get(t.id);
+    if (deletedAt !== undefined && deletedAt >= askedAt) continue;
     seen.add(t.id);
     const l = byId.get(t.id);
     merged.push(l && l.updatedAt > t.updatedAt ? l : keepHeavy(t, l));
@@ -94,3 +97,8 @@ export const loadRetryMs = (attempt: number) => Math.min(30_000, 1000 * 2 ** Mat
 
 /** A full load while connected, also when no message was missed: cheap insurance against a lost one. */
 export const RESYNC_MS = 60_000;
+
+/** Drop deletion timestamps older than `maxAgeMs` so the map stays bounded. */
+export function pruneDeleted(deleted: Map<string, number>, now: number, maxAgeMs = RESYNC_MS * 2): void {
+  for (const [id, at] of deleted) if (now - at > maxAgeMs) deleted.delete(id);
+}
