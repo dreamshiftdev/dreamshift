@@ -144,3 +144,19 @@ test('a key picked with ?:, || or ?? counts with each of its texts, and plural()
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('keysUsed and scanWeb accept absolute paths and reject unreadable files', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'td-i18n-abs-'));
+  const file = join(dir, 'Abs.tsx');
+  writeFileSync(file, 'export const label = () => [tr("Synthetic review label 47091"), <span>Untranslated text</span>];\n');
+  try {
+    const rel = relative(fileURLToPath(new URL('..', import.meta.url)), file);
+    assert.deepEqual((keysUsed([file]) as { key: string }[]).map((k) => k.key), (keysUsed([rel]) as { key: string }[]).map((k) => k.key));
+    assert.equal((scanWeb([file]) as { text: string }[]).length, (scanWeb([rel]) as { text: string }[]).length);
+    const missing = join(dir, 'missing.tsx');
+    assert.throws(() => keysUsed([missing]), (err: Error) => err.message.includes('missing.tsx'));
+    assert.throws(() => scanWeb([missing]), (err: Error) => err.message.includes('missing.tsx'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
