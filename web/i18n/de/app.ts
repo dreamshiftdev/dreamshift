@@ -4,6 +4,7 @@
 export const DE_APP: Record<string, string> = {
   'Appearance': 'Darstellung',
   'Light, dark, or the look of your system; this device': 'Hell, dunkel oder wie dein System; dieses Gerät',
+  'Could not load the model list.': 'Die Modellliste konnte nicht geladen werden.',
   'An earlier chat didn’t start.': 'Ein früherer Chat konnte nicht gestartet werden.',
   'Reopen New chat to recover the saved draft.': 'Öffne „Neuer Chat“ erneut, um den gespeicherten Entwurf wiederherzustellen.',
   'Send or clear this draft, then reopen New chat to recover the previous one.': 'Sende oder lösche diesen Entwurf und öffne „Neuer Chat“ erneut, um den vorherigen Entwurf wiederherzustellen.',

@@ -2,6 +2,7 @@
 export const FR_APP: Record<string, string> = {
   "Appearance": "Apparence",
   "Light, dark, or the look of your system; this device": "Clair, sombre ou apparence du système ; cet appareil",
+  "Could not load the model list.": "Impossible de charger la liste des modèles.",
   "An earlier chat didn’t start.": "Une discussion précédente n’a pas démarré.",
   "Reopen New chat to recover the saved draft.": "Rouvrez Nouvelle discussion pour récupérer le brouillon enregistré.",
   "Send or clear this draft, then reopen New chat to recover the previous one.": "Envoyez ou effacez ce brouillon, puis rouvrez Nouvelle discussion pour récupérer le précédent.",

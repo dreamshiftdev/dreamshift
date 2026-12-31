@@ -45,7 +45,7 @@ const writeSaved = (s: SavedDefault) => {
 
 let saved: SavedDefault | null = readSaved();
 /** `order` and `modes`: the person's one provider order and each provider's switch mode (GET /api/providers), for the limit banner's offers. */
-let cache: { models: Model[]; providers: ProviderStatus[]; use: Pick | null; loaded: boolean; order?: string[]; modes?: Record<string, SwitchMode> } = {
+let cache: { models: Model[]; providers: ProviderStatus[]; use: Pick | null; loaded: boolean; catalogFailed?: boolean; order?: string[]; modes?: Record<string, SwitchMode> } = {
   models: [],
   providers: [],
   use: saved?.use ?? null,
@@ -76,7 +76,7 @@ export const modelsUseRev = () => useRev;
 /** Share freshly loaded models/providers (e.g. from ModelsPage) into the global cache. */
 export function seedModels(models: Model[], providers: ProviderStatus[], use?: Pick | null, rev?: number) {
   const nextUse = rev !== undefined && rev !== useRev ? cache.use : (use ?? cache.use);
-  cache = { ...cache, models, providers, use: nextUse, loaded: true };
+  cache = { ...cache, models, providers, use: nextUse, loaded: true, catalogFailed: false };
   if (nextUse) persistUse(nextUse);
   notify();
 }
@@ -132,7 +132,7 @@ export function refreshModels() {
       if (seq !== refreshSeq) return;
       loading = null;
       // A failed load ends the shimmer too (docs/ui.md, "Loading and motion"): the pickers show what they have.
-      if (!cache.loaded) { cache = { ...cache, loaded: true }; notify(); }
+      if (!cache.loaded) { cache = { ...cache, loaded: true, catalogFailed: true }; notify(); }
     });
   return loading;
 }
@@ -162,6 +162,8 @@ export function useModels() {
     providers: cache.providers,
     use: cache.use,
     loaded: cache.loaded,
+    // A failed first fetch ends the shimmer but cannot tell us that a saved model is gone.
+    catalog: !cache.loaded ? 'loading' as const : cache.catalogFailed ? 'failed' as const : 'ready' as const,
     /** The person's one provider order and each provider's switch mode (server/fallback.ts), when known. */
     order: cache.order,
     modes: cache.modes,

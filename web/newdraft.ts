@@ -1,3 +1,6 @@
+import type { Model, RouteMode } from './api.ts';
+import type { ModelPick } from './defaultModel.ts';
+import type { Traits } from './modeloptions.ts';
 import { type Repeat } from './repeat.ts';
 
 // A start can fail (or be undone) long after the next New task has opened.
@@ -9,7 +12,8 @@ export type DraftFile = { path: string; image: boolean; name?: string; size?: nu
 /** Automatic: Dreamshift picks the folder from the chat, or makes a new one. A draft keeps no folder for it. */
 export const AUTO_FOLDER = 'auto';
 export const NEW_DRAFT_FILES = 'files:new';
-export type Draft = { text: string; project: string | null; folder?: string; place?: string; files?: DraftFile[]; repeat?: Repeat; error?: string; id?: string };
+export type DraftSelection = { pick: ModelPick; traits?: Traits; autoMode?: RouteMode };
+export type Draft = { selection?: DraftSelection; text: string; project: string | null; folder?: string; place?: string; files?: DraftFile[]; repeat?: Repeat; error?: string; id?: string };
 
 // pagehide cannot wait for a batch of uploads. Keep the completed files in their original order
 // even while another upload is pending. A normal failure can still wait for the whole batch.
@@ -80,8 +84,41 @@ function storedRepeat(value: unknown): Repeat | undefined {
   return { kind, time, weekday, date, cron };
 }
 
-export const saveDraft = (text = '', project: string | null = null, folder?: string, id?: string, repeat?: Repeat, place?: string, hasFiles = false) => {
+function readSelection(raw: string | null): DraftSelection | undefined {
+  if (!raw) return;
+  try {
+    const { pick, traits, autoMode } = JSON.parse(raw);
+    if (!pick || typeof pick.provider !== 'string' || !pick.provider || typeof pick.model !== 'string') return;
+    const mode = ['economy', 'balanced', 'quality'].includes(autoMode) ? { autoMode } : {};
+    if (pick.provider === 'auto') {
+      return { pick: { provider: 'auto', model: 'auto' }, ...mode };
+    }
+    const valid = traits && typeof traits === 'object' && !Array.isArray(traits) &&
+      Object.values(traits).every((v) => typeof v === 'string' || typeof v === 'boolean');
+    return { pick: { provider: pick.provider, model: pick.model }, ...mode, ...(valid ? { traits } : {}) };
+  } catch {
+    return;
+  }
+}
+
+export function offeredSelection(saved: DraftSelection | undefined, models: Model[], ready: string[]) {
+  if (!saved || saved.pick.provider === 'auto') return saved;
+  const { provider, model } = saved.pick;
+  return ready.includes(provider) && (!model || models.some((m) => m.provider === provider && m.id === model)) ? saved : undefined;
+}
+
+// A failed request is not evidence that a model was removed. Keep the draft intact until
+// the catalog arrives or the person explicitly picks another model.
+export function draftModel(saved: DraftSelection | undefined, chosen: DraftSelection | undefined,
+  catalog: 'loading' | 'failed' | 'ready', models: Model[], ready: string[]) {
+  if (chosen || !saved || saved.pick.provider === 'auto') return { selection: chosen ?? saved, blocked: false };
+  if (catalog !== 'ready') return { selection: saved, blocked: true };
+  return { selection: offeredSelection(saved, models, ready), blocked: false };
+}
+
+export const saveDraft = (text = '', project: string | null = null, folder?: string, id?: string, repeat?: Repeat, place?: string, hasFiles = false, selection?: DraftSelection) => {
   const kept = !!text || hasFiles;
+  write('new-draft:selection', kept && selection ? JSON.stringify(selection) : null);
   write('new-draft', text || null);
   write('new-draft:project', kept ? project : null);
   write('new-draft:folder', kept && folder ? folder : null);
@@ -145,7 +182,8 @@ function savedDraft(): Draft | null {
   } catch {
     // An older or damaged storage entry must not lose the rest of the draft.
   }
-  return { text, project: read('new-draft:project'), ...(folder ? { folder } : {}), ...(place ? { place } : {}), ...(id ? { id } : {}), ...(repeat ? { repeat } : {}), ...(files.length ? { files } : {}) };
+  const selection = readSelection(read('new-draft:selection'));
+  return { text, ...(selection ? { selection } : {}), project: read('new-draft:project'), ...(folder ? { folder } : {}), ...(place ? { place } : {}), ...(id ? { id } : {}), ...(repeat ? { repeat } : {}), ...(files.length ? { files } : {}) };
 }
 
 /** One rule on every app: web/draftopen.cases.json (iPhone WaitingDraft.take, Android NewTaskRules.take).
@@ -174,10 +212,11 @@ export function readWaiting(): Draft[] {
     const rows = JSON.parse(read(key) ?? '[]');
     return rows
       .filter((d: Draft) => d && typeof d.text === 'string' && (d.text || d.files?.length) && (d.project === null || typeof d.project === 'string'))
-      .map(({ text, project, folder, place, files, id, repeat }: Draft) => {
+      .map(({ text, project, folder, place, files, id, repeat, savedModel }: Draft & { savedModel?: string }) => {
         const kept = Array.isArray(files) ? files.filter((f) => f && typeof f.path === 'string').map((f) => ({ path: f.path, image: !!f.image, ...fileDetails(f) })) : [];
+        const selection = readSelection(savedModel ?? null);
         const schedule = storedRepeat(repeat);
-        return { text, project, ...(schedule ? { repeat: schedule } : {}), ...(typeof folder === 'string' && folder && { folder }), ...(typeof place === 'string' && place && { place }), ...(kept.length ? { files: kept } : {}), ...(typeof id === 'string' && id ? { id } : {}) };
+        return { text, project, ...(selection ? { selection } : {}), ...(schedule ? { repeat: schedule } : {}), ...(typeof folder === 'string' && folder && { folder }), ...(typeof place === 'string' && place && { place }), ...(kept.length ? { files: kept } : {}), ...(typeof id === 'string' && id ? { id } : {}) };
       }).filter((d: Draft) => d.text || d.files?.length);
   } catch {
     return [];
@@ -186,7 +225,7 @@ export function readWaiting(): Draft[] {
 
 export function saveWaiting(drafts: Draft[]) {
   // Only persist the draft, never the service's error.
-  write(key, drafts.length ? JSON.stringify(drafts, ['text', 'project', 'folder', 'place', 'files', 'path', 'image', 'name', 'size', 'id', 'repeat', 'kind', 'time', 'weekday', 'date', 'cron']) : null);
+  write(key, drafts.length ? JSON.stringify(drafts.map((d) => ({ ...d, savedModel: JSON.stringify(d.selection) })), ['savedModel', 'text', 'project', 'folder', 'place', 'files', 'path', 'image', 'name', 'size', 'id', 'repeat', 'kind', 'time', 'weekday', 'date', 'cron']) : null);
 }
 
 /** A start the page left before it went through (a reload while it waited for uploads or its answer): its text waits
