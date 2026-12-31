@@ -67,6 +67,25 @@ test('levelBlock: a Bot below level 2 may not merge, below 3 may not deploy', ()
   assert.equal(levelBlock(bash('vercel deploy'), '1'), null)
 })
 
+test('levelBlock: below level 2 a Bot may not merge by GraphQL or hand a PR to the merge queue either', () => {
+  const blocked = [
+    `gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "PR_x"}) { clientMutationId } }'`,
+    `gh api graphql -F id=PR_x -f query='mutation($id: ID!) { enqueuePullRequest(input: {pullRequestId: $id}) { clientMutationId } }'`,
+    'gh api graphql -f query=@enable.graphql # enablePullRequestAutoMerge',
+    'gh pr edit 12 --add-label queue',
+    'gh pr edit 12 --add-label=bug,queue:hotfix',
+    'gh issue edit 12 --add-label "queue"',
+    'gh pr create --fill --label queue',
+    'gh api repos/o/r/issues/12/labels -f "labels[]=queue"',
+    'node scripts/merge-queue/merge-queue.mjs enqueue 12',
+  ]
+  for (const c of blocked) assert.match(levelBlock(bash(c), '1') ?? '', /level 2/, c)
+  assert.match(levelBlock({ tool_name: 'mcp__github__issue_write', tool_input: { method: 'update', owner: 'o', repo: 'r', issue_number: 12, labels: ['queue'] } }, '0') ?? '', /level 2/)
+  for (const c of [...blocked]) assert.equal(levelBlock(bash(c), '2'), null, c)
+  for (const c of ['gh pr edit 12 --add-label bug', 'gh api graphql -f query="{ viewer { login } }"', 'node scripts/merge-queue/merge-queue.mjs wait 12', 'gh pr list --label queue:blocked --state open']) assert.equal(levelBlock(bash(c), '1'), null, c)
+  assert.equal(levelBlock({ tool_name: 'mcp__github__issue_write', tool_input: { labels: ['bug'] } }, '1'), null)
+})
+
 const PR = { base: 'master', head: 'fix-x', fork: false, trunk: 'master' }
 
 test('a merge in a repository with a merge queue is refused: label it queue instead', () => {

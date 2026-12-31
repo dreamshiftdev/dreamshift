@@ -1,8 +1,8 @@
 // Pure parts of the Local browser rows (web/artifacts.ts, the Artifacts tab), tested in server/localbrowser-list.test.ts.
 import { siteOf } from './cardparts.ts';
-import { clip } from './imagerefs.ts';
+import { clipDots } from '../shared/text/clip.ts';
 import { canonicalLink } from './deeplink.ts';
-import { previewUrlHere } from './netlinks.ts';
+import { previewUrlHere, routeLink } from './netlinks.ts';
 
 const SHARE_HOST = /^[a-f0-9]{12,32}\.share\.localhost$/i;
 
@@ -53,7 +53,7 @@ export function localBrowserTabName(p: { url: string; label: string }): string {
     }
   }
   // Never through an emoji: half a surrogate pair shows as a replacement character in the tab.
-  return name.length > TAB_NAME_MAX ? `${clip(name, TAB_NAME_MAX - 1).trimEnd()}…` : name;
+  return clipDots(name, TAB_NAME_MAX);
 }
 
 /** Returns `where` only when the webview navigated away from `shownUrl` (comparing against its resolved client URL too,
@@ -122,8 +122,9 @@ const isTaskFilePath = (url: string) => url.startsWith('/local-browser/') || url
 
 /** What kind of page a row is: a task's own file (server/localbrowser.ts), a share link of the server, or a web page. */
 export function localBrowserKind(url: string): 'file' | 'share' | 'web' {
+  if (routeLink(url, { mesh: false, hosts: [] }).kind === 'share') return 'share';
   if (isTaskFilePath(url) || url.startsWith('/') || url.startsWith('file://')) return 'file';
-  return canonicalLink(url).startsWith('taskdesk://netshare/') ? 'share' : 'web';
+  return 'web';
 }
 
 /** A small picture for a row, only where there is one: a task's image file shows itself, a widget page (the agent's

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from './imagerefs.ts';
-import { clip, clipEnd, dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, promptFirstLine, snapSelection, stripRefs } from './imagerefs.ts';
+import { dropSpot, fileLine, goneRefs, parseFileLine, plainRefs, promptFirstLine, snapSelection, stripRefs } from './imagerefs.ts';
+import { unreadSent } from './outbox.ts';
 
 // The reply box writes labels with a no-break space (imageRef); the cases below read them with a plain one.
 const norm = <T>(v: T): T =>
@@ -40,12 +41,33 @@ test('a fork puts the message into the new chat\'s reply box: text as draft, fil
   assert.deepEqual(JSON.parse(store.get('files:f')!).map((f: { image: boolean; upload: { path: string } }) => [f.upload.path, f.image]), [['/up/plan.png', true], ['/up/notes.pdf', false]]);
 });
 
+test('a queued message matches the typed text though uploads added picked elements and files after Send', () => {
+  const typed = 'Make it blue [image #1]';
+  const withFiles = `${typed}\n\n${R.ATTACHED}\n${fileLine('/up/blue.png', 1)}`;
+  assert.equal(R.messageBody(withFiles).trim(), typed);
+  const withPicks = `${typed}\n\nElements picked in the local browser (each one's screenshot is the image named):\n- [image #1]: button\n\n${R.ATTACHED}\n${fileLine('/up/blue.png', 1)}`;
+  assert.equal(R.messageBody(withPicks).trim(), typed);
+  // Undo finds it, its files uploaded after Send (it knows the typed text) or before (it knows the whole one).
+  for (const text of [withFiles, withPicks]) for (const sent of [typed, text]) assert.ok(unreadSent([{ text, queued: true }], sent));
+  assert.equal(unreadSent([{ text: withFiles }], typed), undefined, 'the agent read it');
+});
+
 test('Undo of a sent message puts its text into the box and its files back as tiles', () => {
   const store = new Map<string, string>([['draft:u', 'typed since']]);
   (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
   R.takeBackSent('u', `what color is this? [image #1]\n\n${R.ATTACHED}\n${fileLine('/up/red.png', 1)}`);
   assert.equal(store.get('draft:u'), 'what color is this? [image\u00A0#1]\n\ntyped since');
   assert.deepEqual(JSON.parse(store.get('files:u')!).map((f: { upload: { path: string } }) => f.upload.path), ['/up/red.png']);
+});
+
+test('Undo of "ok" while the box holds "look at the logs" puts "ok" back in front', () => {
+  const store = new Map<string, string>([['draft:u', 'look at the logs']]);
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+  R.takeBackSent('u', 'ok');
+  assert.equal(store.get('draft:u'), 'ok\n\nlook at the logs');
+  // A second Undo of the same text does not add it twice.
+  R.takeBackSent('u', 'ok');
+  assert.equal(store.get('draft:u'), 'ok\n\nlook at the logs');
 });
 
 test('refParts splits text around labels', () => {
@@ -164,11 +186,6 @@ test('promptFirstLine strips [image #n] chips and skips image-only lines', () =>
   assert.equal(promptFirstLine('[image #1]'), '');
 });
 
-test('clip never cuts an emoji in half', () => {
-  assert.equal(clip('ab\u{1F600}c', 3), 'ab');
-  assert.equal(clip('ab\u{1F600}c', 4), 'ab\u{1F600}');
-});
-
 test('stripRefs takes the image labels out of a text and tidies it', () => {
   assert.equal(stripRefs('The gap in [image #1] is too wide.'), 'The gap in is too wide.');
   assert.equal(stripRefs('Look here:\n[image #2]\nMake it like this [image #3].'), 'Look here:\nMake it like this.');
@@ -176,10 +193,3 @@ test('stripRefs takes the image labels out of a text and tidies it', () => {
   assert.equal(stripRefs('No images here.'), 'No images here.');
 });
 
-test('clipEnd keeps whole emojis at the cut', () => {
-  const out = `${'x'.repeat(10)}🚀${'y'.repeat(1499)}`;
-  assert.equal(clipEnd(out, 1500), 'y'.repeat(1499));
-  assert.equal(clipEnd(`x🚀${'y'.repeat(1498)}`, 1500), `🚀${'y'.repeat(1498)}`);
-  assert.equal(clipEnd('done 🚀', 1500), 'done 🚀');
-  assert.equal(clipEnd('', 1500), '');
-});

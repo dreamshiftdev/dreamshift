@@ -18,6 +18,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { clip } = require('./clip.cjs');
 
 /** The server's name at the provider (Hetzner adds -2, -3 when the project has one already). */
 const NAME = 'dreamshift';
@@ -245,8 +246,7 @@ function factsOf(provider, device = 'computer') {
 /** An error answer as {kind, text} in plain words: token, scope, ips, quota, stock, payment, rate, or other. */
 function plainError(provider, status, body, device = 'computer') {
   const p = factsOf(provider, device) || { name: 'The provider', tokenUrl: '' };
-  // A cut at 240 never ends on the first half of an emoji (web/imagerefs.ts `clip` is the same rule).
-  const msg = messageOf(body).replace(/\s+/g, ' ').trim().slice(0, 240).replace(/[\uD800-\uDBFF]$/, '');
+  const msg = clip(messageOf(body).replace(/\s+/g, ' ').trim(), 240);
   const code = codeOf(body);
   const said = msg ? ' {provider} said: “{message}”' : '';
   const t = `${msg} ${code}`.toLowerCase();
@@ -627,7 +627,7 @@ const hostinger = {
 
 const scriptName = (requestId, app = 'Dreamshift') => (requestId ? `${app} setup ${requestId}` : `${app} setup`);
 /** Hostinger's post-install script of one request, or null. A request started before the rename to Dreamshift named
- *  its script "Taskdesk setup <request>": still found, so its retry takes it over (drop after 2027-06-30). */
+ *  its script "Taskdesk setup <request>": still found, so its retry takes it over. COMPAT-UNTIL 2027-07-01: setup requests started before the rename */
 async function hostingerScript(http, requestId) {
   const r = await http('GET', '/api/vps/v1/post-install-scripts');
   const names = [scriptName(requestId), scriptName(requestId, 'Taskdesk')];
@@ -703,11 +703,13 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
     else userData = (await onMiss()) ?? userData;
   }
   if (!made) {
+    let createSent = false;
     try {
       if (p.kind === 'setup') {
         if (vps.hostname) onStep('Setting up {name} with Ubuntu 24.04', { name: vps.hostname });
         else onStep('Setting up your VPS with Ubuntu 24.04');
         await onSent();
+        createSent = true;
         made = await p.setup(http, { vps, userData, key, requestId, retry });
       } else {
         let keyId = null;
@@ -717,10 +719,11 @@ async function createServer({ provider, http, region, size, vps, userData, key, 
         }
         onStep('Creating the server at {provider}', { provider: p.name });
         await onSent();
+        createSent = true;
         made = await p.create(http, { region, size, userData, key, keyId, requestId });
       }
     } catch (err) {
-      if (!requestId || !mayHaveMade(err)) throw err;
+      if (!createSent || !requestId || !mayHaveMade(err)) throw err;
       // No answer: the provider may have made it anyway (and may list it only a moment later). Look for a while.
       onStep('No answer from {provider}: checking whether it made the server', { provider: p.name });
       let found = null;

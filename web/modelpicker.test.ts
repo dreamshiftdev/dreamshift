@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { FAV, SHOWN, foldAccounts, foldPicks, forPlace, initialTab, kindTags, rowsFor } from './modelpicker.ts';
 
 const providers = [
@@ -8,7 +11,7 @@ const providers = [
   { id: 'or', name: 'OpenRouter', kind: 'openrouter' as const, ready: false },
 ];
 const m = (provider: string, id: string, label = id) => ({ provider, id, label });
-const models = [m('claude', 'opus', 'Opus 5.5'), m('claude', 'sonnet', 'Sonnet 5.5'), m('codex', 'gpt-5.5', 'GPT-5.5'), ...Array.from({ length: 12 }, (_, i) => m('or', `vendor/model-${i}`))];
+const models = [m('claude', 'opus', 'Opus 5.6'), m('claude', 'sonnet', 'Sonnet 5.6'), m('codex', 'gpt-5.5', 'GPT-5.5'), ...Array.from({ length: 12 }, (_, i) => m('or', `vendor/model-${i}`))];
 const base = { models, providers, favs: [], q: '', open: new Set<string>(), auto: false, current: { provider: 'claude', model: 'opus' } };
 const ids = (rows: ReturnType<typeof rowsFor>) => rows.map((r) => (r.kind === 'model' ? `${r.provider}/${r.id}` : `more:${r.open}`));
 
@@ -44,13 +47,13 @@ test('search: across every provider, best match first, a typed id on a provider 
 
 test('model search uses folded terms across fields and favourites break ties between equally good matches', () => {
   const models = [
-    m('claude', 'first', 'Opus 5.5'),
-    m('claude', 'fav', 'Opus 5.5'),
+    m('claude', 'first', 'Opus 5.6'),
+    m('claude', 'fav', 'Opus 5.6'),
     m('claude', 'exact', 'Opus'),
   ];
   const favs = [{ provider: 'claude', model: 'fav' }];
   assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', models, favs, q: 'ÓPUS' })), ['claude/exact', 'claude/fav', 'claude/first']);
-  assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', models, favs, q: '5.5 CLAUDE opus' })), ['claude/fav', 'claude/first']);
+  assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', models, favs, q: '5.6 CLAUDE opus' })), ['claude/fav', 'claude/first']);
 });
 
 test('kindTags: only providers that share a kind get a number', () => {
@@ -87,7 +90,7 @@ test('Antigravity only offers model ids reported by the active account', () => {
 });
 
 test('Favorites: then per ready provider its last used model and its recommended one, never twice', () => {
-  const withDefaults = [{ ...m('claude', 'opus', 'Opus 5.5'), isDefault: true }, m('claude', 'sonnet', 'Sonnet 5.5'), { ...m('codex', 'gpt-5.5', 'GPT-5.5'), isDefault: true }, m('codex', 'gpt-5.5-mini'), { ...m('or', 'vendor/x'), isDefault: true }];
+  const withDefaults = [{ ...m('claude', 'opus', 'Opus 5.6'), isDefault: true }, m('claude', 'sonnet', 'Sonnet 5.6'), { ...m('codex', 'gpt-5.5', 'GPT-5.5'), isDefault: true }, m('codex', 'gpt-5.5-mini'), { ...m('or', 'vendor/x'), isDefault: true }];
   const recents = [{ provider: 'codex', model: 'gpt-5.5-mini' }, { provider: 'claude', model: 'opus' }, { provider: 'codex', model: 'gpt-5.5' }];
   const rows = rowsFor({ ...base, models: withDefaults, tab: FAV, favs: [{ provider: 'claude', model: 'sonnet' }], recents, auto: true });
   // OpenRouter is not ready: nothing from it.
@@ -138,6 +141,24 @@ test('foldPicks: favourites of other accounts move onto the shown one, no double
   ]);
 });
 
+test('the model picker rail buttons have names for assistive technology', async () => {
+  const { createServer } = await import('vite');
+  const server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent', optimizeDeps: { noDiscovery: true } });
+  try {
+    const { ModelPicker } = await server.ssrLoadModule('/web/ModelPicker.tsx');
+    const html = renderToStaticMarkup(createElement(ModelPicker, {
+      models: [m('claude', 'opus', 'Opus 5.6')],
+      providers: [{ id: 'claude', name: 'Claude', kind: 'claude' as const, ready: true }],
+      current: { provider: 'claude', model: 'opus' },
+      onPick() {}, onClose() {}, loading: false,
+    }));
+    const names = [...html.matchAll(/<button\b[^>]*\bmp-rail-btn\b[^>]*>/g)].map((b) => b[0].match(/\saria-label="([^"]*)"/)?.[1]);
+    assert.deepEqual(names, ['Favorites', 'Claude']);
+  } finally {
+    await server.close();
+  }
+});
+
 test('forPlace: a provider whose agent is not on the task\'s computer shows as not ready there, with the reason', () => {
   const ps = [
     { id: 'claude', ready: true, status: 'Ready' },
@@ -148,4 +169,41 @@ test('forPlace: a provider whose agent is not on the task\'s computer shows as n
   const there = forPlace(ps, 'my-mac');
   assert.equal(there[0], ps[0]);
   assert.deepEqual(there[1], { ...ps[1], ready: false, status: 'Google Antigravity is not installed on anns-laptop: install it and sign in there.' });
+});
+
+const attr = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
+
+test('the model picker search field points assistive technology at the highlighted row, with named options', async () => {
+  const { createServer } = await import('vite');
+  const server = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    server: { middlewareMode: true },
+    appType: 'custom',
+    logLevel: 'silent',
+    optimizeDeps: { noDiscovery: true },
+  });
+  try {
+    const { ModelPicker } = await server.ssrLoadModule('/web/ModelPicker.tsx');
+    const html = renderToStaticMarkup(createElement(ModelPicker, {
+      models: Array.from({ length: SHOWN + 2 }, (_, i) => m('claude', `claude-${i}`, `Claude ${i}`)),
+      providers: [{ id: 'claude', name: 'Claude', kind: 'claude' as const, ready: true }],
+      current: { provider: 'claude', model: 'claude-0' },
+      onPick() {},
+      onClose() {},
+      loading: false,
+    }));
+    const input = html.match(/<input\b[^>]*>/)?.[0] ?? '';
+    const list = html.match(/<div\b[^>]*\brole="listbox"[^>]*>/)?.[0] ?? '';
+    const options = html.match(/<div\b[^>]*\brole="option"[^>]*>/g) ?? [];
+    const listId = attr(list, 'id');
+    assert.ok(listId, 'the listbox has an id');
+    assert.equal(attr(input, 'aria-controls'), listId);
+    assert.equal(attr(list, 'aria-label'), 'Available models');
+    assert.ok(options.length > 0 && options.every((tag) => attr(tag, 'id')), 'every model row has an id');
+    assert.equal(attr(input, 'aria-activedescendant'), attr(options[0]!, 'id'));
+    const more = html.match(/<button\b[^>]*\bclass="[^"]*\bmp-more\b[^"]*"[^>]*>/)?.[0] ?? '';
+    assert.ok(attr(more, 'id'), 'the Show more row has an id too');
+  } finally {
+    await server.close();
+  }
 });

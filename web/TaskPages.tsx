@@ -10,25 +10,18 @@ import { serverText, useT, whenAt } from "./i18n.ts";
 import { ago } from "./md.tsx";
 import { PickPopover, RepeatPicker } from "./Repeat.tsx";
 import { cronText } from "./cron.ts";
-import { fromCron, toCron, type Tr } from "./repeat.ts";
+import { changedCron, fromCron, type Tr } from "./repeat.ts";
 import { rowMark, rowMarkText } from "./rowstatus.ts";
 import { needsYou, needsYouShown, viewOf } from "./view.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { moveScheduledSelection, resolveScheduledSelection, type ScheduledSelection } from "./scheduledselection.ts";
-import { isTyping } from "./typing.ts";
-import { tidyJobTitle } from "../shared/items/originsummary.ts";
+import { isTyping, ownEnter } from "./typing.ts";
+import { jobLabel } from "../shared/items/originsummary.ts";
 import { undoable } from "./undo.ts";
-import { Button, Dot, Empty, IconButton, StatusMark } from "./ui.tsx";
+import { Button, Dot, Empty, IconButton, SearchEmpty, StatusMark } from "./ui.tsx";
 import { TaskPageSkeleton } from "./skeletons.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
-import { cutLine } from "./imagerefs.ts";
-
-/** A short name for a job: its title, else its prompt up to the first "run." or sentence end (like the panel's). */
-export function jobName(j: WorkflowJob) {
-  if (j.title?.trim()) return tidyJobTitle(j.title);
-  const t = j.prompt.trim().split(/\s+run\b|(?<=[.!?])\s/)[0] ?? j.prompt;
-  return cutLine(t, 60);
-}
+import { clipDots } from "../shared/text/clip.ts";
 
 type Common = {
   now: number;
@@ -40,6 +33,9 @@ type Common = {
   onBack: () => void;
   /** The chat list is still on its way: the page shimmers instead of saying "Nothing …". */
   loading?: boolean;
+  /** The sidebar's chat search, which filters these pages too. */
+  query: string;
+  onClearSearch: () => void;
 };
 
 /** A row's StatusMark (rule `rowMark` in web/rowstatus.ts), named for screen readers and on hover. */
@@ -81,7 +77,11 @@ export function LaterPage({ tasks, onBackNow, ...c }: Common & { tasks: Task[]; 
       {c.loading ? (
         <TaskPageSkeleton label={tr("Loading")} />
       ) : rows.length === 0 ? (
-        <Empty>{tr("Nothing for later. Press H on a chat to be reminded at a time.")}</Empty>
+        c.query.trim() ? (
+          <SearchEmpty page query={c.query} things={tr("chats")} onClear={c.onClearSearch} />
+        ) : (
+          <Empty>{tr("Nothing for later. Press H on a chat to be reminded at a time.")}</Empty>
+        )
       ) : (
         <div className="tp-list">
           {rows.map((t) => (
@@ -123,7 +123,7 @@ const lastRun = (j: WorkflowJob, tr: Tr): { icon: ReactNode; label: string; tone
       label: how,
       tone: end === "failed" ? "bad" : end === "quiet" ? "" : "ok",
       when,
-      tip: `${how} · ${when}${text ? `: ${text.length > 400 ? `${text.slice(0, 397)}…` : text}` : ""}`,
+      tip: `${how} · ${when}${text ? `: ${clipDots(text, 400)}` : ""}`,
     };
   }
   if (j.lastRunAt) return { icon: null, label: "", tone: "", when: since(j.lastRunAt), tip: since(j.lastRunAt) };
@@ -160,7 +160,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
   const fail = (e: unknown) => flash((e as Error).message);
   const act = (r: JobRow | undefined, a: ScheduledAct) => {
     if (!r) return;
-    const name = jobName(r.j);
+    const name = jobLabel(r.j);
     if (a === "run") void api.runJob(r.t.id, r.j.id).then(() => flash(tr("Started: {name}", { name })), fail);
     else if (a === "pause")
       void (r.j.paused ? api.resumeJob(r.t.id, r.j.id) : api.pauseJob(r.t.id, r.j.id)).then(() => flash(tr(r.j.paused ? "Resumed: {name}" : "Paused: {name}", { name })), fail);
@@ -187,7 +187,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
       };
       if (k === "j" || e.key === "ArrowDown") go(() => setSel((s) => moveScheduledSelection(r.keys, s, 1)));
       else if (k === "k" || e.key === "ArrowUp") go(() => setSel((s) => moveScheduledSelection(r.keys, s, -1)));
-      else if (e.key === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) go(() => r.open(cur.t));
+      else if (e.key === "Enter" && !ownEnter(e)) go(() => r.open(cur.t));
       else if (e.shiftKey) return;
       else if (k === "r") go(() => r.act(cur, "run"));
       else if (k === "p") go(() => r.act(cur, "pause"));
@@ -214,7 +214,11 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
       {c.loading ? (
         <TaskPageSkeleton label={tr("Loading")} />
       ) : rows.length === 0 ? (
-        <Empty>{tr("Nothing scheduled. Start a chat with Repeat on, or ask a chat to do something again and again.")}</Empty>
+        c.query.trim() ? (
+          <SearchEmpty page query={c.query} things={tr("chats")} onClear={c.onClearSearch} />
+        ) : (
+          <Empty>{tr("Nothing scheduled. Start a chat with Repeat on, or ask a chat to do something again and again.")}</Empty>
+        )
       ) : (
         <div className="tp-list sch-list" role="list">
           <div className="sch-head" aria-hidden="true">
@@ -230,7 +234,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
             const { t, j } = r;
             const k = keys[i];
             const on = selection.key === k;
-            const name = jobName(j);
+            const name = jobLabel(j);
             const taskName = t.bot?.name?.trim() || serverText(t.title);
             const who = c.owner(t);
             const about = [taskName !== name ? tr("Chat: {name}", { name: taskName }) : null, who, c.where(t)].filter(Boolean).join(" · ");
@@ -318,8 +322,8 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
                       onClose={() => setEditing(null)}
                       onDone={(rp) => {
                         setEditing(null);
-                        const cron = toCron(rp);
-                        if (cron && cron !== j.cron) void undoable(tr("Changed the schedule of {name}", { name }), () => api.cronJob(t.id, j.id, cron), () => api.cronJob(t.id, j.id, j.cron, j.tz ?? null)).then(() => flash(tr("{name}: {when}", { name, when: cronText(cron) })), fail);
+                        const cron = changedCron(rp, j.cron);
+                        if (cron) void undoable(tr("Changed the schedule of {name}", { name }), () => api.cronJob(t.id, j.id, cron), () => api.cronJob(t.id, j.id, j.cron, j.tz ?? null)).then(() => flash(tr("{name}: {when}", { name, when: cronText(cron) })), fail);
                       }}
                     />
                   </PickPopover>

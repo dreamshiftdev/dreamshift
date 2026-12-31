@@ -255,6 +255,13 @@ test('deriveWatch: a secret command, connector and provider sign-ins, sign-in li
   assert.equal(deriveWatch(card({ question: 'Look at this', links: [{ label: 'Page', url: 'https://app.example.com/dashboard' }] }), { server: true }), null);
 });
 
+test('deriveWatch: taskdesk add --name / --account and #/settings/logins links', () => {
+  assert.deepEqual(deriveWatch(card({ commands: [{ command: 'taskdesk add linear --name linear-2' }] }), { server: true })?.connectors, ['linear-2']);
+  assert.deepEqual(deriveWatch(card({ commands: [{ command: 'taskdesk add https://mcp.example.com/mcp --name=acme' }] }), { server: true })?.connectors, ['acme']);
+  assert.deepEqual(deriveWatch(card({ commands: [{ command: 'taskdesk add google --account "Work Team"' }] }), { server: true })?.connectors, ['google-work-team']);
+  assert.deepEqual(deriveWatch(card({ question: 'Set it up', links: [{ label: 'Logins', url: '#/settings/logins' }] }), { server: true })?.connectors, []);
+});
+
 test('deriveWatch: never for a card that asks for a choice or values', () => {
   const cmd = { commands: [{ command: 'taskdesk secret set X' }] };
   for (const extra of [{ options: [{ label: 'Done' }] }, { fields: [{}] }, { more: [{}] }, { input: {} }, { offer: true }, { multi: true }, { approval: { url: 'https://g.example.com' } }])

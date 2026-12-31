@@ -16,7 +16,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { BIN, CONFIG_DIR, HOME, NODE, readJson, writeJson } from './util.mjs'
+import { BIN, CONFIG_DIR, HOME, NODE, readJson, readJsonForWrite, writeJson } from './util.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
 const CONFIG = path.join(CONFIG_DIR, 'config.json')
@@ -37,8 +37,8 @@ const command = () => `'${NODE}' '${BIN}' statusline`
 
 /** Turns the statusLine on (keeping an existing one as chained) or off (putting it back). */
 export function applyUsage(on) {
-  const s = readJson(SETTINGS, {})
-  const c = config()
+  const s = readJsonForWrite(SETTINGS)
+  const c = readJsonForWrite(CONFIG)
   const current = s.statusLine
   if (on) {
     if (current && !ours(current)) {
@@ -87,13 +87,8 @@ export function readUsage() {
   return u && typeof u === 'object' && u.sessions && typeof u.sessions === 'object' ? u : { sessions: {} }
 }
 
-/** Atomic: own temp file per process, then rename (parallel sessions write too). */
-function writeUsage(u) {
-  fs.mkdirSync(path.dirname(USAGE_FILE), { recursive: true })
-  const tmp = `${USAGE_FILE}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, `${JSON.stringify(u, null, 2)}\n`, { mode: 0o600 })
-  fs.renameSync(tmp, USAGE_FILE)
-}
+/** Atomic (writeJson: own temp file per process, then rename; parallel sessions write too). */
+const writeUsage = u => writeJson(USAGE_FILE, u)
 
 export function recordUsage(input, now = Date.now()) {
   const limits = parseRateLimits(input)

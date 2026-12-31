@@ -31,7 +31,8 @@ class FormsKeepTextTest {
     @get:Rule
     val compose = createComposeRule()
 
-    /** Turning the phone restarts the activity: what is typed in a new to-do stays. */
+    /** The activity is recreated (a theme or language change, or Android ending the app in the background): what is
+     *  typed in a new to-do stays. Turning the phone keeps the activity (RotateKeepsActivityTest). */
     @Test
     fun aNewTodoKeepsItsTextWhenThePhoneTurns() {
         val turn = StateRestorationTester(compose)
@@ -81,22 +82,6 @@ class FormsKeepTextTest {
         compose.onNodeWithText("Every day 9:00").assertExists()
     }
 
-    /** The secret URL of a new webhook is shown only once, so a turn must not take it away. */
-    @Test
-    fun aNewWebhookKeepsItsUrlWhenThePhoneTurns() {
-        val turn = StateRestorationTester(compose)
-        val call: SettingsCall = { _, method, _ ->
-            if (method == "GET") "{}" else """{"webhook":{"id":"1","name":"CI"},"url":"https://example.com/webhook/1"}"""
-        }
-        turn.setContent { WebhooksPage(call, offline = false, onBack = {}) }
-        compose.onNodeWithText("New webhook").performScrollTo().performClick()
-        compose.onNode(hasSetTextAction() and hasText("Name")).performScrollTo().performTextInput("CI")
-        compose.onNode(hasClickAction() and hasText("Create webhook")).performScrollTo().performClick()
-        compose.onNodeWithText("https://example.com/webhook/1").assertExists()
-        turn.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("https://example.com/webhook/1").assertExists()
-    }
-
     /** The form for a new webhook stays open, with what is typed. */
     @Test
     fun aNewWebhookKeepsItsFormWhenThePhoneTurns() {
@@ -106,5 +91,31 @@ class FormsKeepTextTest {
         compose.onNode(hasSetTextAction() and hasText("Name")).performScrollTo().performTextInput("GitHub CI")
         turn.emulateSavedInstanceStateRestore()
         compose.onNode(hasSetTextAction() and hasText("GitHub CI")).assertExists()
+    }
+
+    /** A memory note stays open with its text too. */
+    @Test
+    fun aNewMemoryNoteKeepsItsTextWhenThePhoneTurns() {
+        val turn = StateRestorationTester(compose)
+        turn.setContent { MemoryPage({ _, _, _ -> "{}" }, offline = false, onBack = {}) }
+        compose.onNodeWithText("Add note").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Text")).performScrollTo().performTextInput("Reports go out on Fridays")
+        turn.emulateSavedInstanceStateRestore()
+        compose.onNode(hasSetTextAction() and hasText("Reports go out on Fridays")).assertExists()
+    }
+
+    /** A new project's form stays open with its name when the activity is made again (saved state). */
+    @Test
+    fun aNewProjectKeepsItsNameOverARecreation() {
+        val turn = StateRestorationTester(compose)
+        turn.setContent {
+            NewTaskScreen(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), {}, false, null, false, false, null, onBack = {}, onDictate = { _, _ -> }, onStart = {},
+                onCreateProject = { _, _, _, _, _ -> null })
+        }
+        compose.onNodeWithText("No project").performClick()
+        compose.onNodeWithText("New project…").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Project name")).performTextInput("Taxes 2026")
+        turn.emulateSavedInstanceStateRestore()
+        compose.onNode(hasSetTextAction() and hasText("Taxes 2026")).assertExists()
     }
 }

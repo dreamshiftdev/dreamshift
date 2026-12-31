@@ -102,6 +102,15 @@ async function withFetch(answers: (() => Response | Promise<Response>)[], fn: (s
 }
 const ok = () => new Response(JSON.stringify({ ok: true }), { status: 200 });
 
+test('a broken to-do refresh rejects before it can replace either list, and the next read works', async () => {
+  const empty = { todos: [], groups: [] };
+  await withFetch([() => new Response('<html>'), () => Response.json({ todos: [] }), () => Response.json(empty)], async () => {
+    await assert.rejects(api.todos(true), /no to-dos/);
+    await assert.rejects(api.todos(true), /no to-do groups/);
+    assert.deepEqual(await api.todos(true), empty);
+  });
+});
+
 test("a reply a proxy answered with 502 goes out again with the same key and counts as sent", async () => {
   await withFetch([() => new Response('<html>502 Bad Gateway</html>', { status: 502 }), ok], async (seen) => {
     assert.deepEqual(await api.reply('t1', 'hi', 'continue', undefined, undefined, 'web-k1'), { ok: true });
@@ -200,6 +209,33 @@ test('a read on a connection found dead goes out again (abortStaleReads), at mos
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('a read aborted on reconnect retries even when the connected event precedes the rejection handler', async (t) => {
+  const { abortStaleReads, setViewOnly } = await import('./api.ts');
+  const browser = new EventTarget();
+  Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+  const connected = () => {
+    setViewOnly(false);
+    browser.dispatchEvent(new Event('taskdesk:connected'));
+  };
+  t.after(() => {
+    connected();
+    Reflect.deleteProperty(globalThis, 'window');
+  });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) => {
+    if (++calls === 2) return Response.json({ name: 'back' });
+    return new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)));
+  });
+
+  const read = api.settings();
+  await until('the read is out', () => calls === 1, 1000, { poll: 1 });
+  setViewOnly(true);
+  abortStaleReads();
+  connected();
+  await until('the read retries on this reconnect', () => calls === 2, 1000, { poll: 1 });
+  assert.equal((await read).name, 'back');
 });
 
 test('a read whose answer is already coming is not taken back when the live connection drops', async () => {
@@ -310,5 +346,39 @@ test('api.connectPrompt keeps emojis whole at the 500-character limit instead of
     assert.equal(seen, `/api/connectors/prompt?id=linear&failed=${'a'.repeat(499)}`);
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+test('typed search text with half an emoji is sent as the replacement character, never thrown on', async () => {
+  const realFetch = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    urls.push(String(input));
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  try {
+    const half = 'ab\ud83d';
+    await api.inboxSearch(half);
+    await api.memorySearch(half);
+    await api.kitSearch(half);
+    await api.grepFiles('t1', half);
+    assert.equal(urls.length, 4);
+    for (const u of urls) assert.ok(u.endsWith('ab%EF%BF%BD'), u);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('offline: the refusal of a change is in the language of the app', async (t) => {
+  const { setViewOnly } = await import('./api.ts');
+  const { setLang } = await import('./i18n.ts');
+  t.after(() => {
+    setViewOnly(false);
+    setLang('en');
+  });
+  setViewOnly(true);
+  for (const [lang, want] of [['en', /view only/], ['de', /nur ansehen/], ['es', /solo lectura/], ['fr', /lecture seule/]] as const) {
+    setLang(lang);
+    await assert.rejects(api.rename('t1', 'New name'), { message: want });
   }
 });

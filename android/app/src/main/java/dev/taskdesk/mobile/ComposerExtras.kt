@@ -29,6 +29,12 @@ data class RepeatSchedule(
         Kind.MONTH -> "$minute $hour ${dayOfMonth.coerceIn(1, 28)} * *"
     }
 
+    /** A chat that repeats needs written words: every run starts with its text, so a voice message cannot start it
+     *  (web/NewSession.tsx; the server refuses it too, routes/tasks.ts). */
+    val needsWords: Boolean get() = toCron() != null
+
+    fun changedCron(original: String): String? = toCron()?.takeIf { it != original && it != fromCron(original).toCron() }
+
     val problem: String? get() = if (kind == Kind.CRON) cronProblem(cron) else null
 
     val timeText: String get() = "$hour:${"%02d".format(minute)}"
@@ -116,15 +122,19 @@ data class RepeatSchedule(
 }
 
 object FolderRefs {
-    fun atTrigger(text: String): Boolean {
-        if (!text.endsWith("@")) return false
-        return text.length == 1 || text[text.length - 2].isWhitespace()
-    }
+    /** An "@" (or "＠") just typed at the end, at the start of a word (TextIn.triggerAt: also right after Chinese or
+     *  Japanese text), the same rule as web/folderrefs.ts atTrigger. */
+    fun atTrigger(text: String): Boolean = TextIn.triggerAt(text, text.length, "@", 0) != null
 
     fun folderLabel(path: String): String = "@${path.trimEnd('/')}/"
 
-    fun homePath(path: String): String =
-        path.replace(Regex("^/(?:Users/(?!Shared(?:/|$))|home/)[^/]+(?=/|$)"), "~")
+    // A name has no `/` and no space of JavaScript's `\s` (JsSpace); `(?![^/])` ends at a `/` or the very end (Java's
+    // `$` also matches before a last newline).
+    private val HOME = Regex("^/(?:Users/(?!Shared(?![^/]))[^/${JsSpace.CLASS}]+|home/[^/${JsSpace.CLASS}]+|root)(?![^/])")
+
+    /** A home folder as ~ (macOS /Users/<name> but not /Users/Shared, Linux /home/<name> and /root): the rule of
+     *  `tildify` in shared/items/toolitem.ts; ComposerExtrasTest runs shared/items/tildify.cases.json. */
+    fun homePath(path: String): String = path.replaceFirst(HOME, "~")
 
     fun insertFolder(text: String, label: String, replaceTrailingAt: Boolean): String {
         val base = if (replaceTrailingAt && text.endsWith("@")) text.dropLast(1) else text

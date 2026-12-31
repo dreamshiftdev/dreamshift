@@ -6,10 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { KINDS, type Provider } from './providers.ts';
+import { chatUrl } from './agentloop.ts';
 import { dayOf } from '../web/inboxcalendar.ts';
 import { importRefs, importTarget } from '../kit/lib/claudeimports.mjs';
 import { homeData } from './datahome.ts';
 import { modelfileContext } from './ollamacontext.ts';
+import { readTextHead, REPO_FILE_MAX } from './safefile.ts';
 
 /** A function name chat completions accept (^[a-zA-Z0-9_-]{1,64}$) for an MCP tool, unique per server and tool. */
 export function loopFunctionName(server: string, tool: string): string {
@@ -47,6 +49,25 @@ export function loopHttpText(provider: Pick<Provider, 'name'>, status: number, w
   return local ? `${said} Check that ${provider.name} runs and has the memory for the model, press Resume to try again, or pick another model: ⌘⇧M (⌘K → Model…).` : said;
 }
 
+/** The context LM Studio runs `model` with, from its `/api/v1/models` (`loaded_instances`), or null while it is not
+ *  loaded. The person picks it when they load the model; `max_context_length` is only the most it could have. */
+export function lmStudioWindow(list: unknown, model: string): number | null {
+  const models = (list as { models?: { key?: string; loaded_instances?: { id?: string; config?: { context_length?: number } }[] }[] } | null)?.models;
+  if (!Array.isArray(models)) return null;
+  const loaded = models.flatMap((m) => (m.loaded_instances ?? []).map((i) => ({ id: i.id, key: m.key, n: i.config?.context_length ?? 0 })));
+  const hit = loaded.find((i) => i.id === model) ?? loaded.find((i) => i.key === model);
+  return hit && hit.n > 0 ? hit.n : null;
+}
+
+/** The context a custom endpoint gives `model`, from its model list, or null when it does not say. The field has no
+ *  common name: `max_model_len` (vLLM, SGLang), `context_length` (Kimi), `context_window` (DeepSeek). */
+export function endpointWindow(list: unknown, model: string): number | null {
+  const data = (list as { data?: ({ id?: string } & Record<string, unknown>)[] } | null)?.data;
+  const m = Array.isArray(data) ? data.find((x) => x?.id === model) : undefined;
+  const n = m?.max_model_len ?? m?.context_length ?? m?.context_window;
+  return typeof n === 'number' && n > 0 ? n : null;
+}
+
 const WINDOW_TTL = 12 * 3_600_000;
 /** Short cooldown after a failed lookup so a hanging endpoint does not add a 5-15 s timeout to every turn start,
  *  while an overestimated fallback (e.g. Ollama's 32k guess vs an 8k num_ctx) recovers quickly. */
@@ -66,7 +87,9 @@ export function _resetLoopWindowCache(): void {
 
 /**
  * The model's context window in tokens: TASKDESK_LOOP_CONTEXT, else OpenRouter's model list, else the context
- * Dreamshift asks Ollama for (ollamaWindow), else 32k for LM Studio and 128k for other endpoints.
+ * Dreamshift asks Ollama for (ollamaWindow), else the one LM Studio loaded the model with (lmStudioWindow, asked every
+ * time: the person can load it again with another one; 32k while it is not loaded), else what a custom endpoint's model
+ * list says (endpointWindow, asked every time too), else 128k.
  */
 export async function loopWindow(p: Provider, model: string, key: string | null, f: typeof fetch = fetch): Promise<number> {
   const env = Number(process.env.TASKDESK_LOOP_CONTEXT);
@@ -94,6 +117,16 @@ export async function loopWindow(p: Provider, model: string, key: string | null,
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const j = (await r.json()) as { model_info?: Record<string, unknown>; parameters?: string };
       value = ollamaWindow(j);
+    } else if (p.kind === 'lmstudio') {
+      const r = await f(`${(p.baseUrl ?? KINDS.lmstudio.baseUrl)!.replace(/\/+$/, '')}/api/v1/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(5000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return lmStudioWindow(await r.json(), model) ?? value;
+    } else if (p.kind === 'anthropic' && p.baseUrl) {
+      const { baseUrl, headers } = loopEndpoint(p, key);
+      // Next to the address the chat goes to. A custom endpoint's key must stay at its own address.
+      const r = await f(chatUrl(baseUrl).replace(/chat\/completions$/, 'models'), { headers: key ? { ...headers, authorization: `Bearer ${key}` } : headers, redirect: key ? 'error' : 'follow', signal: AbortSignal.timeout(5000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return endpointWindow(await r.json(), model) ?? value;
     }
   } catch {
     ok = false;
@@ -133,12 +166,10 @@ const IMPORT_HOPS = 4;
 function withImports(file: string, home: string, depth = 0, seen = new Set<string>()): string {
   if (seen.has(file)) return '';
   seen.add(file);
-  let text: string;
-  try {
-    text = fs.readFileSync(file, 'utf8');
-  } catch {
-    return '';
-  }
+  // The project's files and their imports are the repository's: a named pipe there would hang the service (readTextHead
+  // never blocks), a link to a device would fill its memory. Links to regular files are followed. Of a huge file only its
+  // start is read: the text is cut with a note (capped) long before that.
+  const text = readTextHead(file, REPO_FILE_MAX) ?? '';
   if (depth >= IMPORT_HOPS) return text;
   const refs = importRefs(text);
   if (!refs.length) return text;
@@ -164,7 +195,7 @@ const capped = (file: string, text: string, max: number) =>
 
 /**
  * The instructions Claude Code would load for a session in `cwd`: the person's `~/.claude/CLAUDE.md`, then each
- * CLAUDE.md and AGENTS.md from the repository's root (the folder with .git, at most up to the home folder) down to
+ * CLAUDE.md, .claude/CLAUDE.md (Claude Code reads a project's instructions from either) and AGENTS.md from the repository's root (the folder with .git, at most up to the home folder) down to
  * `cwd`, with `@` imports, each part capped (INSTRUCTIONS_MAX). '' when there are none.
  */
 export function loopInstructions(cwd: string, home = os.homedir()): string {
@@ -183,9 +214,10 @@ export function loopInstructions(cwd: string, home = os.homedir()): string {
   }
   let left = INSTRUCTIONS_MAX.project;
   for (const d of dirs)
-    for (const name of ['CLAUDE.md', 'AGENTS.md']) {
+    for (const name of ['CLAUDE.md', path.join('.claude', 'CLAUDE.md'), 'AGENTS.md']) {
       const f = path.join(d, name);
-      if (left <= 0 || !fs.existsSync(f)) continue;
+      // The home folder's .claude/CLAUDE.md is the person's own file, already read above.
+      if (left <= 0 || f === path.join(home, '.claude', 'CLAUDE.md') || !fs.existsSync(f)) continue;
       const text = withImports(f, home).trim();
       if (!text) continue;
       const shown = capped(f, text, left);

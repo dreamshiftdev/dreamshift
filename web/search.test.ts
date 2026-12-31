@@ -4,8 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { filterBy, fold, highlight, hitParts, matches, rankBy, score, terms } from "./search.ts";
+import { hasPr, prQuery } from "./prs.ts";
 
-type Case = { name: string; fold?: string; folded?: string; terms?: string; list?: string[]; fields?: (string | null)[]; q?: string; score?: number | null; text?: string; ranges?: [number, number][] };
+type Case = { name: string; fold?: string; folded?: string; terms?: string; list?: string[]; fields?: (string | null)[]; q?: string; score?: number | null; text?: string; ranges?: [number, number][]; pr?: string; prs?: string[]; hit?: boolean };
 const cases: Case[] = JSON.parse(readFileSync(new URL("./search.cases.json", import.meta.url), "utf8")).cases;
 
 test("every case of search.cases.json", () => {
@@ -17,7 +18,11 @@ test("every case of search.cases.json", () => {
       assert.equal(score(c.fields, c.q!), c.score, c.name);
       assert.equal(matches(c.fields, c.q!), c.score !== null, c.name);
     } else if (c.text !== undefined) assert.deepEqual(highlight(c.text, c.q!), c.ranges, c.name);
-    else assert.fail(`unknown case ${c.name}`);
+    else if (c.pr !== undefined) {
+      // The chat list finds a chat by its pull request too (App.tsx searchHit; the phones' lists the same).
+      const pr = prQuery(c.pr);
+      assert.equal(!!pr && hasPr(c.prs, pr), c.hit, c.name);
+    } else assert.fail(`unknown case ${c.name}`);
   }
 });
 
@@ -49,4 +54,11 @@ test("all modern Hangul syllables fold and highlight alike in NFC and NFD", () =
     assert.deepEqual(highlight(decomposed, syllable), [[0, decomposed.length]]);
     assert.deepEqual(highlight(syllable, decomposed), [[0, 1]]);
   }
+});
+
+test("Later and Scheduled say that no chat matches while a search hides their rows, not that they are empty", () => {
+  const src = readFileSync(new URL("./TaskPages.tsx", import.meta.url), "utf8");
+  const later = src.slice(src.indexOf("function LaterPage"), src.indexOf("function ScheduledPage"));
+  const scheduled = src.slice(src.indexOf("function ScheduledPage"));
+  for (const page of [later, scheduled]) assert.match(page, /c\.query\.trim\(\) \? \(\s*<SearchEmpty\b[^>]* query=\{c\.query\}/);
 });

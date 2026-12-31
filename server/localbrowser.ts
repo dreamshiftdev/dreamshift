@@ -21,11 +21,14 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import type http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { Marked, type Tokens } from 'marked';
+import { markedLinkEnd } from '../web/urlfind-marked.ts';
 import { headingCss } from '../shared/contracts/headings.gen.ts';
+import { frontMatterAsCode } from '../shared/frontmatter.ts';
 import { pickInPage } from '../web/picker.ts';
 import { quietInPage } from '../web/quiet.ts';
 import { DOC_KINDS, LIB_SEGMENT, MAX_DOC, docxPage, documentPage, libFile, pdfPage } from './docview.ts';
@@ -35,8 +38,11 @@ import { getPerson, isMultiplayer } from './people.ts';
 import { DATA_DIR, getEvents, getTask } from './store.ts';
 import { dataDirNames } from './datahome.ts';
 import { WIDGET_CSP, widgetDoc, type WidgetTheme } from '../web/widget.ts';
+import { acceptLanguages, csvText } from '../web/csvtext.ts';
 
 export const LOCAL_BROWSER_PREFIX = '/local-browser/';
+// The old /preview/ address keeps serving: older versions saved it in chats (saved data, no end date; the `previews`
+// copy for phone apps up to 0.5.0 in mobile.ts has one).
 export const LEGACY_PREVIEW_PREFIX = '/preview/';
 export const isLocalBrowserPath = (p: string) => p.startsWith(LOCAL_BROWSER_PREFIX) || p.startsWith(LEGACY_PREVIEW_PREFIX);
 const FILE = () => path.join(DATA_DIR, 'local-browser.json');
@@ -80,14 +86,6 @@ const MIME: Record<string, string> = {
 /** Shown as a page of their own (Markdown rendered, the rest as text). */
 const MARKDOWN = new Set(['.md', '.markdown', '.mdx']);
 const TEXT = new Set(['.txt', '.log', '.csv', '.tsv', '.diff', '.patch', '.yaml', '.yml', '.toml', '.ts', '.tsx', '.jsx', '.py', '.go', '.rs', '.rb', '.sh', '.swift', '.kt', '.java', '.c', '.h', '.cpp', '.sql']);
-/** A text or Markdown file's bytes as text: UTF-16 when its byte order mark says so (what Windows PowerShell writes for
- *  `>` and Out-File, Notepad's "UTF-16 LE"), as the CSV page reads them, else UTF-8. The mark is dropped in both: a
- *  UTF-8 one (Notepad's "UTF-8 with BOM", Visual Studio, PowerShell 5's `Out-File -Encoding utf8`) left in front of
- *  `# Title` made Markdown show the heading as a paragraph with its `#`. */
-function fileText(buf: Buffer): string {
-  const utf16 = buf[0] === 0xff && buf[1] === 0xfe ? 'utf-16le' : buf[0] === 0xfe && buf[1] === 0xff ? 'utf-16be' : null;
-  return new TextDecoder(utf16 ?? 'utf-8').decode(buf);
-}
 /** Pages that can run scripts: served in the sandbox, with the shim. */
 const ACTIVE = new Set(['text/html', 'image/svg+xml', 'application/xml', 'application/xhtml+xml']);
 
@@ -128,10 +126,7 @@ function load(): LocalBrowserRoot[] {
 }
 function save(list: LocalBrowserRoot[]) {
   cache = list;
-  fs.mkdirSync(path.dirname(FILE()), { recursive: true });
-  const tmp = `${FILE()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(list), { mode: 0o600 });
-  fs.renameSync(tmp, FILE());
+  writeFileAtomic(FILE(), JSON.stringify(list), { mode: 0o600 });
 }
 /** Tests: forget the cached list (another data folder). */
 export function resetLocalBrowser() {
@@ -181,9 +176,9 @@ function ownPermError(abs: string, task: { owner?: string; home?: string }): boo
  * Throws with a sentence for the agent when the path cannot be shown.
  */
 export function localBrowserUrlFor(task: { id: string; owner?: string; cwd: string; home?: string }, file: string, homes: string[] = []): string {
+  // A plain path: `file://` links are turned into one by `sourcePath` (tools.ts) before they get here.
   // `~/…` is the task owner's home, as in a shell (not a folder named `~` in the task's folder).
-  const local = file.replace(/^file:\/\//, '');
-  const abs = path.resolve(task.cwd || '/', task.home ? local.replace(/^~(?=\/|$)/, task.home) : local);
+  const abs = path.resolve(task.cwd || '/', task.home ? file.replace(/^~(?=\/|$)/, task.home) : file);
   let real: string;
   try {
     real = fs.realpathSync(abs);
@@ -289,7 +284,7 @@ export function resolveLocalBrowser(pathname: string): Resolved {
   } catch {
     return { kind: 'missing' };
   }
-  if (!inside(realRoot, file)) return { kind: 'missing' };
+  if (!servableInside(realRoot, file)) return { kind: 'missing' };
   let fd: number;
   try {
     // O_NONBLOCK: a named pipe (FIFO) would block the open, and with it the whole service, until something writes to it;
@@ -305,7 +300,7 @@ export function resolveLocalBrowser(pathname: string): Resolved {
     const st = fs.fstatSync(fd);
     const opened = process.platform === 'linux' ? fs.readlinkSync(`/proc/self/fd/${fd}`) : file;
     if (!ownedByOwner(st, opened, root)) return { kind: 'missing' };
-    if (!inside(realRoot, opened)) return { kind: 'missing' };
+    if (!servableInside(realRoot, opened)) return { kind: 'missing' };
     if (st.isDirectory()) return { kind: 'dir', dir: opened, root, rel };
     if (!st.isFile()) return { kind: 'missing' };
     keep = true;
@@ -319,7 +314,7 @@ export function resolveLocalBrowser(pathname: string): Resolved {
 
 /** Whether `file` is the root or below it, and no part of it below the root (or the root's own name, when the root is
  *  a single file) looks like a secret. */
-function inside(realRoot: string, file: string): boolean {
+function servableInside(realRoot: string, file: string): boolean {
   if (file !== realRoot && !file.startsWith(realRoot + path.sep)) return false;
   const rel = file === realRoot ? path.basename(file) : path.relative(realRoot, file).split(path.sep).join('/');
   return !secretName(rel);
@@ -398,7 +393,7 @@ function page(title: string, body: string, shim: string): string {
 }
 
 // Raw HTML in Markdown is shown as text: the page gets no markup (or scripts) the file did not mean as Markdown.
-const md2html = new Marked({ gfm: true, renderer: { html: ({ text }: { text: string }) => esc(text) } });
+const md2html = new Marked({ gfm: true, renderer: { html: ({ text }: { text: string }) => esc(text) } }, markedLinkEnd); // bare links end as in the chat
 
 /** How deep lists and quotes may nest, counted per line from its leading `>`s, list markers and indent (two columns a
  *  level, so it counts high rather than low). marked recurses once a level: thousands overflow the stack, and its time
@@ -481,7 +476,7 @@ export function markdownPage(name: string, md: string, shim: string): string {
   let tokens: ReturnType<typeof md2html.lexer>;
   let html: string;
   try {
-    tokens = md2html.lexer(md);
+    tokens = md2html.lexer(frontMatterAsCode(md));
     html = md2html.parser(tokens);
   } catch {
     // Whatever marked throws on (a RangeError from a nesting the guard missed): the text, never a dead request.
@@ -497,8 +492,8 @@ export function markdownPage(name: string, md: string, shim: string): string {
 const MEDIA_KIND: Record<string, 'video' | 'audio'> = { '.mp4': 'video', '.webm': 'video', '.mov': 'video', '.mp3': 'audio', '.wav': 'audio', '.ogg': 'audio', '.m4a': 'audio' };
 
 /** A video or sound file in a player: controls, no autoplay; the file itself comes from `?raw=1`. */
-export function mediaPage(name: string, kind: 'video' | 'audio', shim: string): string {
-  const src = `${encodeURIComponent(name)}?raw=1`;
+export function mediaPage(name: string, kind: 'video' | 'audio', shim: string, alone = false): string {
+  const src = alone ? '?raw=1' : `${encodeURIComponent(name)}?raw=1`;
   const player = kind === 'video' ? `<video controls playsinline preload="metadata" src="${esc(src)}" style="max-width:100%;max-height:80vh"></video>` : `<audio controls preload="metadata" src="${esc(src)}" style="width:100%"></audio>`;
   return page(name, `<h1>${esc(name)}</h1>${player}`, shim);
 }
@@ -547,7 +542,8 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
   }
   const notFound = () => res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }).end('Not found');
   // The document viewers' own files (pdf.js, docx-preview), under the local browser's token so every client loads them its own way.
-  // _taskdesk: the segment before the rename, still served until 2027-06-30 (a viewer opened before an update loads its files there).
+  // _taskdesk: the segment before the rename, still served (a viewer opened before an update loads its files there).
+  // COMPAT-UNTIL 2027-07-01: viewers opened before the rename load from _taskdesk/
   const lib = /^\/(?:local-browser|preview)\/([\w-]{16,40})\/_(?:dreamshift|taskdesk)\/(.+)$/.exec(url.pathname);
   if (lib) {
     const root = load().find((x) => x.token === lib[1]);
@@ -637,7 +633,7 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
     } finally {
       fs.closeSync(r.fd);
     }
-    documentPage(doc, name, buf, shim).then(
+    documentPage(doc, name, buf, shim, acceptLanguages(req.headers['accept-language'])).then(
       (html) => send('text/html', html),
       () => notFound(),
     );
@@ -648,13 +644,16 @@ export function serveLocalBrowser(req: http.IncomingMessage, res: http.ServerRes
   const media = MEDIA_KIND[ext];
   if (media && url.searchParams.get('raw') !== '1' && (!dest || dest === 'iframe' || dest === 'document')) {
     fs.closeSync(r.fd);
-    return send('text/html', mediaPage(path.basename(r.file), media, shim));
+    return send('text/html', mediaPage(path.basename(r.file), media, shim, !r.rel));
   }
   // Code and text as a readable page when opened as a page; ?raw=1 and a page's own fetch get the file itself.
   if (url.searchParams.get('raw') !== '1' && (MARKDOWN.has(ext) || TEXT.has(ext)) && r.size <= MAX_RENDER && (!dest || dest === 'iframe' || dest === 'document')) {
     let text: string;
     try {
-      text = fileText(fs.readFileSync(r.fd));
+      // The same rule as the CSV preview and the to-do import (web/csvtext.ts): a byte order mark picks UTF-8 or UTF-16
+      // (what Windows PowerShell writes for `>`) and is dropped, so `# Title` stays a heading; without one, valid UTF-8
+      // is UTF-8 and anything else Windows-1252 (an old Windows editor's ü and €).
+      text = csvText(fs.readFileSync(r.fd));
     } finally {
       fs.closeSync(r.fd);
     }

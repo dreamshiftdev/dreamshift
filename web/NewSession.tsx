@@ -1,11 +1,12 @@
 import { Camera } from "./Camera.tsx";
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
-import { type Draft, type startFiles, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
+import { type Draft, type startFiles, AUTO_FOLDER, NEW_DRAFT_FILES, backDraft, canMoveDraft, draftPlace, keptId, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
-import { keptKey, RefChips, useAttachments } from './Attach.tsx';
-import { cutLine, dropRef, goneRefs, plainRefs, promptFirstLine } from './imagerefs.ts';
+import { RefChips, useAttachments } from './Attach.tsx';
+import { dropRef, goneRefs, plainRefs, promptFirstLine } from './imagerefs.ts';
+import { clipDots } from '../shared/text/clip.ts';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isViewOnly, onViewOnly, VIEW_ONLY, type GitInfo, type RouteMode, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
+import { api, isViewOnly, onViewOnly, viewOnlyText, type GitInfo, type RouteMode, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
 import { AUTO_PICK, isAutoPick, providerCan, syncDefaultModel, useModels, type Pick } from './Models.tsx';
 import { ModelPicker, optionsOf } from './ModelPicker.tsx';
@@ -33,10 +34,10 @@ import { BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
 import type { BotTemplate } from "./Bots.tsx";
 import type { BuildExtra } from "./HireBot.tsx";
 import { lazyPage, PageSkeleton } from "./lazypage.tsx";
+import { escUsed } from "./typing.ts";
+import { projectNamed } from './sidesort.ts';
 
 const InlineHireBot = lazyPage(() => import("./HireBot.tsx").then((m) => m.HireBot), <PageSkeleton kind="hire" />);
-
-const NEW_FILES = keptKey('new');
 
 /**
  * Incognito (⇧⌘U, a server that has the box): the agent runs in an empty box and knows nothing of the person, their
@@ -59,7 +60,6 @@ export function openRepeat() {
   window.dispatchEvent(new Event(NEW_TASK_REPEAT));
 }
 
-export const AUTO_FOLDER = 'auto';
 /** A task id like the service makes (8 hex digits): the app shows a new task before the service has it. */
 export const newTaskId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
 const AUTO_HINT = 'Picks the folder from the chat, or makes one';
@@ -109,8 +109,7 @@ export function FolderPicker({ folders, current, onPick, onClose, loading = fals
             const r = rows[active];
             if (r) onPick(r.path);
           } else if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
+            escUsed(e);
             onClose();
           }
         }}
@@ -172,7 +171,7 @@ export type BotBuilderProps = {
 
 /** `developer` (web/features.ts): folders, branches and places show. Off: the agent picks the folder by itself and the
  *  chips are the person's projects (the sidebar's own folders) instead of folders on disk. */
-export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], discardVoice, onTake, developer = true, projects = [], initialProject = null, initialMode = 'task', botBuilder }: { onCancel: () => void; onStart: (n: NewTask) => void; waiting: Draft[]; voiceOutbox?: NewTask[]; discardVoice?: (id: string) => void; onTake: (draft: Draft) => void; developer?: boolean; projects?: SidebarProject[]; initialProject?: string | null; initialMode?: 'task' | 'bot'; botBuilder?: BotBuilderProps }) {
+export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], discardVoice, onTake, developer = true, projects = [], initialProject = null, initialMode = 'task', botBuilder }: { onCancel: () => void; onStart: (n: NewTask) => void; waiting: Draft[]; voiceOutbox?: NewTask[]; discardVoice?: (id: string) => void; onTake: (taken: Draft | null, parked: Draft | null) => void; developer?: boolean; projects?: SidebarProject[]; initialProject?: string | null; initialMode?: 'task' | 'bot'; botBuilder?: BotBuilderProps }) {
   const canBot = !!botBuilder && getCaps().bots;
   const [mode, setMode] = useState<'task' | 'bot'>(() => (initialMode === 'bot' && canBot ? 'bot' : 'task'));
   const [modeDir, setModeDir] = useState<'left' | 'right' | null>(null);
@@ -190,16 +189,15 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       setModeDir(null);
     }
   }, [initialMode, canBot]);
-  const [draft] = useState(() => openDraft(read(NEW_FILES) ? [] : waiting, initialProject));
-  const nextDraft = waiting.find((d) => d !== draft);
+  const [{ draft, parked, taken }] = useState(() => openDraft(waiting, initialProject));
+  const nextDraft = waiting.find((d) => d !== taken && (initialProject === null || d.project === initialProject));
   const [prompt, setPrompt] = useState(draft.text);
   // A folder belongs to this draft. The next new task still starts on Automatic.
   const [cwdPicked, setCwd] = useState(draft.folder ?? AUTO_FOLDER);
   // Developer off: always the automatic folder.
   const cwd = developer ? cwdPicked : AUTO_FOLDER;
-  const startProject = initialProject ?? draft.project;
-  const [project, setProject] = useState(startProject);
-  useEffect(() => setProject(startProject), [startProject]);
+  const [project, setProject] = useState(draft.project);
+  const lastProject = useRef(initialProject);
   const [newProject, setNewProject] = useState<string | null>(null);
   // The folder picker (FolderRef.tsx): "@" puts @path/ into the text.
   const [folderPick, setFolderPick] = useState<{ from: number; to: number } | null>(null);
@@ -233,9 +231,10 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   const [repeat, setRepeat] = useState<Repeat>(draft.repeat ?? REPEAT_OFF);
   const tr = useT();
   const { places } = usePlaces();
-  // The place of the last task; else the default for new tasks (⇧P).
-  const [place, setPlace] = useState<string | null>(() => read('last-place'));
-  const placeId = place && places?.some((p) => p.id === place) ? place : (places?.find((p) => p.default)?.id ?? 'mac');
+  // A draft's chosen place takes precedence while the list loads. Without a pick, use the last task's place if it still exists.
+  const [place, setPlace] = useState(draft.place);
+  const [lastPlace] = useState(() => read('last-place'));
+  const placeId = draftPlace(place, lastPlace, places) ?? 'mac';
   // From the caps App already loaded (no pop-in when the screen opens); /api/setup below confirms it.
   const [canIncognito, setCanIncognito] = useState(() => getCaps().incognito);
   const [incognitoOn, setIncognitoOn] = useState(false);
@@ -249,7 +248,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     return onViewOnly(setViewOnlyState);
   }, []);
   const folderChecked = !!draft.folder && (draft.folder !== folder || info !== null);
-  const error = shownError(localError ?? draft.error, viewOnly, VIEW_ONLY, folderChecked);
+  const error = shownError(localError ?? draft.error, viewOnly, viewOnlyText(), folderChecked);
   const textRef = useRef<HTMLTextAreaElement>(null);
   // Enter or R on the New task page while its text field lost focus (App's key handler sends it).
   useEffect(() => {
@@ -276,11 +275,13 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     void syncDefaultModel();
   }, []);
   // A draft that waits from a start that may have gone through keeps its task id while its text is unchanged.
-  const sameStart = draft.id && prompt.trim() === draft.text.trim() ? draft.id : undefined;
-  useEffect(() => saveDraft(prompt, project, folder, sameStart, incognito ? undefined : repeat), [prompt, project, folder, sameStart, incognito, repeat]);
+  const sameStart = keptId(draft, prompt);
+  const handedOff = useRef(false);
   useEffect(() => {
-    if (waiting.includes(draft)) onTake(draft);
-  }, [draft, waiting, onTake]);
+    if (handedOff.current) return;
+    handedOff.current = true;
+    if (parked || taken) onTake(taken, parked);
+  }, [parked, taken, onTake]);
   // Closing the picker also checks a folder picked again at the same path.
   const pickingFolder = picker === 'folder';
   useEffect(() => {
@@ -324,14 +325,17 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       prevPrompt.current = dropRef(prevPrompt.current, n);
       setPrompt((cur) => dropRef(cur, n));
     },
-  }, NEW_FILES);
-  // A failed start's draft brings its files back; its text already names the images. Not over files the box kept.
-  const restored = useRef(false);
+  }, NEW_DRAFT_FILES, parked || taken ? draft.files ?? [] : undefined);
+  const hasFiles = files.items.some((item) => !!item.upload);
   useEffect(() => {
-    if (restored.current || !draft.files?.length || !waiting.includes(draft) || files.items.length) return;
-    restored.current = true;
-    files.restore(draft.files);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    const kept = backDraft(draft, { text: prompt, folder: cwdPicked, place, incognito, developer, hasFiles });
+    saveDraft(kept?.text, project, kept?.folder, kept?.id, incognito ? undefined : repeat, kept?.place, hasFiles);
+  }, [draft, prompt, project, cwdPicked, place, incognito, developer, repeat, hasFiles]);
+  useEffect(() => {
+    if (initialProject === lastProject.current) return;
+    lastProject.current = initialProject;
+    if (canMoveDraft(prompt, files.items.length)) setProject(initialProject);
+  }, [initialProject, prompt, files.items.length]);
   // A label deleted from the text (select and delete, cut) takes its image out too, like its X does.
   useEffect(() => {
     const gone = goneRefs(prevPrompt.current, prompt);
@@ -385,7 +389,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     const firstLine = promptFirstLine(text);
     const task: Task = {
       id,
-      title: cutLine(firstLine, 80) || tr('New chat'),
+      title: clipDots(firstLine, 80) || tr('New chat'),
       prompt: text,
       cwd: incognito || cwd === AUTO_FOLDER ? '~' : cwd,
       model: useModel?.model ?? '',
@@ -407,8 +411,8 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
     const pickedTraits = shownModel && !isAutoPick(shownModel) ? validTraits(optionsOf(models, providers, shownModel), traits ?? stickyTraits(shownModel)) : {};
     if (Object.keys(pickedTraits).length) Object.assign(modelFields, { traits: pickedTraits });
     if (isAutoPick(useModel) && autoMode) Object.assign(modelFields, { routeMode: autoMode });
-    const about = cutLine(firstLine, 120);
-    const projectId = projects.find((p) => p.name === project)?.id;
+    const about = clipDots(firstLine, 120);
+    const projectId = projectNamed(projects, project)?.id;
     const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(projectId ? { projectId } : {}), ...(cron ? { repeat: { cron, about }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) };
     files.clear();
     if (!incognito) {
@@ -494,7 +498,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       onKeyDown={(e) => {
         if (mode === 'bot') return;
         if (e.key === 'Escape') {
-          e.stopPropagation();
+          escUsed(e);
           if (picker) closePicker();
           else onCancel();
         } else if (modKey(e) && e.key.toLowerCase() === 'o') {
@@ -647,11 +651,11 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                   onBlur={() => setNewProject(null)}
                   onKeyDown={(e) => {
                     e.stopPropagation();
-                    if (e.key === 'Escape') setNewProject(null);
+                    if (e.key === 'Escape') (escUsed(e), setNewProject(null));
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       const n = newProject.trim();
-                      if (n) setProject(n);
+                      if (n) setProject(projectNamed(projects, n)?.name ?? n);
                       setNewProject(null);
                       textRef.current?.focus();
                     }
@@ -683,11 +687,16 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                 setPrompt(e.target.value);
                 // "@" at the start of a word opens the folder picker (folderrefs.ts), as in the reply box.
                 const ne = e.nativeEvent as InputEvent;
-                const at = ne.inputType === 'insertText' && ne.data === '@' ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+                const at = ne.inputType === 'insertText' ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+                if (at >= 0) setFolderPick({ from: at, to: at + 1 });
+              }}
+              onCompositionEnd={(e) => {
+                // An "＠" a Chinese or Japanese keyboard just committed (textin.ts).
+                const at = atTrigger(e.currentTarget.value, e.currentTarget.selectionStart);
                 if (at >= 0) setFolderPick({ from: at, to: at + 1 });
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   void submit();
                 }
@@ -825,7 +834,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                         models={models}
                         providers={providers}
                         incognito={incognito}
-                        place={place ?? undefined}
+                        place={placeId}
                         current={shownModel ?? AUTO_PICK}
                         auto
                         docked
