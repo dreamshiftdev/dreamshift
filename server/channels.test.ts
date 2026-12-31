@@ -294,6 +294,14 @@ test('repeatsAsk: the question or every choice in the text; the repeat hint in t
   assert.equal(ch.cardAsk({ ...ev, multi: true }, false, 'de', true), '_Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib._');
 });
 
+test('a card the agent text just asked keeps its numbered choices where no buttons show them', () => {
+  const ev = askEv({ id: 'f', question: 'Which flight should I book?', options: [{ label: 'LH 123 at 9:00' }, { label: 'BA 456 at 11:30' }] });
+  const asked = 'Both arrive in time. Which flight should I book?';
+  assert.equal(ch.outgoingMd(ev, false, 'en', asked)!.text, '1. LH 123 at 9:00\n2. BA 456 at 11:30\n\n_Answer with a number, or write._');
+  assert.equal(ch.outgoingMd(ev, true, 'en', asked)!.text, '_Tap a choice, or write._', 'the buttons show them');
+  assert.equal(ch.outgoingMd(ev, false, 'en', `${asked}\n1. LH 123 at 9:00\n2. BA 456 at 11:30`)!.text, '_Answer with a number, or write._', 'the text listed them');
+});
+
 test('Dreamshift’s own replies in the chat follow the person’s language: a command, a closed question, a login notice', async () => {
   const { saveSettings } = await import('./settings.ts');
   const { chatText } = await import('./logins.ts');

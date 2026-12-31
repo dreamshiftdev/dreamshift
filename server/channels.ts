@@ -482,8 +482,9 @@ export const ownWords = (person: string | null, text: string): string => serverT
 /** A question card as one message (markdown). With `buttons` the hint says to tap. Dreamshift's own words (the hints,
  *  "Reply with one line each") follow `lang` (German from web/i18n/de/server.ts); the agent's words stay as they are.
  *  `repeat`: the agent's text right before already asked it (`repeatsAsk`), so only the hint and what waits elsewhere
- *  go out, and the person does not read the same question twice. */
-export function cardAsk(ev: AskEv, buttons = false, lang: Language = 'en', repeat = false): string {
+ *  go out, and the person does not read the same question twice. `listed`: the choices show already (buttons, or the
+ *  agent's text listed every one), so their numbered list is left out too. */
+export function cardAsk(ev: AskEv, buttons = false, lang: Language = 'en', repeat = false, listed = repeat): string {
   const tr = (s: string) => serverTextIn(lang, s);
   // Bold only a plain question: markdown inside it would break the outer ** ("**a **b** c**").
   const head = (q: string) => `❓ ${/[*_`]/.test(q) ? q : `**${q}**`}`;
@@ -494,7 +495,7 @@ export function cardAsk(ev: AskEv, buttons = false, lang: Language = 'en', repea
   if (ev.fields?.length) lines.push('', `✏️ ${tr('Reply with one line each:')}`, ...ev.fields.map((f) => `${f.label}: ${f.value ?? (f.placeholder ? tr(`(e.g. ${f.placeholder})`) : '…')}`));
   const [{ options: opts }, ...more] = pagesOf(ev);
   const list = (os: typeof opts) => os.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`);
-  if (opts.length && !repeat) lines.push('', ...list(opts));
+  if (opts.length && !listed) lines.push('', ...list(opts));
   for (const q of more) lines.push('', head(q.question), '', ...list(q.options));
   if (opts.length || more.length) {
     const how = buttons ? 'Tap a choice' : 'Answer with a number';
@@ -562,7 +563,9 @@ export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en'
     // Several questions: no buttons, since one tap would close the card, and never shortened, since only its text shows the choices.
     const several = !!ev.more?.length;
     const opts = several ? [] : ev.options.filter((o) => o.kind !== 'remind');
-    return { text: cardAsk(ev, buttons, lang, !several && !!before && repeatsAsk(ev, before)), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
+    const repeat = !several && !!before && repeatsAsk(ev, before);
+    // Without buttons a number picks from the list: it stays unless the text before listed every choice.
+    return { text: cardAsk(ev, buttons, lang, repeat, repeat && (buttons || listsChoices(ev, before!))), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
   }
   if (ev.kind === 'done') {
     if (ev.deciding) return null;
@@ -604,7 +607,12 @@ const loose = (s: string) => s.toLowerCase().replace(/[*_`~#>\[\]()"'„“”�
 export function repeatsAsk(ev: AskEv, text: string): boolean {
   const t = loose(text);
   const q = loose(ev.question);
-  if (q.length >= 8 && t.includes(q)) return true;
+  return (q.length >= 8 && t.includes(q)) || listsChoices(ev, text);
+}
+
+/** Whether the text holds every choice of the card (two at least). */
+function listsChoices(ev: AskEv, text: string): boolean {
+  const t = loose(text);
   const opts = ev.options.filter((o) => o.kind !== 'remind').map((o) => loose(o.label));
   return opts.length >= 2 && opts.every((o) => o.length >= 3 && t.includes(o));
 }

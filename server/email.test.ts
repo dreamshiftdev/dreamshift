@@ -285,8 +285,9 @@ test('addresses and mail text', () => {
 });
 
 // Email has no buttons, so a card's text is the whole mail: cardAsk and cardDone list its choices, numbered, with one
-// hint in the person's language. Only a card whose question the agent's mail right before already asked (repeatsAsk)
-// comes without its list: then the adapter puts the numbered choices above the hint, as a mail of its own needs them.
+// hint in the person's language. A card whose question the agent's mail right before already asked (repeatsAsk) leaves
+// the question out but keeps its list; only one whose choices that mail listed comes without it: then the adapter puts
+// the numbered choices above the hint, as a mail of its own needs them.
 test('a card goes out by email with its choices once', async () => {
   const nodemailer = (await import('nodemailer')).default;
   const { DATA_DIR } = await import('./store.ts');
@@ -313,7 +314,7 @@ test('a card goes out by email with its choices once', async () => {
       mails.map((m) => m.text),
       [
         '❓ **Book the big room for Friday?**\n\n1. Yes – 10 to 12, for six people\n2. No (https://example.com/rooms)\n\n_Answer with a number, or write._',
-        '1. Yes\n2. [No](https://example.com/rooms)\n\n_Answer with a number, or write._',
+        '1. Yes – 10 to 12, for six people\n2. No (https://example.com/rooms)\n\n_Answer with a number, or write._',
       ],
     );
   } finally {
