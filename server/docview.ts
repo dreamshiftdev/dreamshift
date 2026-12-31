@@ -190,7 +190,7 @@ addEventListener("scroll",tick,{passive:true});tick();
 
 const TABLE_CSS = `html,body{height:100%}body{display:flex;flex-direction:column}.bar{flex:none}
 .fx{flex:none;display:flex;align-items:center;gap:8px;padding:3px 10px;border-bottom:1px solid #e3e3e8;font-size:12.5px;min-height:28px;background:#fff}
-.fx .ref{color:#777;min-width:44px;font-variant-numeric:tabular-nums}.fx .fn{color:#999;font-style:italic;font-family:Georgia,serif}.fx .val{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx .ref{color:#777;min-width:44px;font-variant-numeric:tabular-nums}.fx .fn{color:#999;font-style:italic;font-family:Georgia,serif}.fx .val{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext;text-align:left}
 .panes{flex:1;min-height:0;display:flex;flex-direction:column}.panes>.note{flex:none}
 .tabs{flex:none;display:flex;gap:2px;overflow-x:auto;padding:0 8px 6px;background:#f6f6f8;border-top:1px solid #e3e3e8}
 .tabs label{padding:4px 12px;border-radius:0 0 6px 6px;cursor:pointer;white-space:nowrap;font-size:12.5px;color:#555;border:1px solid transparent;border-top:none}
@@ -199,9 +199,10 @@ input.tab{position:absolute;opacity:0;pointer-events:none}.sheet{display:none;fl
 .cells td{cursor:cell}.cells td.sel{outline:2px solid #1a73e8;outline-offset:-2px}
 .cells td,.cells th{border:1px solid #e1e1e6;padding:2px 6px;white-space:pre;vertical-align:bottom;min-width:48px}
 .cells thead th{position:sticky;top:0;background:#f2f2f5;color:#777;font-weight:500;z-index:2}
-.cells tbody th{position:sticky;left:0;background:#f2f2f5;color:#777;font-weight:500;text-align:right;z-index:1}
+.cells tbody th{position:sticky;inset-inline-start:0;background:#f2f2f5;color:#777;font-weight:500;text-align:right;z-index:1}
 .cells td.n{text-align:right;font-variant-numeric:tabular-nums}.cells td.c{text-align:center}.cells td.r{text-align:right}.cells td.l{text-align:left}
 .cells td.w{white-space:pre-wrap}.cells td a{color:inherit}
+.grid[dir=rtl] td{unicode-bidi:plaintext}
 @media (prefers-color-scheme:dark){.fx{background:#1c1c1e;border-color:#38383c}.tabs{background:#242426;border-color:#38383c}.tabs label{color:#aaa}.cells td,.cells th{border-color:#3a3a3e}.cells thead th,.cells tbody th{background:#2a2a2d;color:#999}}`;
 
 type Cell = { v: string; num?: boolean; style?: string; cls?: string; rs?: number; cs?: number; skip?: boolean; f?: string; loc?: boolean; href?: string };
@@ -227,7 +228,7 @@ function ref(r: string): { row: number; col: number } | null {
 /** Rows and columns a sheet hides: left out of the grid, as Excel shows it (the numbers and letters skip them). */
 type Hidden = { rows: Set<number>; cols: Set<number> };
 
-function tableHtml(rows: Map<number, Map<number, Cell>>, widths: Map<number, number>, nRows: number, nCols: number, hidden: Hidden = { rows: new Set(), cols: new Set() }): string {
+function tableHtml(rows: Map<number, Map<number, Cell>>, widths: Map<number, number>, nRows: number, nCols: number, hidden: Hidden = { rows: new Set(), cols: new Set() }, rtl = false): string {
   // A few empty rows and columns after the data, like a spreadsheet; the cut-off note counts only the data.
   const cols = Math.min(Math.max(nCols + 2, 26), MAX_COLS);
   const shownRows = Math.min(Math.max(nRows + 10, 60), MAX_ROWS);
@@ -237,7 +238,7 @@ function tableHtml(rows: Map<number, Map<number, Cell>>, widths: Map<number, num
     for (let i = at; i < Math.min(at + n, end); i++) if (!set.has(i)) k++;
     return k;
   };
-  let h = '<div class="grid"><table class="cells"><colgroup><col>';
+  let h = `<div class="grid"${rtl ? ' dir="rtl"' : ''}><table class="cells"><colgroup><col>`;
   for (let c = 0; c < cols; c++) if (!hidden.cols.has(c)) h += widths.has(c) ? `<col style="width:${widths.get(c)}px;min-width:${widths.get(c)}px">` : '<col>';
   h += '</colgroup><thead><tr><th></th>';
   for (let c = 0; c < cols; c++) if (!hidden.cols.has(c)) h += `<th>${colName(c)}</th>`;
@@ -282,7 +283,8 @@ function name(c){let s="";for(let n=c+1;n>0;n=Math.floor((n-1)/26))s=String.from
 function pick(td){if(!td)return;if(sel)sel.classList.remove("sel");sel=td;td.classList.add("sel");ref.textContent=name(col(td))+td.parentElement.firstElementChild.textContent;const f=td.dataset.f;val.textContent=f?"="+f:td.textContent;val.title=val.textContent;td.scrollIntoView({block:"nearest",inline:"nearest"});}
 document.addEventListener("click",(e)=>{const td=e.target.closest&&e.target.closest("td");if(td&&td.closest(".cells"))pick(td);});
 addEventListener("keydown",(e)=>{if(!sel||e.metaKey||e.ctrlKey||e.altKey)return;const tr=sel.parentElement;let n=null;
-if(e.key==="ArrowRight")n=sel.nextElementSibling;else if(e.key==="ArrowLeft")n=sel.previousElementSibling&&sel.previousElementSibling.tagName==="TD"?sel.previousElementSibling:null;
+const rtl=!!sel.closest("[dir=rtl]");
+if(e.key===(rtl?"ArrowLeft":"ArrowRight"))n=sel.nextElementSibling;else if(e.key===(rtl?"ArrowRight":"ArrowLeft"))n=sel.previousElementSibling&&sel.previousElementSibling.tagName==="TD"?sel.previousElementSibling:null;
 else if(e.key==="ArrowDown"||e.key==="ArrowUp"){const row=e.key==="ArrowDown"?tr.nextElementSibling:tr.previousElementSibling;if(row){const c=col(sel);n=[...row.querySelectorAll("td")].find((x)=>col(x)+(x.colSpan||1)>c)||null;}}
 if(n){e.preventDefault();pick(n);}});
 for(const i of document.querySelectorAll("input.tab"))i.addEventListener("change",()=>{if(sel)sel.classList.remove("sel");sel=null;ref.textContent="";val.textContent="";});
@@ -1004,7 +1006,8 @@ function sheetHtml(t: XmlNode, targets: ReturnType<typeof rels>, shared: string[
     for (let r = s.row; r <= e.row; r++) for (let c = s.col; c <= e.col; c++) if (r !== s.row || c !== s.col) rows.get(r)?.delete(c);
   }
   if (!nRows || !nCols) return '<div class="empty">This sheet is empty.</div>';
-  return tableHtml(rows, widths, nRows, nCols, hidden);
+  // Excel's "Sheet Right-to-Left" (Arabic, Hebrew): column A on the right; each cell's text keeps its own direction.
+  return tableHtml(rows, widths, nRows, nCols, hidden, isOn(find(t, 'sheetView')?.attrs.rightToLeft));
 }
 
 // ---------- Word ----------

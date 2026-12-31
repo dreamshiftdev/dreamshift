@@ -723,6 +723,17 @@ test('xlsx: a sheet that hides its zeros shows none, unless the format has a sec
   assert.deepEqual(row(page('')), ['0', '0', '-', '5']);
 });
 
+test('xlsx: a right-to-left sheet (Arabic, Hebrew) has column A on the right, another sheet does not', () => {
+  const page = (view: string) => xlsxPage('s.xlsx', zip({
+    'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    // As Google Sheets saves it with "Sheet right-to-left" on.
+    'xl/worksheets/sheet1.xml': `<worksheet><sheetViews><sheetView ${view}workbookViewId="0"/></sheetViews><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>جاهز!</t></is></c><c r="B1"><v>12</v></c></row></sheetData></worksheet>`,
+  }), '');
+  assert.match(page('rightToLeft="1" '), /<div class="grid" dir="rtl"><table class="cells">/);
+  assert.match(page(''), /<div class="grid"><table class="cells">/);
+});
+
 test('number formats: without a 0 before the point a zero there is left out, as in Excel (#,### shows no 0)', () => {
   const zero = ['#,###', '$#,###', '#,### "kg"', '#,###.00', '#,##0'].map((f) => formatNumber(0, f));
   assert.deepEqual(zero, ['', '$', ' kg', '.00', '0']);
