@@ -432,6 +432,7 @@ export function thoughtText(ans: { reasoning?: string; reasoningDetails?: unknow
 async function readStream(res: Response, model: string): Promise<Answer> {
   const ans: Answer = { content: '', toolCalls: [], usage: null, finish: null, reasoningDetails: [], reasoning: '' };
   const calls: { id: string; name: string; args: string; extra?: unknown }[] = [];
+  const slotByIndex = new Map<number, number>();
   let id = '';
   let usedModel = model;
   const take = (c: Chunk) => {
@@ -450,9 +451,25 @@ async function readStream(res: Response, model: string): Promise<Answer> {
       const plain = d?.reasoning ?? d?.reasoning_content;
       if (typeof plain === 'string' && ans.reasoning.length < 200_000) ans.reasoning += plain;
       for (const t of d?.tool_calls ?? []) {
-        // A delta without an index (some servers): a new call when it brings a new id, else the last one goes on.
-        const last = calls.length - 1;
-        const i = t.index ?? (last < 0 || (t.id && calls[last]?.id && t.id !== calls[last].id) ? calls.length : last);
+        // Some OpenAI-compatible servers omit `index` or number every parallel tool call `index: 0` with distinct ids:
+        // a new id starts a new call slot rather than gluing onto an earlier call.
+        let i: number;
+        const existingById = t.id ? calls.findIndex((c) => c?.id === t.id) : -1;
+        if (existingById >= 0) {
+          i = existingById;
+          if (t.index != null) slotByIndex.set(t.index, i);
+        } else if (t.index != null) {
+          const mapped = slotByIndex.get(t.index) ?? t.index;
+          if (t.id && calls[mapped]?.id && t.id !== calls[mapped].id) {
+            i = calls.length;
+          } else {
+            i = mapped;
+          }
+          slotByIndex.set(t.index, i);
+        } else {
+          const last = calls.length - 1;
+          i = last < 0 || (t.id && calls[last]?.id && t.id !== calls[last].id) ? calls.length : last;
+        }
         calls[i] ??= { id: '', name: '', args: '' };
         if (t.id) calls[i].id = t.id;
         if (t.function?.name) calls[i].name += t.function.name;

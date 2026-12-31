@@ -506,6 +506,7 @@ test('answers: an empty one is not saved, a cut one says so, reasoning_details g
   // The empty answer was not saved: the session ends with the tool results.
   assert.equal(loadSession(path.join(dir, 'answers.json'), 'x').messages.at(-1)!.role, 'tool');
   await s.close();
+
   // An older session with an empty answer saved as null loads without it.
   assert.deepEqual(repair([{ role: 'user', content: 'a' }, { role: 'assistant', content: null }, { role: 'user', content: 'b' }]).map((m) => m.role), ['user', 'user']);
   const cut = await fakeServer([{ text: 'Half an ans', finish: 'length' }]);
@@ -519,6 +520,31 @@ test('answers: an empty one is not saved, a cut one says so, reasoning_details g
   await cutCall.close();
   assert.equal(ran, 0);
   assert.match(cc.lastText, /^Half\n\n\[Dreamshift: this answer was cut/);
+});
+
+test('parallel tool calls all numbered index 0 with distinct ids are split by id (#9171)', async () => {
+  const sameIdx = await fakeServer([
+    { raw: [
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'z1', function: { name: 'Read', arguments: '{"path"' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: ':"a.txt"}' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'z2', function: { name: 'Read', arguments: '{"path"' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: ':"b.txt"}' } }] } }] },
+    ], finish: 'tool_calls' },
+    { text: 'done' },
+  ]);
+  const rSameIdx = await runLoop(base(sameIdx.url, 'same-idx'), 'go', 'loop-idx0');
+  assert.equal(rSameIdx.lastText, 'done');
+  const sentCalls = (sameIdx.seen[1].req.messages.find((m) => m.role === 'assistant') as {
+    tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+  })?.tool_calls ?? [];
+  assert.deepEqual(
+    sentCalls.map((tc) => [tc.id, tc.function.name, tc.function.arguments]),
+    [
+      ['z1', 'Read', '{"path":"a.txt"}'],
+      ['z2', 'Read', '{"path":"b.txt"}'],
+    ],
+  );
+  await sameIdx.close();
 });
 
 test('an answer the model declines shows its words: OpenAI and OpenRouter send them as `refusal`, not as content', async () => {
