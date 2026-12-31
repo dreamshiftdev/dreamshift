@@ -18,7 +18,7 @@ const store = await import('./store.ts');
 const { addQuestion, answerFromChat, answerQuestion, hasOpenQuestion, MAX_QUESTIONS, defaultQuestion } = await import('./cardqa.ts');
 const { askOnCard, answerOnCard, fillFromChat, openQuestionsOf, stackTextAsks } = await import('./cardqaflow.ts');
 const { changeStack } = await import('./stackflow.ts');
-const { applyChange, stackSummary } = await import('./stack.ts');
+const { applyChange, pick, stackSummary } = await import('./stack.ts');
 const { send, openAsks } = await import('./runner.ts');
 const { agentAppend } = await import('./prompts.ts');
 
@@ -184,6 +184,30 @@ test('stack media and captions: kept, replaced and removed without voiding a dec
   assert.equal(later.stack!.cards[0].rev, c.rev);
   const gone = applyChange(later.stack!, { update: [{ id: 'a', media: [] }] });
   assert.equal(gone.stack!.cards[0].media, undefined);
+});
+
+test('new options on a stack card: a question moves with its option, or to the whole card when the option is gone', async () => {
+  const t = task();
+  const { dreamshiftTools } = await import('./tools.ts');
+  const answer = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((x) => x.name === 'card_answer')!;
+  const options = (...labels: string[]) => labels.map((label) => ({ label }));
+  changeStack(t.id, { title: 'PRs', add: [{ id: 'pr-1', question: 'Merge?', options: options('Merge now', 'Close it') }] });
+  const st = store.getEvents(t.id).find((e) => e.kind === 'stack')!;
+  const ids = [0, 1, undefined].map((index) => askOnCard(t.id, { stack: st.id, card: 'pr-1', index }, `About ${index}?`, 'Ann')!.question.id);
+  const update = async (...labels: string[]) => {
+    const r = await answer.handler({ question: ids[0], text: 'Yes.', update: { options: options(...labels), why: 'New options' } });
+    assert.ok(!r.isError, r.content[0].text);
+    const ev = store.getEvents(t.id).find((e) => e.id === st.id);
+    return ev?.kind === 'stack' && ev.cards[0].qa!.map((q) => q.option);
+  };
+  assert.deepEqual(await update('Merge behind a flag', 'Merge now', 'Close it'), [1, 2, undefined], 'the new recommendation goes first');
+  // As many options as before, but another one in the place of "Close it": its question does not land under that one.
+  assert.deepEqual(await update('Merge now', 'Merge behind a flag', 'Ask the author'), [0, undefined, undefined]);
+  // A decision that stays through the change (the card runs) follows its option the same way.
+  let s = applyChange({ title: 'PRs', cards: [] }, { add: [{ id: 'x', question: 'Merge?', options: options('Merge now', 'Close it') }] }).stack!;
+  s = applyChange((pick(s, { card: 'x', option: 0, rev: 1 }) as { stack: typeof s }).stack, { status: [{ id: 'x', state: 'running' }] }).stack!;
+  s = applyChange(s, { update: [{ id: 'x', options: [{ label: 'Send the mail', description: 'Dear Bob' }, { label: 'Merge now' }] }] }).stack!;
+  assert.equal(s.cards[0].decision!.option, 1);
 });
 
 test('turn end: an answer written in the chat goes into the card; text before the question or after the next message does not', () => {

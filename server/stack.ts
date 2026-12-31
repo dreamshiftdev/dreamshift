@@ -123,6 +123,35 @@ function fromInput(c: CardInput, rev = 1): StackCard {
   };
 }
 
+/** Where entry `i` of a card's options (or items) stands after they changed: the entry with the same label, the n-th
+ *  of the same label when several have it; undefined when it is gone or renamed, or the number with that label changed
+ *  (nobody can tell which one it was). One rule for what points into the lists: questions, a kept decision, its items. */
+function follow(before: { label: string }[], after: { label: string }[], i: number): number | undefined {
+  const label = before[i]?.label;
+  const places = (list: { label: string }[]) => list.flatMap((o, k) => (o.label === label ? [k] : []));
+  const from = places(before);
+  const to = places(after);
+  return label === undefined || from.length !== to.length ? undefined : to[from.indexOf(i)];
+}
+
+/** The card's questions after its options changed: each moves with its option, or to the whole card when it is gone,
+ *  never under another option. */
+function moveQuestions(qa: CardQuestion[], before: Option[], after: Option[]): CardQuestion[] {
+  return qa.map(({ option, ...q }) => {
+    const at = option === undefined ? undefined : follow(before, after, option);
+    return at === undefined ? q : { ...q, option: at };
+  });
+}
+
+/** A decision that stays through a change (the card runs or is done) after the options or items changed: its option
+ *  and the items left out point at the same entries, or at none (SKIP) when they are gone. */
+function moveDecision(d: StackDecision, c: StackCard, next: StackCard): StackDecision {
+  const option = d.option >= 0 ? (follow(c.options, next.options, d.option) ?? SKIP) : d.option;
+  const skip = d.skip?.flatMap((i) => follow(c.items ?? [], next.items ?? [], i) ?? []);
+  const { skip: _, ...rest } = d;
+  return { ...rest, option, ...(skip?.length ? { skip } : {}) };
+}
+
 export type Change = {
   add?: CardInput[];
   update?: (Partial<CardInput> & { id: string; why?: string })[];
@@ -171,8 +200,9 @@ export function applyChange(stack: Stack, ch: Change, now = Date.now()): ChangeR
     // stays as it is. A new explain, context or link changes nothing the person picked on.
     const asked = u.question !== undefined || u.options !== undefined || u.items !== undefined;
     const next = fromInput(merged, asked ? c.rev + 1 : c.rev);
+    if (u.options && c.qa) c.qa = moveQuestions(c.qa, c.options, next.options);
     let state = c.state;
-    let decision = c.decision;
+    let decision = c.decision && (u.options || u.items) ? moveDecision(c.decision, c, next) : c.decision;
     if (asked && (state === 'decided' || waiting(c))) {
       if (state === 'decided') notes.push(`Card "${c.id}" was decided (${c.decision?.label}); your change voided that, it waits for the person again.`);
       state = state === 'back' ? 'back' : 'open';
