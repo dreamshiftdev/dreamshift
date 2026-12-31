@@ -797,6 +797,8 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
           <TourMore summary={tr('Show the setup text')} open={showText} onOpenChange={setShowText}>
             <pre className="ti-log wz-code">{p.userData}</pre>
           </TourMore>
+          {p?.id === 'hetzner' && <p className="tour-note">{inEurope(TZ) ? tr('Pick a location in Europe (Germany or Finland): that is where the plan is cheapest.') : tr('Pick a location in Europe (Germany or Finland) if you can: the same plan costs several times more in the US and Singapore.')}</p>}
+          {kind === 'line' && <p className="tour-note">{tr('The website’s browser console often blocks pasting. Then open your computer’s terminal and sign in with SSH (ssh root@ and the server’s IP address), or let Dreamshift set it up with an API key.')}</p>}
           <p className="tour-note">{tr('This screen moves on by itself once your server starts the install.')}</p>
           {viaKey && (
             <p className="tour-note">
@@ -852,6 +854,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, preset }: Serve
           ) : (
             <Skeleton shape="block" />
           )}
+          <p className="tour-note">{tr('Pasting does not work in the browser console of some hosting companies (Hetzner’s, for one). Then open your computer’s terminal, sign in with ssh root@ and the server’s IP address, and paste it there. Or go back and let Dreamshift create the server for you.')}</p>
         </>
       ),
       keys: (e) => (plain(e) && !isTyping(e) && e.key.toLowerCase() === 'c' ? (e.preventDefault(), copyLine(), true) : false),

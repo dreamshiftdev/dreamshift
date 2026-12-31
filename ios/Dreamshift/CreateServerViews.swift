@@ -557,6 +557,8 @@ struct SetupWizardView: View {
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
                 }
                 .font(.footnote.weight(.semibold)).tint(Palette.ink)
+                if who == "hetzner" { Text(SetupFlow.inEurope(Self.tz) ? tr("Pick a location in Europe (Germany or Finland): that is where the plan is cheapest.") : tr("Pick a location in Europe (Germany or Finland) if you can: the same plan costs several times more in the US and Singapore.")).font(.caption).foregroundStyle(Palette.inkFaint) }
+                if p.kind == "line" { Text(tr("The website’s browser console often blocks pasting. Then open your computer’s terminal and sign in with SSH (ssh root@ and the server’s IP address), or let Dreamshift set it up with an API key.")).font(.caption).foregroundStyle(Palette.inkFaint) }
                 Text(tr("This screen moves on by itself once your server starts the install.")).font(.caption).foregroundStyle(Palette.inkFaint)
                 if viaKey {
                     VStack(alignment: .leading, spacing: 4) {
@@ -592,6 +594,7 @@ struct SetupWizardView: View {
                 paste(tr("The command"), line, copyLabel: copied == "line" ? tr("Copied") : tr("Copy command")) { copy(line, "line") }
             }
             Text(tr("Your server needs Ubuntu 24.04, 4 CPUs and 8 GB memory, and should be used only for Dreamshift. The command works once, for this setup.")).font(.caption).foregroundStyle(Palette.inkFaint)
+            Text(tr("Pasting does not work in the browser console of some hosting companies (Hetzner’s, for one). Then open your computer’s terminal, sign in with ssh root@ and the server’s IP address, and paste it there. Or go back and let Dreamshift create the server for you.")).font(.caption).foregroundStyle(Palette.inkFaint)
             Text(tr("This screen moves on by itself once your server starts the install.")).font(.caption).foregroundStyle(Palette.inkFaint)
             SetupPrimaryButton(title: tr(SetupFlow.screen(.command).primary), disabled: line.isEmpty) { go() }
         }
