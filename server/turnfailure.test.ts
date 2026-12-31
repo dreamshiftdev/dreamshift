@@ -211,10 +211,10 @@ test('own loop: the HTTP status, a 429 a pause unless its body says the credits 
   assert.equal(retryAfterMs('soon'), undefined);
 });
 
-test('an engine that is missing or too old, and a setup start without a model, read in German, Spanish and French (#5763)', async () => {
+test('an engine that is missing or too old, and a setup start without a model, read in German, Spanish, French and Japanese (#5763)', async () => {
   const { serverText, setLang } = await import('../web/i18n.ts');
   const texts = [...ENGINE_MISSING.map(([, t]) => t), 'Connect a model first: then your agent finishes the setup with you.'];
-  for (const lang of ['de', 'es', 'fr'] as const) {
+  for (const lang of ['de', 'es', 'fr', 'ja'] as const) {
     setLang(lang);
     try {
       for (const t of texts) assert.notEqual(serverText(t), t, `${lang}: ${t}`);

@@ -44,7 +44,7 @@ export function SidePane({
     <aside ref={ref} className="side-split" aria-label={tr("To-dos beside the chat")}>
       <div className="dock-resize" onPointerDown={drag} onDoubleClick={() => onShare(0.5)} data-tip={tr("Drag to make it wider or narrower · double-click: half and half")} />
       <div className="sl-head">
-        <span className="sl-title">To-dos</span>
+        <span className="sl-title">{tr("To-dos")}</span>
         {count !== null && <span className="sl-n">{count}</span>}
         <span className="sp" />
         <IconButton onClick={onPage} label={tr("Open the whole page")} tip={tr("Open the whole page · G T")}>

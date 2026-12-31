@@ -125,6 +125,13 @@ test('the server\'s and a device\'s default name in a server text is German as t
   assert.equal(serverTextIn('de', "Moved to Bea's Windows PC (2)"), 'Verschoben nach Beas Windows-PC (2)');
 });
 
+test('Japanese puts the owner before the server or device with の', () => {
+  assert.equal(serverTextIn('ja', "Max's server"), 'Maxのサーバー');
+  assert.match(serverTextIn('ja', "Moved to Alex's MacBook Pro"), /AlexのMacBook Pro/);
+  assert.match(serverTextIn('ja', "Moved to Bea's Windows PC (2)"), /BeaのWindows PC \(2\)/);
+  assert.equal(serverTextIn('ja', 'Something an agent wrote'), 'Something an agent wrote');
+});
+
 test('French: server texts translate and unknown text stays English', () => {
   assert.equal(serverTextIn('fr', 'Done'), 'Terminé');
   assert.equal(serverTextIn('fr', 'Archived'), 'Archivé');

@@ -1,5 +1,5 @@
 // The demo in the person's language (web/demo.json's `i18n` rule, `localize` in web/demo.ts, Demo.swift and Demo.kt):
-// every word it translates has German, Spanish and French on the web, and the phones read the very same words.
+// every word it translates has German, Spanish, French and Japanese on the web, and the phones read the very same words.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,6 +8,7 @@ import { localize } from './demo.ts';
 import { DE } from './i18n/de.ts';
 import { ES } from './i18n/es.ts';
 import { FR } from './i18n/fr.ts';
+import { JA } from './i18n/ja.ts';
 
 /** Words the demo shows as they are in every language: a command and a product word. */
 const SAME = new Set(['pnpm test login --repeat 50', 'API']);
@@ -34,7 +35,7 @@ test('localize translates the words of the rule and nothing else', () => {
   assert.deepEqual(marked.practice, data.practice);
 });
 
-for (const [code, dict] of [['de', DE], ['es', ES], ['fr', FR]] as const) {
+for (const [code, dict] of [['de', DE], ['es', ES], ['fr', FR], ['ja', JA]] as const) {
   test(`every word of the demo has ${code} on the web`, () => {
     assert.deepEqual([...said].filter((s) => !SAME.has(s) && !(s in dict)), []);
   });

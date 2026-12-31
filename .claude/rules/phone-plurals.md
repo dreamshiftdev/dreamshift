@@ -15,7 +15,7 @@ I18n.swift, I18n.kt), never a hand-written `n === 1 ? tr("1 …") : tr("{n} …"
 
 - `plural("1 login", "{n} logins", n)`: `one` for exactly 1, `other` for everything else (0 too); both are tr() keys
   and get {n} filled, more marks as the last argument (`"vault" to v.name`, `["vault": v.name]`).
-- Both keys need German, Spanish and French like any tr() key; `scripts/i18n-phone-scan.mjs` reads both literals of a
+- Both keys need German, Spanish, French and Japanese like any tr() key; `scripts/i18n-phone-scan.mjs` reads both literals of a
   `plural(` call (keysUsed), so `web/i18n-phone.test.ts` reports a missing one; on the web `scripts/i18n-scan.mjs`
   does the same for `web/i18n.test.ts` and `web/i18n.es.test.ts`.
 - Not for choices that only look like counts: "Start 1 step" vs "Start: {step}", one computer's name vs a list, the

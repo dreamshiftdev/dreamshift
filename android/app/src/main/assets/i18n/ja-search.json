@@ -1,0 +1,17 @@
+{
+  "Clear search": "検索をクリア",
+  "No {things} match “{q}”.": "「{q}」に一致する{things}はありません。",
+  "to-dos": "ToDo",
+  "chats": "チャット",
+  "folders": "フォルダ",
+  "languages": "言語",
+  "models": "モデル",
+  "password managers": "パスワードマネージャー",
+  "passwords": "パスワード",
+  "Pick Other (CSV) when your app exports a CSV file.": "お使いのアプリでCSVファイルを書き出せる場合は、「その他（CSV）」を選んでください。",
+  "providers or agents": "プロバイダーやエージェント",
+  "Search models or type an ID": "モデルを検索、またはIDを入力",
+  "Search passwords": "パスワードを検索",
+  "Search services, or paste a connector URL": "サービスを検索、またはコネクタのURLを貼り付け",
+  "services": "サービス"
+}

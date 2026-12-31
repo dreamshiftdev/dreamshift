@@ -7,18 +7,10 @@
 import { isServer } from './mode.ts';
 import { RESERVED_NAMES, cleanName, isMultiplayer, listPeople } from './people.ts';
 import { getSettings, type Language } from './settings.ts';
-// One copy of the German rule ("Max' Server"), shared with the translator, so an activity row names the server the same.
-import { possessive } from '../web/i18n/server.ts';
+// Shared with the translator, so an activity row names the server the same.
+import { OWNED, SERVER_WORD } from '../web/i18n/server.ts';
 
-/** French "de <name>", elided before a vowel or h: "d’Alex", "de Sina" ("Serveur d’Alex", "MacBook Pro de Sina"). */
-export const ofFr = (name: string) => `${/^[aeiouyhàâéèêëîïôöùûü]/i.test(name) ? 'd’' : 'de '}${name}`;
-
-const LABEL: Record<Language, { by: (name: string) => string; none: string }> = {
-  en: { by: (name) => `${possessive(name, 'en')} server`, none: 'Your server' },
-  de: { by: (name) => `${possessive(name, 'de')} Server`, none: 'Dein Server' },
-  es: { by: (name) => `Servidor de ${name}`, none: 'Tu servidor' },
-  fr: { by: (name) => `Serveur ${ofFr(name)}`, none: 'Votre serveur' },
-};
+const NO_NAME: Record<Language, string> = { en: 'Your server', de: 'Dein Server', es: 'Tu servidor', fr: 'Votre serveur', ja: 'お使いのサーバー' };
 
 /** A login or service name is no person's name ("root", "taskdesk", "ubuntu"): then the label has none. */
 export const NOT_A_NAME = new Set([...RESERVED_NAMES, 'root', 'ubuntu', 'debian', 'fedora', 'user', 'server']);
@@ -43,6 +35,6 @@ export function ownerName(): string | null {
 /** "Alex's server" / "Alex' Server" (German, after s, x, z: "Alexs Server" is wrong, so "Max' Server"); "Your server" without a name. Outside server mode "This computer". */
 export function serverLabel(lang: Language = 'en', owner: string | null = ownerName()): string {
   if (!isServer()) return 'This computer';
-  const l = LABEL[lang] ?? LABEL.en;
-  return owner ? l.by(owner) : l.none;
+  const l = lang in NO_NAME ? lang : 'en';
+  return owner ? OWNED[l](owner, SERVER_WORD[l]) : NO_NAME[l];
 }

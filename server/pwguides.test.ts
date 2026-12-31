@@ -6,6 +6,7 @@ import { SETUP_ITEMS } from './setupitems.ts';
 import { DE_LOGINS } from '../web/i18n/de/logins.ts';
 import { ES_LOGINS } from '../web/i18n/es/logins.ts';
 import { FR_LOGINS } from '../web/i18n/fr/logins.ts';
+import { JA_LOGINS } from '../web/i18n/ja/logins.ts';
 
 test('every connectable manager has a full guide', () => {
   assert.deepEqual(CONNECT_GUIDES.map((g) => g.manager).sort(), ['bitwarden', 'keepassxc', 'onepassword']);
@@ -33,8 +34,8 @@ test('the setup item points the agent to the guides', () => {
 test('every text of the guides is translated on the web, the iPhone and Android', () => {
   const read = (f: string) => JSON.parse(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')) as Record<string, string>;
   const dicts: [string, Record<string, string>][] = [
-    ['web de', DE_LOGINS], ['web es', ES_LOGINS], ['web fr', FR_LOGINS],
-    ...(['de', 'es', 'fr'] as const).flatMap((l): [string, Record<string, string>][] => [
+    ['web de', DE_LOGINS], ['web es', ES_LOGINS], ['web fr', FR_LOGINS], ['web ja', JA_LOGINS],
+    ...(['de', 'es', 'fr', 'ja'] as const).flatMap((l): [string, Record<string, string>][] => [
       [`ios ${l}`, read(`ios/Dreamshift/i18n/i18n-${l}-protected.json`)],
       [`android ${l}`, read(`android/app/src/main/assets/i18n/${l}-protected.json`)],
     ]),

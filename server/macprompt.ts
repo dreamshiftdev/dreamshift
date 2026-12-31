@@ -49,6 +49,50 @@ export function duration(minutes: number): string {
   return minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`;
 }
 
+/** The sheet's sentences by language. */
+const SHEET: Record<Lang, { login: (sites: string) => string; pay: (sites: string, amount?: string) => string; onceApp: string; onceAgent: string; key: (sites: string) => string; change: string }> = {
+  en: {
+    login: (sites) => `Dreamshift: sign you in to ${sites}?`,
+    pay: (sites, amount) => `Dreamshift: pay ${amount ? `${amount} ` : ''}on ${sites}?`,
+    onceApp: 'One payment, Dreamshift presses pay',
+    onceAgent: 'One payment, the agent presses pay',
+    key: (sites) => `Dreamshift: let an agent use ${sites}?`,
+    change: 'Dreamshift: change your 1Password?',
+  },
+  de: {
+    login: (sites) => `Dreamshift: dich bei ${sites} anmelden?`,
+    pay: (sites, amount) => `Dreamshift: ${amount ? `${amount} ` : ''}auf ${sites} bezahlen?`,
+    onceApp: 'Eine Zahlung, Dreamshift drückt auf Bezahlen',
+    onceAgent: 'Eine Zahlung, der Agent drückt auf Bezahlen',
+    key: (sites) => `Dreamshift: einen Agenten ${sites} nutzen lassen?`,
+    change: 'Dreamshift: dein 1Password ändern?',
+  },
+  es: {
+    login: (sites) => `Dreamshift: ¿iniciar sesión en ${sites}?`,
+    pay: (sites, amount) => `Dreamshift: ¿pagar ${amount ? `${amount} ` : ''}en ${sites}?`,
+    onceApp: 'Un pago, Dreamshift pulsa pagar',
+    onceAgent: 'Un pago, el agente pulsa pagar',
+    key: (sites) => `Dreamshift: ¿dejar que un agente use ${sites}?`,
+    change: 'Dreamshift: ¿cambiar tu 1Password?',
+  },
+  fr: {
+    login: (sites) => `Dreamshift\u00a0: vous connecter à ${sites}\u202f?`,
+    pay: (sites, amount) => `Dreamshift\u00a0: payer ${amount ? `${amount} ` : ''}sur ${sites}\u202f?`,
+    onceApp: 'Un paiement, Dreamshift clique sur Payer',
+    onceAgent: 'Un paiement, l’agent clique sur Payer',
+    key: (sites) => `Dreamshift\u00a0: autoriser un agent à utiliser ${sites}\u202f?`,
+    change: 'Dreamshift\u00a0: modifier votre 1Password\u202f?',
+  },
+  ja: {
+    login: (sites) => `Dreamshift：${sites}にサインインしますか？`,
+    pay: (sites, amount) => `Dreamshift：${sites}で${amount ? `${amount}を` : ''}支払いますか？`,
+    onceApp: '支払いは1回のみ、Dreamshiftが支払いボタンを押します',
+    onceAgent: '支払いは1回のみ、エージェントが支払いボタンを押します',
+    key: (sites) => `Dreamshift：エージェントに${sites}の使用を許可しますか？`,
+    change: 'Dreamshift：1Passwordを変更しますか？',
+  },
+};
+
 type Line = { title: string; info: string };
 const join = (parts: (string | undefined | false)[]) => parts.filter((p): p is string => !!p && !!p.trim()).join(' · ');
 
@@ -56,53 +100,26 @@ const join = (parts: (string | undefined | false)[]) => parts.filter((p): p is s
 export function loginLine(o: { sites: string[]; items: { title: string; host: string }[]; taskTitle: string; minutes: number; source: string }, l: Lang = macLang()): Line {
   const sites = o.sites.join(', ');
   const extra = o.items.filter((i) => !repeatsSite(i.title, [...o.sites, i.host])).map((i) => i.title);
-  const title =
-    l === 'de' ? `Dreamshift: dich bei ${sites} anmelden?`
-    : l === 'es' ? `Dreamshift: ¿iniciar sesión en ${sites}?`
-    : l === 'fr' ? `Dreamshift\u00a0: vous connecter à ${sites}\u202f?`
-    : `Dreamshift: sign you in to ${sites}?`;
   return {
-    title,
+    title: SHEET[l].login(sites),
     info: [extra.join(', '), join([o.taskTitle, duration(o.minutes), o.source])].filter(Boolean).join('\n'),
   };
 }
 
 /** A card: "pay €89.90 on bahn.de" + "Visa •••• 4242 · Book the train · One payment". */
 export function cardLine(o: { sites: string[]; amount?: string; card: string; taskTitle: string; submit?: boolean; source: string }, l: Lang = macLang()): Line {
-  const sites = o.sites.join(', ');
-  const once =
-    l === 'de' ? (o.submit ? 'Eine Zahlung, Dreamshift drückt auf Bezahlen' : 'Eine Zahlung, der Agent drückt auf Bezahlen')
-    : l === 'es' ? (o.submit ? 'Un pago, Dreamshift pulsa pagar' : 'Un pago, el agente pulsa pagar')
-    : l === 'fr' ? (o.submit ? 'Un paiement, Dreamshift clique sur Payer' : 'Un paiement, l’agent clique sur Payer')
-    : o.submit ? 'One payment, Dreamshift presses pay' : 'One payment, the agent presses pay';
-  const title =
-    l === 'de' ? `Dreamshift: ${o.amount ? `${o.amount} ` : ''}auf ${sites} bezahlen?`
-    : l === 'es' ? `Dreamshift: ¿pagar ${o.amount ? `${o.amount} ` : ''}en ${sites}?`
-    : l === 'fr' ? `Dreamshift\u00a0: payer ${o.amount ? `${o.amount} ` : ''}sur ${sites}\u202f?`
-    : `Dreamshift: pay ${o.amount ? `${o.amount} ` : ''}on ${sites}?`;
   return {
-    title,
-    info: once + '\n' + join([o.card, o.taskTitle, o.source]),
+    title: SHEET[l].pay(o.sites.join(', '), o.amount),
+    info: (o.submit ? SHEET[l].onceApp : SHEET[l].onceAgent) + '\n' + join([o.card, o.taskTitle, o.source]),
   };
 }
 
 /** A connector's key: "let an agent use google-work" + "Find the booking · 30 min · Private". */
 export function secretLine(o: { sites: string[]; taskTitle: string; minutes: number; source: string }, l: Lang = macLang()): Line {
-  const sites = o.sites.join(', ');
-  const title =
-    l === 'de' ? `Dreamshift: einen Agenten ${sites} nutzen lassen?`
-    : l === 'es' ? `Dreamshift: ¿dejar que un agente use ${sites}?`
-    : l === 'fr' ? `Dreamshift\u00a0: autoriser un agent à utiliser ${sites}\u202f?`
-    : `Dreamshift: let an agent use ${sites}?`;
-  return { title, info: join([o.taskTitle, duration(o.minutes), o.source]) };
+  return { title: SHEET[l].key(o.sites.join(', ')), info: join([o.taskTitle, duration(o.minutes), o.source]) };
 }
 
 /** A 1Password change: its lines are what is approved, so they all stay. */
 export function changeLine(o: { lines: string[]; taskTitle: string }, l: Lang = macLang()): Line {
-  const title =
-    l === 'de' ? 'Dreamshift: dein 1Password ändern?'
-    : l === 'es' ? 'Dreamshift: ¿cambiar tu 1Password?'
-    : l === 'fr' ? 'Dreamshift\u00a0: modifier votre 1Password\u202f?'
-    : 'Dreamshift: change your 1Password?';
-  return { title, info: [o.lines.join('\n'), o.taskTitle].filter(Boolean).join('\n') };
+  return { title: SHEET[l].change, info: [o.lines.join('\n'), o.taskTitle].filter(Boolean).join('\n') };
 }

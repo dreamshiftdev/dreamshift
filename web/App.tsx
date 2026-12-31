@@ -5719,7 +5719,7 @@ export function App() {
       },
       {
         id: "terminal",
-        label: "Terminal",
+        label: tr("Terminal"),
         group: "This chat",
         keys: "T",
         when: devOn && !!task && !task.incognito,
@@ -9551,7 +9551,7 @@ export function App() {
                 <I.check />
                 {todoCount > 0 && <Count className="pt-badge">{todoCount}</Count>}
               </span>
-              To-dos
+              {tr("To-dos")}
             </button>
             <button type="button" onClick={() => setSettings("general")}>
               <span className="pt-icon">

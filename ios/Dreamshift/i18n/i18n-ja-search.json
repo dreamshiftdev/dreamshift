@@ -1,0 +1,15 @@
+{
+  "Clear search": "検索をクリア",
+  "No {things} match “{q}”.": "「{q}」に一致する{things}はありません。",
+  "to-dos": "ToDo",
+  "chats": "チャット",
+  "folders": "フォルダ",
+  "items": "項目",
+  "languages": "言語",
+  "models": "モデル",
+  "No languages to add.": "追加できる言語はありません。",
+  "providers and agents": "プロバイダーとエージェント",
+  "Search models, or type an ID": "モデルを検索、またはIDを入力",
+  "Search passwords": "パスワードを検索",
+  "sites": "サイト"
+}
