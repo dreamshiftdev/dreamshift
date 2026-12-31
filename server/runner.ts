@@ -1554,6 +1554,9 @@ type Run = {
    *  once Stop took it (firstUnread): the abort signal cannot say that, since Send now and a drain abort the turn too and
    *  the prompt must still reach the session then. */
   loopMessage?: { file?: string; text: string };
+  /** Dreamshift's own loop: messages it took into its session between tool calls that no model answer followed yet. A
+   *  Stop takes them back out of the session, so they wait as Queued like the messages of any other engine (takeLeft). */
+  loopTaken?: Pushed[];
   /** The silence watchdog ended this turn (turnwatch.ts): how long the engine had sent nothing. Its end is an error. */
   stalled?: number;
   /** When the engine last showed life for the silence watchdog: new or changed `assistant`/`tool` events, streamed
@@ -3054,7 +3057,10 @@ function takeLeft(run: Run): Pushed[] {
       : unreadFirst
         ? (run.waited ?? [])
         : [];
-  const left = [...first, ...run.inbox.left(run.firstUuid ?? undefined)];
+  // The own loop's messages taken between tool calls that no answer followed: out of its session, newest first.
+  const taken = run.loopTaken?.splice(0) ?? [];
+  if (run.loopMessage?.file) for (const p of [...taken].reverse()) takeBackMessage(run.loopMessage.file, p.text);
+  const left = [...first, ...taken, ...run.inbox.left(run.firstUuid ?? undefined)];
   // Claude Code reads what it still holds while it shuts down, and saves it in the session: it gives these up first.
   if (run.q) {
     const q = run.q as unknown as { cancelAsyncMessage(uuid: string): Promise<boolean> };
@@ -4645,6 +4651,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
         if (!canSteer(run.session.now)) return [];
         const next = run.inbox.takeUnsent();
         for (const p of next) markTaken(task.id, p);
+        (run.loopTaken ??= []).push(...next);
         return next.map((p) => p.text);
       },
       contextWindow: window,
@@ -4676,6 +4683,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       },
       onAnswer: () => {
         run.outcome.read = true; // it read the message
+        run.loopTaken = undefined; // and the ones it took between tool calls
       },
       onUsage: (u) => {
         loopUsage(task, run.fresh || runJobs.has(task.id) ? 'workflow' : 'task', provider)(u);
