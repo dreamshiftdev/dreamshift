@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TSC = path.join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'tsc.cmd' : 'tsc');
+const TSC = path.join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
 const DECLARATION = /\.d\.[mc]?ts$/;
 
 // Cannot find name (2304, 2552 with a suggestion, 2582-2584 with a lib hint), used before its declaration
@@ -75,7 +75,7 @@ export function check(project) {
   if (!fs.existsSync(config)) throw new Error(`js-names: no ${project}`);
   const cwd = needsCopy(path.dirname(config)) ? mirror(parent, dir) : parent;
   try {
-    const run = spawnSync(TSC, ['-p', path.join(dir, path.basename(config)), '--pretty', 'false'], { cwd, encoding: 'utf8', shell: process.platform === 'win32' });
+    const run = spawnSync(process.execPath, [TSC, '-p', path.join(dir, path.basename(config)), '--pretty', 'false'], { cwd, encoding: 'utf8' });
     if (run.error) throw run.error;
     const output = `${run.stdout}\n${run.stderr}`;
     // tsc exits 1 or 2 with errors found; anything else (killed, crashed, not found), or an error that means it
