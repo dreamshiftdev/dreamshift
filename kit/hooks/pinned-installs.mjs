@@ -61,7 +61,8 @@ function packages(words) {
   }
   return out
 }
-const local = p => /^(\.{0,2}\/|~|file:|git\+|https?:|github:|link:|workspace:)/.test(p) || /\.(tgz|tar\.gz|whl|zip)$/.test(p)
+// The folder itself is local too: `npm install . -g` (npm's own way to try a package), `pip install ".[dev]"`.
+const local = p => /^(\.{0,2}\/|~|file:|git\+|https?:|github:|link:|workspace:)/.test(p) || /^\.\.?(\[[^\]]*\])?$/.test(p) || /\.(tgz|tar\.gz|whl|zip)$/.test(p)
 const npmName = p => p.replace(/@[^@/]+$/, '')
 const npmVersion = p => (/^(@[^/]+\/)?[^@]+@(.+)$/.exec(p) ?? [])[2] ?? null
 const exact = v => !!v && /^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(v)
@@ -178,7 +179,7 @@ export function check(call) {
       const from = optionValues(words, ['--from'])
       const list = [...(from.length ? from : firstOnly ? packages(words).slice(0, 1) : packages(words)), ...optionValues(words, ['--with'], true)]
       for (const p of list) {
-        if (local(p) || p === '.') continue
+        if (local(p)) continue
         const s = pySplit(p.replace(/^['"]|['"]$/g, ''))
         if (!s.version) loose.push(`${label} ${p}`)
         else pinned.push({ eco: 'pypi', name: s.name, version: s.version })
