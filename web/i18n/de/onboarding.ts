@@ -713,8 +713,8 @@ export const DE_ONBOARDING: Record<string, string> = {
   'iPhone: point the Camera at it, it opens the App Store.': 'iPhone: Kamera draufhalten, sie öffnet den App Store.',
   'Open in the App Store': 'Im App Store öffnen',
   'Or try the beta on TestFlight': 'Oder die Beta auf TestFlight testen',
-  'Android: Google Play is coming soon; until then, build it yourself.': 'Android: Google Play kommt bald; bis dahin baust du sie selbst.',
-  'How to build the Android app': 'So baust du die Android-App',
+  'Android: open in Google Play': 'Android: in Google Play öffnen',
+  'Or try the Android beta': 'Oder die Android-Beta ausprobieren',
   "On the app's start screen: one scan connects and pairs.": 'Auf dem Startbildschirm der App: Ein Scan verbindet und koppelt.',
   // Computer use on a server: the person's computer (server/setupitems.ts serverCuaState)
   "Computer use on your computer (Cua Driver)": "Computersteuerung auf deinem Computer (Cua Driver)",

@@ -1103,8 +1103,8 @@ export const ES_ONBOARDING: Record<string, string> = {
   "iPhone: point the Camera at it, it opens the App Store.": "iPhone: apunta con la Cámara y abrirá la App Store.",
   "Open in the App Store": "Abrir en la App Store",
   "Or try the beta on TestFlight": "O prueba la beta en TestFlight",
-  "Android: Google Play is coming soon; until then, build it yourself.": "Android: Google Play llegará pronto; hasta entonces, compílala tú mismo.",
-  "How to build the Android app": "Cómo compilar la app de Android",
+  "Android: open in Google Play": "Android: abrir en Google Play",
+  "Or try the Android beta": "O prueba la beta de Android",
   // "Connect using phone" (web/ServerWizard.tsx invite screen)
   "Show a new code": "Mostrar un código nuevo",
   "QR code to connect this computer from your phone": "Código QR para conectar este ordenador desde tu teléfono",

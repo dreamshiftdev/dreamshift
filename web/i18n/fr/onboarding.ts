@@ -1093,8 +1093,8 @@ export const FR_ONBOARDING: Record<string, string> = {
   "iPhone: point the Camera at it, it opens the App Store.": "iPhone : pointez l’Appareil photo dessus, il ouvre l’App Store.",
   "Open in the App Store": "Ouvrir dans l’App Store",
   "Or try the beta on TestFlight": "Ou essayez la bêta sur TestFlight",
-  "Android: Google Play is coming soon; until then, build it yourself.": "Android : Google Play arrive bientôt ; d’ici là, compilez-la vous-même.",
-  "How to build the Android app": "Comment compiler l’app Android",
+  "Android: open in Google Play": "Android : ouvrir dans Google Play",
+  "Or try the Android beta": "Ou essayez la bêta Android",
   "Show phone invite link": "Afficher le lien d’invitation du téléphone",
   "The phone app needs a Dreamshift server": "L’app téléphone nécessite un serveur Dreamshift",
   // "Connect using phone" (web/ServerWizard.tsx invite screen)
