@@ -19,6 +19,13 @@ export const demoHere = (protocol: string) => protocol === 'taskdesk-app:';
 
 /** Whether this page runs the demo (web/demo.tsx marks <html class="demo"> before the app starts). */
 export const inDemo = () => typeof document !== 'undefined' && document.documentElement.classList.contains('demo');
+/** The demo page's address with the language picked in it: there the pick outlives a reload and never reaches what the
+ *  real app keeps on this device. */
+export function demoIn(href: string, lang: string): string {
+  const url = new URL(href);
+  url.searchParams.set('lang', lang);
+  return url.href;
+}
 /** The demo page asks to be left (⌘K "Leave the demo"); web/demo.tsx listens. */
 export const LEAVE_DEMO_EVENT = 'taskdesk:leave-demo';
 

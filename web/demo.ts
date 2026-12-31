@@ -6,7 +6,7 @@
 // (tested in demo.test.ts); web/demomode.ts puts them between the app and the network.
 import { chatWentOn, type ChatLike } from '../shared/items/chatwenton.ts';
 import data from './demo.json' with { type: 'json' };
-import { t as tr } from './i18n.ts';
+import { t as tr, translate, type Lang } from './i18n.ts';
 import { matches } from './search.ts';
 import { clip } from '../shared/text/clip.ts';
 import { cleanLabel, groupKeyFor, isGroupKey } from './issues.ts';
@@ -127,6 +127,14 @@ export function localize(d: DemoData = data, say: (s: string) => string = (s) =>
     return v;
   };
   return walk(d) as DemoData;
+}
+
+/** The running demo in another language, picked while it is open: the sample words `localize` gave it change, what the
+ *  person did and typed stays. */
+export function relocalize(s: DemoState, from: Lang, to: Lang): DemoState {
+  const words = new Map<string, string>();
+  localize(data, (w) => (words.set(translate(from, w), translate(to, w)), w));
+  return localize({ ...s, i18n: data.i18n } as unknown as DemoData, (w) => words.get(w) ?? w) as unknown as DemoState;
 }
 
 /** The demo as it starts: the sample tasks of web/demo.json, fresh each time it is opened. */
