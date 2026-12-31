@@ -191,9 +191,10 @@ function hourAfterPart(clock: NonNullable<ReturnType<typeof readClock>>, partHou
   if (partHour < 18) return h;
   // Midnight ends the evening: "tonight at 12", "tonight 12am" and "tomorrow night 0:30" are the 0:00 or 0:30 after it.
   if (h === 0 || (h === 12 && free)) return 24;
-  // A bare hour still before the evening is the small hours after that night: "tonight 1" is 1:00 after tonight (25),
-  // not 13:00; "tomorrow night 7" stays 19:00.
-  if (free && clock.hour < 12 && h < 18) return h + 12;
+  // A bare hour that would land before 18:00 and more than an hour before the part starts is the small hours after that
+  // night: "tonight 1" is 1:00 after tonight (25), not 13:00, and so is "nachts 5". "friday evening 5" stays 17:00 (an
+  // hour before the evening), "tomorrow night 7" 19:00.
+  if (free && clock.hour < 12 && h < Math.min(18, partHour - 1)) return clock.hour + 24;
   // 1 to 5 am after an evening is that night's small hours too ("friday evening 1am" is the Saturday 1:00); 6 am and
   // later stay that day's morning ("tomorrow evening at 8am" is 8:00 tomorrow).
   if (clock.am && h >= 1 && h <= 5) return h + 24;
