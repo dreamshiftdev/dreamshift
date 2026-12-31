@@ -22,6 +22,21 @@ export function pickOn(page: AskPage, s: PageState, i: number): PageState {
   return { ...s, picked: s.picked.includes(i) ? s.picked.filter((x) => x !== i) : [...s.picked, i].sort((a, b) => a - b), skipped: false };
 }
 
+export type OtherTarget = "set" | "clear" | "keep";
+
+/** Applies option `i` on a page and returns whether the reply box target should be set, cleared or kept. */
+export function pickPage(page: AskPage, s: PageState, i: number): { state: PageState; target: OtherTarget } {
+  const state = pickOn(page, s, i);
+  const target: OtherTarget = state.other === null ? "clear" : i < 0 ? "set" : "keep";
+  return { state, target };
+}
+
+/** Moves to question `to` within `count` pages and reports whether the active page changed. */
+export function stepPage(at: number, to: number, count: number): { at: number; moved: boolean } {
+  const next = Math.min(Math.max(0, count - 1), Math.max(0, to));
+  return { at: next, moved: next !== at };
+}
+
 /** A page counts as answered when it has a pick, a written Other, or was skipped. */
 export const answered = (s: PageState) => s.skipped || s.picked.length > 0 || !!s.other?.trim();
 

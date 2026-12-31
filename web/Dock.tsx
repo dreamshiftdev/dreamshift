@@ -12,7 +12,7 @@ import { isTyping } from "./typing.ts";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
-import { answerText, answered, emptyPage, pagesOf, pickOn, type PageState } from "./multiask.ts";
+import { answerText, answered, emptyPage, pagesOf, pickPage, stepPage, type PageState } from "./multiask.ts";
 import { loadCardDraft, saveCardDraft } from "./carddraft.ts";
 import { ariaKeys, modKey } from "./keys.ts";
 import { useOwns } from "./chatowner.ts";
@@ -390,7 +390,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
             {multi && <PicksBar count={picks.picked.length} keys={on} onSend={picks.send} onClear={picks.clear} what="options" />}
           </div>
         )}
-        {paged && <DockPages task={task.id} ask={ask} cmds={cmds} onRunCmd={(k) => pick(k)} onSend={(reply) => p.onAnswer(withFields(reply), ask.id)} />}
+        {paged && <DockPages key={ask.id} task={task.id} ask={ask} cmds={cmds} onRunCmd={(k) => pick(k)} onSend={(reply) => p.onAnswer(withFields(reply), ask.id)} />}
         {reminds.length > 0 && <RemindChips task={task} items={reminds.map(({ o, i }) => ({ at: o.at!, label: o.label, reply: o.reply, from: { askId: ask.id, option: i } }))} onRemind={p.onRemind} />}
         <LinkChips links={extraLinks(ask.links, ask.question, ask.context)} />
       </div>
@@ -588,14 +588,26 @@ function DockPages({ task, ask, cmds, onRunCmd, onSend }: { task: string; ask: A
   const last = at === pages.length - 1;
   const statesRef = useRef(states);
   statesRef.current = states;
+  const atRef = useRef(at);
+  atRef.current = at;
   // Submit sends once: a second ⌘↵ or click while the card is still on screen must not send the answers again.
   const [sent, setSent] = useState(false);
   const sentRef = useRef(false);
-  const go = (to: number) => setAt(Math.min(pages.length - 1, Math.max(0, to)));
+  const clearOtherTarget = () => {
+    const cur = cardTarget(task);
+    if (cur?.card === ask.id && cur.field === undefined) clearCardTarget(task, ask.id);
+  };
+  const go = (to: number) => {
+    const nextPage = stepPage(atRef.current, to, pages.length);
+    if (nextPage.moved) clearOtherTarget();
+    atRef.current = nextPage.at;
+    setAt(nextPage.at);
+  };
   /** Moves on from page `from` with its state `s`; on the last page the answers go out together. */
   const finish = (from: number, s: PageState) => {
     if (sentRef.current) return;
     const all = statesRef.current.map((x, i) => (i === from ? s : x));
+    statesRef.current = all;
     setStates(all);
     if (from < pages.length - 1) return go(from + 1);
     sentRef.current = true;
@@ -603,7 +615,7 @@ function DockPages({ task, ask, cmds, onRunCmd, onSend }: { task: string; ask: A
     clearCardTarget(task, ask.id);
     onSend(answerText(pages, all));
   };
-  const next = (skip = false) => finish(at, skip ? { ...emptyPage(), skipped: true } : st);
+  const next = (skip = false) => finish(atRef.current, skip ? { ...emptyPage(), skipped: true } : (statesRef.current[atRef.current] ?? emptyPage()));
   // Other: the own answer is typed in the chat's reply box (cardtarget.ts); ↵ there writes it here and moves on.
   const writeOther = (n: number) =>
     setCardTarget({
@@ -617,18 +629,27 @@ function DockPages({ task, ask, cmds, onRunCmd, onSend }: { task: string; ask: A
     });
   // From the newest state: two quick picks in a row must both count.
   const choose = (i: number) => {
-    const s = pickOn(page, st, i);
-    setStates((all) => all.map((x, k) => (k === at ? pickOn(page, x, i) : x)));
-    if (i < 0 && s.other !== null) writeOther(at);
-    else if (i < 0) clearCardTarget(task, ask.id);
+    const curAt = atRef.current;
+    const curPage = pages[curAt];
+    if (!curPage) return;
+    const { state: s, target } = pickPage(curPage, statesRef.current[curAt] ?? emptyPage(), i);
+    const all = statesRef.current.map((x, k) => (k === curAt ? s : x));
+    statesRef.current = all;
+    setStates(all);
+    if (target === "set") writeOther(curAt);
+    else if (target === "clear") clearOtherTarget();
   };
   const nextRef = useRef(next);
   nextRef.current = next;
+  const goRef = useRef(go);
+  goRef.current = go;
   useDockKey(true, (n) => {
     if (n <= cmds) return onRunCmd(n - 1);
     const k = n - cmds - 1;
-    if (k < page.options.length) choose(k);
-    else if (k === page.options.length) choose(-1);
+    const curPage = pages[atRef.current];
+    if (!curPage) return;
+    if (k < curPage.options.length) choose(k);
+    else if (k === curPage.options.length) choose(-1);
   });
   // ⌘↵ (Ctrl+↵): Next, or Submit on the last page. Not while the reply box holds text (↵ sends that).
   const mineQ = useOwns();
@@ -651,11 +672,11 @@ function DockPages({ task, ask, cmds, onRunCmd, onSend }: { task: string; ask: A
       if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e) || !mineQ()) return;
       if (!root.current?.getClientRects().length || document.activeElement?.closest("[role=radiogroup], .rp-tabs")) return;
       e.preventDefault();
-      setAt((a) => Math.min(pages.length - 1, Math.max(0, a + (e.key === "ArrowRight" ? 1 : -1))));
+      goRef.current(atRef.current + (e.key === "ArrowRight" ? 1 : -1));
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, [pages.length]);
+  }, []);
   useEffect(() => () => clearCardTarget(task, ask.id), [task, ask.id]);
   const ok = answered(st);
   const num = (k: number) => cmds + k + 1;
