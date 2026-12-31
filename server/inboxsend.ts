@@ -194,7 +194,10 @@ function holdThread(person: string | null, item: OutItem, t: InboxThread) {
   // A forward does not use the draft and does not archive the conversation.
   if (item.body.mode !== 'forward') {
     if (t.draft && t.draft.state !== 'sending') fields.draft = null;
-    Object.assign(fields, { state: 'done', unread: false, snoozeUntil: null });
+    // Restoring a cancelled send must not archive mail that arrived after the reply was written.
+    if (item.upTo === undefined || answersUpTo(t) <= item.upTo) {
+      Object.assign(fields, { state: 'done', unread: false, snoozeUntil: null });
+    }
   }
   if (!Object.keys(fields).length) return;
   const before = { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil };
