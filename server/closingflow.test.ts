@@ -63,6 +63,7 @@ after(() => {
 let busy = true;
 placement.placementDeps.load = () => ({ cpus: 8, cpuPct5: busy ? 95 : 10, memAvailableMb: 16_000, memTotalMb: 32_000, psiFull60: 0 });
 placement.placementDeps.folder = async () => ({ git: true, origin: true, changed: 0, ahead: 0, upstream: true });
+placement.placementDeps.browser = async () => false; // the small model: no browser work here
 placement.LIMITS.macMemMb = 0; // the test machine's load must not decide
 placement.LIMITS.macMemPct = 101;
 placement.LIMITS.macCpuPct = 101;

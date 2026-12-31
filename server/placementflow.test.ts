@@ -63,6 +63,14 @@ after(() => {
 let busy = true;
 placement.placementDeps.load = () => ({ cpus: 8, cpuPct5: busy ? 95 : 10, memAvailableMb: 16_000, memTotalMb: 32_000, psiFull60: 0 });
 placement.placementDeps.folder = async () => ({ git: true, origin: true, changed: 0, ahead: 0, upstream: true });
+// The small model's answer to "does it need the server browser" (BROWSER_SYSTEM), for the requests below; every
+// question is kept, to see when it is asked at all.
+const BROWSER_WORK = ['Sign in to the dashboard', 'Buche einen Tisch für zwei', 'Melde dich im Portal an', 'Inicia sesión en el portal', 'Réserve une table pour deux'];
+const asked: string[] = [];
+placement.placementDeps.browser = async (t, text) => {
+  asked.push(text);
+  return BROWSER_WORK.some((w) => `${t.prompt}\n${text}`.includes(w));
+};
 placement.LIMITS.macMemMb = 0; // the test machine's load must not decide
 placement.LIMITS.macMemPct = 101;
 placement.LIMITS.macCpuPct = 101;
@@ -361,10 +369,36 @@ test('a server with room keeps it; a task that needs the server stays', async ()
   runner.stop(b.id);
 });
 
+test('browser work in any language stays on the server; the model is asked only when the turn would leave it (#7062)', async () => {
+  busy = false;
+  asked.length = 0;
+  const idle = newTask('Inicia sesión en el portal');
+  void say(idle.id, idle.prompt);
+  await until('turn started', () => texts(idle.id).length > 1);
+  runner.stop(idle.id);
+  assert.deepEqual(asked, [], 'a server with room: no question');
+  busy = true;
+  for (const prompt of ['Buche einen Tisch für zwei', 'Melde dich im Portal an', 'Inicia sesión en el portal', 'Réserve une table pour deux']) {
+    const t = newTask(prompt);
+    void say(t.id, t.prompt);
+    await until('turn started', () => texts(t.id).length > 1);
+    assert.equal(store.getTask(t.id)?.place, undefined, prompt);
+    assert.ok(store.getEvents(t.id).some((e) => e.kind === 'activity' && /Stays on .*: it may need the server browser/.test(e.text)), prompt);
+    runner.stop(t.id);
+  }
+  assert.equal(asked.length, 4);
+  // An ordinary task in Spanish goes.
+  const go = newTask('Arregla la prueba que falla');
+  void say(go.id, go.prompt);
+  await until('moved to the computer', () => store.getTask(go.id)?.place === 'my-mac');
+  runner.stop(go.id);
+});
+
 test('computer offline: the task waits, later messages go along, it starts there when the computer connects', async () => {
   agent.stopMacAgent();
   await until('offline', () => !mc.macConnected('ann'));
   const t = newTask();
+  const before = asked.length;
   await say(t.id, t.prompt);
   const w = store.getTask(t.id)!;
   assert.ok(w.placeWait, 'waiting for room');
@@ -381,6 +415,7 @@ test('computer offline: the task waits, later messages go along, it starts there
   await runner.retryPlaceWaits();
   await until('started on the computer', () => store.getTask(t.id)?.place === 'my-mac');
   assert.equal(store.getTask(t.id)?.placeWait ?? null, null);
+  assert.equal(asked.length, before + 2, 'the small model is asked once per request, not again at each retry');
   runner.stop(t.id);
 });
 

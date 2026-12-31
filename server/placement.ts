@@ -23,6 +23,10 @@ import { prepareMacFolder } from './macplace.ts';
 import { touchedOf } from './closing.ts';
 
 import { type UseMac, useMacOf } from './settings.ts';
+import { askSmall } from './runner.ts';
+import { within } from './folderpick.ts';
+import { firstJsonObject } from './modeljson.ts';
+import { clip } from '../web/imagerefs.ts';
 export { type UseMac, useMacOf };
 
 export const LIMITS = {
@@ -105,15 +109,43 @@ export type Checkout = { dir: string; files: number; folder: Folder | null };
 export type Work = { checkouts: Checkout[]; browser: boolean; holdsRepos: boolean };
 export const NO_WORK: Work = { checkouts: [], browser: false, holdsRepos: false };
 
-// Browser work: the server browser has the person's sign-ins, logins from the password manager, the live view. The
-// first prompt and the new message count, in English and German. `\b` does not know umlauts, so the word edges are
-// letters and digits of any script (`u` flag). A session that already used the server browser stays (`Work.browser`).
-const BROWSER = /(?<![\p{L}\p{N}_])(server browser|live ?view|browser|log ?into|logging in(?:to)?|logged in(?:to)?|log ?in|sign ?into|signing in(?:to)?|signed in(?:to)?|sign ?in|website|web ?site|webseite|dashboard|passkey|2fa|captcha|login_fill|login_otp|sms code|checkout|order|book a|anmelden|anmeldung|einloggen|bestellen|bestellung|buchen|buchung|kaufen|passwort)(?![\p{L}\p{N}_])/iu;
+// Browser work: the server browser has the person's sign-ins, logins from the password manager, the live view. A small
+// model reads the first prompt and the new message, in any language (#7062: a word list knew only English and German
+// nouns), and only when the turn would go to the computer (`placeDecision` in runner.ts). A session that already used
+// the server browser stays (`Work.browser`).
+export const BROWSER_NEED = 'it may need the server browser';
+export const BROWSER_SYSTEM = `You decide whether a request to a coding agent needs a web browser with the person's own sign-ins: opening or using a browser at all, signing in or logging in somewhere, booking, ordering or buying something, filling in or sending a form on a website, looking at or clicking through a website or dashboard, a passkey, a 2FA or SMS code, a captcha. Writing or fixing code, git, tests, reading files, and code that only talks to a website or API do not count, also when the code is about logins, orders or bookings. The request can be in any language.
+Reply with JSON only: {"browser": true} or {"browser": false}`;
+
+/** The question for the small model: the chat's first prompt and the new message. */
+export const browserPrompt = (prompt: string, text: string) => `The request:\n${clip(prompt, 3000)}${text && text !== prompt ? `\n\nThe new message:\n${clip(text, 2000)}` : ''}`;
+
+/** The model's answer: true or false; null when it gave none (the placement then decides without it). */
+export function browserAnswer(out: string): boolean | null {
+  const j = firstJsonObject(out, (o) => 'browser' in o);
+  return typeof j?.browser === 'boolean' ? j.browser : null;
+}
+
+// The last answer per task, for the same request: a turn that waits for room is placed again every 20 s and asks once.
+const asked = new Map<string, { key: string; need: boolean | null }>();
+
+/** Whether this turn needs the server browser: the small model (`placementDeps.browser`), once per request. */
+export async function browserNeed(task: Task, text: string): Promise<boolean> {
+  const key = browserPrompt(task.prompt, text);
+  const hit = asked.get(task.id);
+  if (hit?.key === key) return hit.need === true;
+  const need = await placementDeps.browser(task, text);
+  asked.delete(task.id);
+  asked.set(task.id, { key, need });
+  if (asked.size > 500) asked.delete(asked.keys().next().value!);
+  return need === true;
+}
+
 const pending = (f: Folder) => f.changed > 0 || f.ahead > 0 || !f.upstream;
 
 /** Why this task must run on the server, in words; null when it may go to the computer. `notReady`: why its agent
  *  cannot run on the computer (not installed or signed in there, agentready.ts), null when it can or nobody knows. */
-export function serverNeed(t: Pick<Task, 'workflow' | 'bot' | 'channel' | 'incognito' | 'systemFix' | 'sessionId' | 'prompt' | 'freshRun'>, folder: Folder, engineOk: boolean, text = '', work: Work = NO_WORK, notReady: string | null = null): string | null {
+export function serverNeed(t: Pick<Task, 'workflow' | 'bot' | 'channel' | 'incognito' | 'systemFix' | 'sessionId' | 'freshRun'>, folder: Folder, engineOk: boolean, work: Work = NO_WORK, notReady: string | null = null): string | null {
   if (t.incognito) return 'an incognito chat stays on the server';
   if (t.bot) return 'a Bot stays on the server';
   if (t.channel) return 'the chat stays on the server';
@@ -121,7 +153,6 @@ export function serverNeed(t: Pick<Task, 'workflow' | 'bot' | 'channel' | 'incog
   if (t.systemFix) return 'it works on the server itself';
   if (!engineOk) return 'its model runs only on the server';
   if (notReady) return notReady.replace(/\.$/, '');
-  if (BROWSER.test(`${t.prompt}\n${text}`)) return 'it may need the server browser';
   if (t.sessionId && work.browser) return 'it works in the server browser';
   // A folder that is no repository but holds some (like ~/Source): the computer has the same folder (or gets an empty
   // one) and the agent clones or adds worktrees there. Else the computer could not get its files.
@@ -298,6 +329,10 @@ export const placementDeps = {
   work: (person: string | null, task: Pick<Task, 'cwd' | 'sessionId'>, folder: Folder, events: WorkEvent[]) => workOf(person, task, folder, events),
   /** The task's folder on the computer (cloned there when missing): a turn goes there only once this worked. */
   macFolder: (person: string | null, taskId: string, cwd: string, log: (text: string) => void) => prepareMacFolder(person, taskId, cwd, log),
+  /** Whether the turn needs the server browser (BROWSER_SYSTEM): the small model as the task's owner, at most 25 s;
+   *  null without an answer. */
+  browser: (task: Task, text: string): Promise<boolean | null> =>
+    within(askSmall(BROWSER_SYSTEM, browserPrompt(task.prompt, text), task).then(browserAnswer), 25_000, null).catch(() => null),
 };
 
 /** The line in the chat while a task waits. */
