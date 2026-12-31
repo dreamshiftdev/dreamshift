@@ -303,12 +303,14 @@ async function setInputValue(page, selector, value) {
 }
 
 async function uiFillFields(page, values, shotFile) {
-  // A form's fields can be typed into directly (the first one is focused when the card comes in, the mic sits on its
-  // right) and the chat's reply box writes to the same value: the first field is typed in the field itself, the others
+  // A form's fields can be typed into directly (a click on a row focuses its field; none takes the focus by itself, so
+  // J/K keep moving through the chats; the mic sits on its right) and the chat's reply box writes to the same value: the first field is typed in the field itself, the others
   // in the reply box, which points at one field at a time. Enter stores the value and moves on; after the last field a
   // card without options sends by itself.
   await waitUntil(() => page.eval(() => !!document.querySelector('.dock-card.ask .card-fields')), 'card form fields');
   await waitUntil(() => page.eval(() => document.querySelectorAll('.dock-card.ask .card-field-row .card-field-input').length > 0 && document.querySelectorAll('.dock-card.ask .card-field-row .voice-mic').length > 0), 'form fields with input and mic');
+  await sleep(300);
+  if (await page.eval(() => !!document.activeElement?.classList.contains('card-field-input'))) throw new Error('a form field took the focus by itself when the card came in');
   for (let i = 0; i < values.length; i++) {
     if (i === 0) {
       // The first empty field takes the focus only when nobody types elsewhere (an earlier scenario may have left the
