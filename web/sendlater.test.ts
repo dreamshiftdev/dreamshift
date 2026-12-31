@@ -2,7 +2,7 @@
 // reminders that end on a reply.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, replyComposeOf, restoreOnScheduleUndo, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, mailSnapshotOf, replySnapshotOf, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
+import { canEditScheduled, cancelInFlight, cleanRemind, cleanSendAt, cleanZone, DAY, dueSends, followUpStep, givenBackText, HOUR, LATE_MAX, noReplyFirst, noReplyIds, partsIn, pruneItems, remindAt, replyComposeOf, restoreOnScheduleUndo, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, mailSnapshotOf, replySnapshotOf, tooLate, undoSecondsOf, zonedTime, type FollowUp, type OutItem } from "./sendlater.ts";
 
 const item = (over: Partial<OutItem>): OutItem => ({ id: "k1234567", kind: "reply", thread: "t1", source: "s1", body: { text: "hi" }, createdAt: 0, sendAt: 10_000, undo: true, state: "waiting", ...over });
 
@@ -220,6 +220,16 @@ test("editing a saved forward keeps the attachment selection, including none", (
   const body = { mode: "forward" as const, msg: "original-message", to: "reader@example.com" };
   assert.deepEqual(replyComposeOf({ ...body, files: [0] }).files, [0]);
   assert.deepEqual(replyComposeOf({ ...body, files: [] }).files, []);
+});
+
+test("Edit of scheduled mail needs an empty New mail draft slot, even after cancellation", () => {
+  const mail = item({ kind: "compose", thread: undefined, undo: false });
+  const draft = () => '{"text":"Another mail"}';
+  assert.equal(canEditScheduled(mail, draft), false);
+  assert.equal(canEditScheduled(mail, () => null), true);
+  assert.equal(canEditScheduled({ ...mail, state: "cancelled" }, draft), false);
+  assert.equal(canEditScheduled(item({ undo: false }), draft), true);
+  assert.equal(canEditScheduled(mail, () => { throw new Error("Storage unavailable"); }), false);
 });
 
 test("Undo of Send later gives a new mail back without replacing a newer draft", () => {
