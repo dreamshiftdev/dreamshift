@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { chatWentOn } from "../shared/items/chatwenton.ts";
-import { makeHistory, quiet, quote, record, recordCant, history, samePick, undoable, undoLast, undoNewChat, UNDO_MAX } from "./undo.ts";
+import { makeHistory, quiet, quote, record, recordCant, history, pickSetting, samePick, undoable, undoLast, undoNewChat, UNDO_MAX } from "./undo.ts";
 import { FORKED_FROM, forkedFromNote } from "../shared/items/noteitem.ts";
 import { clip } from "../shared/text/clip.ts";
 
@@ -130,4 +130,30 @@ test("undo: a setting picked with the value it has already records no step (same
   assert.equal(samePick({ repair: true }, { repair: true }), true);
   assert.equal(samePick({ nightly: false }, { nightly: true }), false);
   assert.equal(samePick(null, { nightly: true }), false, "nothing known yet: send it");
+});
+
+test("undo: a picked setting is one step, and Z puts the value before back (pickSetting)", async () => {
+  history.clear();
+  let shown = "simple";
+  const saved: string[] = [];
+  const pick = (v: string, fails = false) => pickSetting(`Style ${v}`, shown, v, (x) => (shown = x), async (x) => {
+    if (fails) throw new Error("offline");
+    saved.push(x);
+  });
+  record("An older change", () => assert.fail("Z took back the older change"));
+  assert.equal(await pick("advanced"), true);
+  assert.equal((await undoLast()).ok, true);
+  assert.deepEqual([shown, saved], ["simple", ["advanced", "simple"]]);
+  // The value it has already, or a failed save: no step.
+  assert.equal(await pick("simple"), false);
+  await assert.rejects(pick("advanced", true), /offline/);
+  assert.deepEqual([shown, history.size()], ["simple", 1]);
+  history.clear();
+});
+
+test("undo: every pick of a to-do setting records its step", () => {
+  for (const f of ["TodoSettings.tsx", "Issues.tsx"]) {
+    const bare = readFileSync(new URL(f, import.meta.url), "utf8").split("\n").filter((l) => l.includes("api.saveSettings(") && !l.includes("pickSetting("));
+    assert.deepEqual(bare, [], f);
+  }
 });
