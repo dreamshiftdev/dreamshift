@@ -593,6 +593,7 @@ export function quotedText(raw: WAMessage['message']): string | undefined {
     msg.audioMessage?.contextInfo?.quotedMessage ??
     msg.imageMessage?.contextInfo?.quotedMessage ??
     msg.videoMessage?.contextInfo?.quotedMessage ??
+    msg.ptvMessage?.contextInfo?.quotedMessage ??
     msg.documentMessage?.contextInfo?.quotedMessage ??
     msg.stickerMessage?.contextInfo?.quotedMessage;
   const q = quoted ? inner(quoted) : null;
@@ -651,7 +652,8 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage, told:
   const quoted = quotedText(m.message);
   let audio: Buffer | undefined;
   const files: string[] = [];
-  const media = msg.audioMessage ?? msg.imageMessage ?? msg.videoMessage ?? msg.documentMessage ?? msg.stickerMessage;
+  // ptvMessage: a round video message.
+  const media = msg.audioMessage ?? msg.imageMessage ?? msg.videoMessage ?? msg.ptvMessage ?? msg.documentMessage ?? msg.stickerMessage;
   // A file that does not download (or is over maxFile, left on WhatsApp's servers) never takes the message and its
   // caption with it.
   let lost: InMsg['lostFile'] = overMaxFile(whatsappChannel, Number((media as { fileLength?: unknown } | undefined)?.fileLength ?? 0)) ? 'big' : false;

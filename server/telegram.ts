@@ -183,6 +183,8 @@ type TgMsg = {
   photo?: (TgFile & { width: number })[];
   document?: TgFile;
   video?: TgFile;
+  /** A round video message; it comes without a caption. */
+  video_note?: TgFile;
   reply_to_message?: TgMsg;
 };
 type TgUpdate = { update_id: number; message?: TgMsg; callback_query?: { id: string; from: TgUser; data?: string; message?: TgMsg } };
@@ -303,7 +305,7 @@ async function update(person: string | null, token: string, u: TgUpdate) {
   for (const [f, name] of [
     [photo, `telegram-${m.message_id}.jpg`],
     [m.document, m.document?.file_name ?? 'telegram-file'],
-    [m.video, `telegram-${m.message_id}.mp4`],
+    [m.video ?? m.video_note, `telegram-${m.message_id}.mp4`],
   ] as const) {
     const data = f && (await load(f));
     if (data) got.push(saveFile(data, name, 'tg', person));

@@ -312,6 +312,25 @@ test('the own WhatsApp number is refused as the linked one', async () => {
   }
 });
 
+test('a round video message is read like a video (#9172)', async () => {
+  wa.setAllow({ person: 'hana', actor: { kind: 'person', person: 'hana' } }, ['+1 555 0100']);
+  const fake = fakeBaileys('15550188');
+  wa.setBaileysForTest(fake.mock as never);
+  try {
+    const linking = wa.link('hana');
+    await until('the socket listens', () => fake.handlers['messages.upsert']);
+    fake.handlers['connection.update']({ qr: 'qr-data' });
+    await linking;
+    fake.handlers['connection.update']({ connection: 'open' });
+    const message = { ptvMessage: { mimetype: 'video/mp4', fileLength: 150_000_000 } };
+    fake.handlers['messages.upsert']({ type: 'notify', messages: [{ key: { id: 'round', remoteJid: '15550100@s.whatsapp.net', fromMe: false }, message, messageTimestamp: Math.floor(Date.now() / 1000) }] });
+    await until('the file limit is said', () => fake.sent.some((t) => /up to 100 MB/.test(t)));
+  } finally {
+    await wa.unlink('hana');
+    wa.setBaileysForTest(null);
+  }
+});
+
 test('while linking, the status has the code as text and, for older apps, as a QR image', async () => {
   const fake = fakeBaileys('15550199');
   wa.setBaileysForTest(fake.mock as never);

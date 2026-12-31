@@ -111,6 +111,14 @@ test('a file over 20 MB is said so, and its caption still counts', async () => {
   await until('both replies sent', () => sent(/up to 20 MB/) && sent(/fresh chat/), 3000);
 });
 
+test('a round video message is read like a video (#9172)', async () => {
+  calls.length = 0;
+  const round = msg(1001, '');
+  Object.assign(round.message, { text: undefined, video_note: { file_id: 'n', file_size: 30_000_000 } });
+  queue.push(round);
+  await until('the file limit is said', () => calls.some((c) => c.method === 'sendMessage' && /up to 20 MB/.test(String(c.body.text))), 3000);
+});
+
 const upload = (name: string) => {
   const f = path.join(dir, 'data', 'uploads', name);
   fs.mkdirSync(path.dirname(f), { recursive: true });
