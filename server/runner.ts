@@ -47,7 +47,7 @@ import { ASKED_UP, clampEffort, earlyCheckDue, earlyPrompt, earlySystem, failSaf
 import type { RouteMode, RoutePick } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { streamedLine, type Streamed } from './streamed.ts';
-import { afterRun, doneBackToWorkflows, FAIL_PAUSE, gateDecision, gateFailure, gateResult, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
+import { afterRun, doneBackToWorkflows, FAIL_PAUSE, gateDecision, gateFailure, gateResult, isFailedEnd, isQuietEnd, jobConnectors, jobEnded, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { commandText, isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { movesOn } from '../web/dock.ts';
@@ -9222,6 +9222,7 @@ export function tick() {
   fireReminders(now);
   // A takeover that waited for a turn whose end never came (a placement that failed, a restart): it moves now.
   for (const t of listTasks()) if (t.ownerOffer?.taken && !t.busy) afterTurnHandover(t.id);
+  pauseEndedJobs(now);
   startRepairs(now);
   dropEndedWaits();
   for (const t of listTasks()) {
@@ -9340,6 +9341,17 @@ function waitingYes(taskId: string, job: WorkflowJob): { note: string; launch: L
   return yes.gate === job.gate ? yes : null;
 }
 
+/** A job whose end (`endsAt`) has come pauses, before anything due starts: also after a restart, while its gate runs or
+ *  while a run waits. A run in progress goes on. It counts like a pause by hand (`failures`: 0), so no repair resumes it. */
+function pauseEndedJobs(now: number) {
+  for (const t of listTasks()) {
+    const ended = (t.workflow?.jobs ?? []).filter((j) => jobEnded(j, now) && (!j.paused || j.failures));
+    if (!ended.length) continue;
+    updateTask(t.id, { workflow: { jobs: t.workflow!.jobs.map((j) => (ended.includes(j) ? { ...j, paused: j.paused ?? now, failures: 0 } : j)) } });
+    for (const j of ended) if (!j.paused) activity(t.id, 'schedule', `Paused the schedule ${j.cron}: end reached`);
+  }
+}
+
 /** Kept outputs whose wait ended without a run (2 h passed, a new time from an edit or Resume, Pause, the chat or the
  *  routine deleted): gone, so the map holds only waits that still are. */
 function dropEndedWaits() {
@@ -9366,9 +9378,9 @@ export async function gated(t: Task, job: WorkflowJob, check = runGate, launch =
   const result = await check(job.gate!, t.cwd, owner, t.id, undefined, job.id);
   const now = getTask(t.id);
   const current = now?.workflow?.jobs.find((j) => j.id === job.id);
-  // A pause, deletion or a new gate can land while the old gate is still running: its answer no longer counts. Any other
-  // edit is fine: the run starts with the job as it is now (`current`).
-  if (!now || !current || current.paused || current.gate !== job.gate) return patchJob();
+  // A pause, the job's end, deletion or a new gate can land while the old gate is still running: its answer no longer
+  // counts. Any other edit is fine: the run starts with the job as it is now (`current`).
+  if (!now || !current || current.paused || jobEnded(current) || current.gate !== job.gate) return patchJob();
   // Its place could not be reached (the computer is offline, SSH failed): no run this time and no check counted. A run
   // could not start there either, and a gate that could not look must not start a paid run.
   if (result.unreachable) {
@@ -9517,7 +9529,7 @@ export function startRepairs(now = Date.now(), dispatch = send) {
       if (t.bot?.aiLimit && botAiLimitReached(t, now)) continue;
       const job = t.workflow?.jobs.find((j) => j.id === f.job);
       if (job?.paused && (job.failures ?? 0) < FAIL_PAUSE) {
-        setRepair(person, f.id, 'dropped', 'the job was paused by hand');
+        setRepair(person, f.id, 'dropped', 'the job is paused');
         continue;
       }
       if (f.job && !job) {
