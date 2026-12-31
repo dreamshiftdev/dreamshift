@@ -30,6 +30,8 @@ export const DE_SENDTIME: Record<string, string> = {
   'Remind me if no reply in': 'Erinnern, wenn keine Antwort kommt, in',
   'Edit: the text goes back into the compose': 'Bearbeiten: der Text kommt zurück in den Entwurf',
   'Scheduled send cancelled': 'Geplante Nachricht abgebrochen',
+  "Finish or discard your draft in New mail first. The scheduled send is unchanged.": "Schließe zuerst deinen Entwurf in „Neue Mail“ ab oder verwirf ihn. Der geplante Versand bleibt unverändert.",
+  "A new draft appeared. The scheduled mail was cancelled. Use Undo to schedule it again.": "Es gibt einen neuen Entwurf. Der geplante Versand wurde abgebrochen. Mit „Rückgängig“ kannst du ihn erneut planen.",
   'Cancel the scheduled send; Z brings it back': 'Geplante Nachricht abbrechen; Z holt sie zurück',
   'since your message {when}': 'seit deiner Nachricht {when}',
   'Reminds you {when} if nobody replies': 'Erinnert dich {when}, wenn niemand antwortet',
