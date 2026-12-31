@@ -177,4 +177,4 @@ OpenRouter counts as paid per use. OpenRouter's own cost (`usage.include`) also 
   subagents, skills, a step list (TaskCreate).
 - Hooks: only PreToolUse command hooks (no PostToolUse, UserPromptSubmit, SessionStart, prompt hooks).
 - A turn does not survive a restart of the service in the middle: the next turn resumes the saved session.
-- No UI switch yet: the setting is the API (`loop` on the provider) or `TASKDESK_OWN_LOOP`.
+- Custom endpoints choose Anthropic-compatible or OpenAI-compatible (`loop`) in the add-provider wizard on non-shared servers; the standalone edit form still leaves `loop` to the API (`POST /api/providers/<id>`) or `TASKDESK_OWN_LOOP`.

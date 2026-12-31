@@ -104,4 +104,36 @@ final class ProviderWizardTests: XCTestCase {
         XCTAssertEqual(ProviderModels.customCandidate("my-org/custom-1", catalog: catalog, selected: []), "my-org/custom-1")
         XCTAssertNil(ProviderModels.customCandidate("z-ai/glm-5.4", catalog: catalog, selected: []))
     }
+
+    func testCustomEndpointProtocolAndSharedRestriction() {
+        let custom = sampleEntries[5]
+        // Unconfirmed (default) and shared servers hide the selector and omit loop.
+        XCTAssertFalse(ProviderWizard.fieldsOf("anthropic").contains { $0.id == "protocol" })
+        XCTAssertFalse(ProviderWizard.fieldsOf("anthropic", shared: true).contains { $0.id == "protocol" })
+        XCTAssertEqual(ProviderWizard.initialValues("anthropic", shared: true), ["auth": "key"])
+        let unconfirmed = ProviderWizard.addBody(custom, email: "", values: ["baseUrl": "https://gw.example.com", "protocol": "openai", "auth": "none"])
+        XCTAssertNil(unconfirmed["loop"])
+        let sharedAdd = ProviderWizard.addBody(custom, email: "", values: ["baseUrl": "https://gw.example.com", "protocol": "openai", "auth": "none"], shared: true)
+        XCTAssertNil(sharedAdd["loop"])
+        let sharedUpdate = ProviderWizard.updateBody(custom, email: "", values: ["baseUrl": "https://gw.example.com", "protocol": "openai", "auth": "none"], shared: true)
+        XCTAssertNil(sharedUpdate["loop"])
+
+        // Confirmed non-shared server defaults to Anthropic-compatible and allows OpenAI-compatible opt-in.
+        let proto = ProviderWizard.fieldsOf("anthropic", shared: false).first { $0.id == "protocol" }
+        XCTAssertNotNil(proto)
+        XCTAssertEqual(proto?.initial, "anthropic")
+        XCTAssertEqual(proto?.options.map(\.value), ["anthropic", "openai"])
+        XCTAssertEqual(ProviderWizard.initialValues("anthropic", shared: false), ["protocol": "anthropic", "auth": "key"])
+
+        let defAdd = ProviderWizard.addBody(custom, email: "", values: ["baseUrl": "https://gw.example.com", "protocol": "anthropic", "auth": "none"], shared: false)
+        XCTAssertNil(defAdd["loop"])
+        let openAiAdd = ProviderWizard.addBody(custom, email: "", values: ["baseUrl": "https://gw.example.com", "protocol": "openai", "auth": "none"], shared: false)
+        XCTAssertEqual(openAiAdd["loop"] as? Bool, true)
+
+        // Back/forward update path: switching back to Anthropic-compatible clears loop (loop: false).
+        let openAiUpdate = ProviderWizard.updateBody(custom, email: "", values: ["baseUrl": "https://gw.example.com", "protocol": "openai", "auth": "none"], shared: false)
+        XCTAssertEqual(openAiUpdate["loop"] as? Bool, true)
+        let resetUpdate = ProviderWizard.updateBody(custom, email: "", values: ["baseUrl": "https://gw.example.com", "protocol": "anthropic", "auth": "none"], shared: false)
+        XCTAssertEqual(resetUpdate["loop"] as? Bool, false)
+    }
 }

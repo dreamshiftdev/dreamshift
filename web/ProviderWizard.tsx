@@ -62,7 +62,6 @@ const fallback = (existing: Known[] = []): ProviderCatalog => ({
   admin: false,
   canEdit: true,
   server: false,
-  shared: false,
 });
 
 export type ProviderWizardResult = { provider?: ProviderStatus; checking?: boolean; connected?: boolean; message?: string };
@@ -108,7 +107,7 @@ export function ProviderWizard({ initialKind, initialAgent, existing, onClose, o
       setCatalog(c);
       setProviders(list);
       const start = initialKind ? c.entries.find((e) => e.kind === initialKind && (!initialAgent || e.agent === initialAgent)) : undefined;
-      if (start) choose(start, list);
+      if (start) choose(start, list, c.shared !== false);
     });
     return () => {
       live = false;
@@ -119,11 +118,13 @@ export function ProviderWizard({ initialKind, initialAgent, existing, onClose, o
   const shown = useMemo(() => (catalog ? visibleEntries(catalog.entries, { more, query }) : []), [catalog, more, query]);
   useEffect(() => setActive(0), [query, more]);
 
+  const shared = catalog?.shared !== false;
+
   /** Picks an entry: one already added (one sign-in per person) goes straight to its sign-in. */
-  const choose = (e: CatalogEntry, list = providers) => {
+  const choose = (e: CatalogEntry, list = providers, isShared = shared) => {
     setEntry(e);
     setError(null);
-    setValues(initialValues(e.kind));
+    setValues(initialValues(e.kind, { shared: isShared }));
     setEmail('');
     setCreated(null);
     setCheckingAfterLogin(false);
@@ -139,7 +140,7 @@ export function ProviderWizard({ initialKind, initialAgent, existing, onClose, o
     }
   };
 
-  const problems = entry && step === 'config' ? configProblems(entry.kind, values) : [];
+  const problems = entry && step === 'config' ? configProblems(entry.kind, values, { shared }) : [];
   const forward = async () => {
     if (busy) return;
     if (step === 'provider') return void (shown[active] && choose(shown[active]));
@@ -155,8 +156,8 @@ export function ProviderWizard({ initialKind, initialAgent, existing, onClose, o
     setError(null);
     try {
       const p = created
-        ? await api.updateProvider(created.id, updateBody(entry, email, values))
-        : await api.addProvider(addBody(entry, email, values));
+        ? await api.updateProvider(created.id, updateBody(entry, email, values, { shared }))
+        : await api.addProvider(addBody(entry, email, values, { shared }));
       setCreated(p);
       setProv(p);
       setProvId(p.id);
@@ -300,11 +301,12 @@ export function ProviderWizard({ initialKind, initialAgent, existing, onClose, o
       ) : step === 'config' && entry ? (
         <div className="wiz-body">
           <EntryHead entry={entry} />
-          {fieldsOf(entry.kind).filter((f) => fieldShown(f, values)).map((f, i) =>
+          {fieldsOf(entry.kind, { shared }).filter((f) => fieldShown(f, values)).map((f, i) =>
             f.type === 'select' ? (
               <div key={f.id} className="wiz-field">
                 <span className="wiz-label">{tr(f.label)}</span>
                 <Segmented label={tr(f.label)} value={values[f.id] ?? f.initial ?? ''} onChange={(v) => setValues((x) => ({ ...x, [f.id]: v }))} options={(f.options ?? []).map((o) => ({ value: o.value, label: tr(o.label) }))} />
+                {f.hint && <span className="wiz-hint">{tr(f.hint)}</span>}
               </div>
             ) : (
               <div key={f.id} className="fields">

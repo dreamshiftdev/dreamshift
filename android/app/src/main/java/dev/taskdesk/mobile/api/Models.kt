@@ -724,7 +724,7 @@ data class ChatEvent(
     val admin: Boolean = false,
     val canEdit: Boolean = true,
     val server: Boolean = false,
-    val shared: Boolean = false,
+    val shared: Boolean? = null,
 )
 
 @Serializable data class ProviderSignInState(

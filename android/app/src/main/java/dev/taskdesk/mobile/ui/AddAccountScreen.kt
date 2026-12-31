@@ -3,6 +3,8 @@ package dev.taskdesk.mobile.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -65,7 +69,7 @@ import kotlinx.coroutines.launch
  * OpenRouter, Ollama, LM Studio, Anthropic-compatible endpoints, and ACP agents.
  * `initialKey`: a catalog entry's id (`entryId`) the welcome tour already picked; the wizard opens on its next step.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, connectorsByDefault: Boolean = false, initialKey: String? = null, onChanged: () -> Unit, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -93,6 +97,7 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, connecto
     var error by remember { mutableStateOf<String?>(null) }
     var keyInput by remember { mutableStateOf("") }
     var copiedInstall by remember { mutableStateOf(false) }
+    val isShared = shared || catalog?.shared != false
 
     LaunchedEffect(adds) {
         if (!adds) return@LaunchedEffect
@@ -101,15 +106,16 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, connecto
             existing = it.existing
         }.onFailure {
             error = it.message
-            catalog = ProviderCatalog(shared = shared)
+            catalog = ProviderCatalog(shared = if (shared) true else null)
         }
     }
 
     fun choose(e: CatalogEntry) {
+        val catShared = shared || catalog?.shared != false
         entry = e
         error = null
         note = null
-        values = ProviderWizard.initialValues(e.kind)
+        values = ProviderWizard.initialValues(e.kind, shared = catShared)
         email = ""
         created = null
         prov = null
@@ -142,7 +148,7 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, connecto
         if (busy) return
         if (step == ProviderWizard.Step.IDENTITY && e.kind in listOf("antigravity", "codex") && email.isBlank()) { error = tr("Fill this in."); return }
         if (step == ProviderWizard.Step.CONFIG) {
-            val problems = ProviderWizard.configProblems(e.kind, values)
+            val problems = ProviderWizard.configProblems(e.kind, values, shared = isShared)
             if (problems.isNotEmpty()) { error = problems.first(); return }
         }
         val next = ProviderWizard.nextStep(e, step) ?: return
@@ -157,9 +163,11 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, connecto
         }
         busy = true
         error = null
-        val body = ProviderWizard.addBody(e, email, values)
+        val current = created
+        val body = if (current != null) ProviderWizard.updateBody(e, email, values, shared = isShared)
+        else ProviderWizard.addBody(e, email, values, shared = isShared)
         scope.launch {
-            runCatching { api.addProvider(body) }.onSuccess { added ->
+            runCatching { if (current != null) api.updateProvider(current.id, body) else api.addProvider(body) }.onSuccess { added ->
                 created = added
                 prov = added
                 if (existing.none { it.id == added.id }) existing = existing + ProviderStub(added.id, added.kind, added.name, added.agent)
@@ -267,15 +275,16 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, connecto
                 ProviderWizard.Step.CONFIG -> {
                     val e = entry ?: return@Column
                     Text(tr(e.label), style = MaterialTheme.typography.titleMedium, color = p.ink, fontWeight = FontWeight.SemiBold)
-                    for (f in ProviderWizard.fieldsOf(e.kind)) {
+                    for (f in ProviderWizard.fieldsOf(e.kind, shared = isShared)) {
                         if (!ProviderWizard.fieldShown(f, values)) continue
                         if (f.type == ProviderWizard.FieldType.SELECT) {
                             Text(f.label, style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 for (opt in f.options) {
                                     val on = (values[f.id] ?: f.initial ?: "") == opt.value
-                                    if (on) Button(onClick = { values = values + (f.id to opt.value) }) { Text(opt.label) }
-                                    else OutlinedButton(onClick = { values = values + (f.id to opt.value) }) { Text(opt.label) }
+                                    val mod = Modifier.semantics { selected = on }
+                                    if (on) Button(onClick = { values = values + (f.id to opt.value) }, modifier = mod) { Text(opt.label) }
+                                    else OutlinedButton(onClick = { values = values + (f.id to opt.value) }, modifier = mod) { Text(opt.label) }
                                 }
                             }
                         } else {

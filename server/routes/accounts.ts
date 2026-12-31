@@ -98,8 +98,8 @@ const addsDefault = (body: Record<string, unknown>) => {
   const url = typeof body.baseUrl === 'string' ? body.baseUrl.trim().replace(/\/+$/, '') : (info.baseUrl ?? '');
   const key = typeof body.key === 'string' ? body.key.trim() : (info.key ?? '');
   // An ACP agent: one of the pinned ones (the person's own sign-in), the first provider of that agent.
-  if (kind === 'acp') return !!agentSpec(typeof body.agent === 'string' ? body.agent : undefined) && body.name === undefined && body.models === undefined && !listProviders().some((x) => x.kind === 'acp' && x.agent === body.agent);
-  return url === (info.baseUrl ?? '') && key === (info.key ?? '') && body.name === undefined && body.models === undefined && !listProviders().some((x) => x.kind === kind);
+  if (kind === 'acp') return !!agentSpec(typeof body.agent === 'string' ? body.agent : undefined) && body.name === undefined && body.models === undefined && body.loop === undefined && !listProviders().some((x) => x.kind === 'acp' && x.agent === body.agent);
+  return url === (info.baseUrl ?? '') && key === (info.key ?? '') && body.name === undefined && body.models === undefined && body.loop === undefined && !listProviders().some((x) => x.kind === kind);
 };
 
 function saveAccountEmail(id: string, person: string | null | undefined, email: string) {
@@ -603,6 +603,7 @@ export function register(router: Router) {
             keyless: body.keyless === true,
             models: Array.isArray(body.models) ? body.models.map(String) : undefined,
             agent: typeof body.agent === 'string' ? body.agent : undefined,
+            ...(typeof body.loop === 'boolean' ? { loop: body.loop } : {}),
           }, ctx.person);
           if (email || getSettings(ctx.person).providerEmails?.[p.id]) saveAccountEmail(p.id, ctx.person, email);
           if (p.kind === 'acp' && p.agent) openAgent(p.agent, ctx.person);

@@ -464,3 +464,84 @@ test('firstSignedInModels: a signed-out account\'s built-in list only stands whe
   assert.deepEqual(await firstSignedInModels(['out'], read), ['retired-model', 'new-model']);
   assert.deepEqual(await firstSignedInModels(['broken', 'out'], async (id) => (id === 'broken' ? Promise.reject(new Error('no answer')) : lists[id])), ['retired-model', 'new-model']);
 });
+
+test('custom endpoint loop persistence: POST /api/providers persists loop, runs on loop engine, and POST /api/providers/:id clears it', async (t) => {
+  const fs = await import('node:fs');
+  const http = await import('node:http');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { Readable } = await import('node:stream');
+  const { Router } = await import('./routes/router.ts');
+  const { register } = await import('./routes/accounts.ts');
+  const { addProvider, engineOf, getProvider, removeProvider } = await import('./providers.ts');
+  const store = await import('./store.ts');
+  const { isRunning, send } = await import('./runner.ts');
+  const { until } = await import('./testuntil.ts');
+
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'td-custom-loop-'));
+  const prevClaude = process.env.TASKDESK_CLAUDE;
+  process.env.TASKDESK_CLAUDE = path.join(work, 'no-claude');
+  t.after(() => {
+    if (prevClaude === undefined) delete process.env.TASKDESK_CLAUDE;
+    else process.env.TASKDESK_CLAUDE = prevClaude;
+    fs.rmSync(work, { recursive: true, force: true });
+  });
+
+  const hits: string[] = [];
+  const srv = http.createServer((q, res) => {
+    let body = '';
+    q.on('data', (d) => (body += d));
+    q.on('end', () => {
+      hits.push(`${q.method} ${q.url}`);
+      if (q.url?.includes('/v1/chat/completions')) {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ choices: [{ message: { content: 'ok from openai loop' }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 2 } }));
+        return;
+      }
+      res.writeHead(404).end('{}');
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => void srv.close());
+  const baseUrl = `http://127.0.0.1:${(srv.address() as import('node:net').AddressInfo).port}`;
+
+  const router = new Router();
+  register(router);
+  const call = async (method: string, urlPath: string, body?: unknown) => {
+    const req = Object.assign(Readable.from(body ? [JSON.stringify(body)] : []), { method, headers: {} });
+    let status = 0;
+    let text = '';
+    const res = { setHeader() {}, writeHead: (c: number) => { status = c; }, end: (d?: string) => { text = d ?? ''; } };
+    await router.handle({ person: null, actor: { kind: 'person', person: null } } as never, req as never, res as never, new URL(`http://127.0.0.1${urlPath}`));
+    return { status, body: JSON.parse(text) };
+  };
+
+  assert.throws(() => addProvider({ kind: 'codex', loop: true }), /cannot run on Dreamshift's own agent loop/);
+
+  const def = await call('POST', '/api/providers', { kind: 'anthropic', baseUrl: `${baseUrl}/anthropic`, keyless: true, models: ['m1'] });
+  assert.equal(def.status, 200);
+  t.after(() => removeProvider(def.body.id));
+  assert.equal(def.body.engine, 'claude');
+  assert.equal(getProvider(def.body.id).loop, undefined);
+
+  const created = await call('POST', '/api/providers', { kind: 'anthropic', baseUrl: `${baseUrl}/v1`, keyless: true, loop: true, models: ['m1'] });
+  assert.equal(created.status, 200);
+  t.after(() => removeProvider(created.body.id));
+  assert.equal(created.body.loop, true);
+  assert.equal(created.body.engine, 'loop');
+  assert.equal(engineOf(getProvider(created.body.id)), 'loop');
+
+  // Prove the newly created provider executes turns on the loop engine via /v1/chat/completions.
+  const task = store.createTask({ prompt: 'hi', cwd: work, model: 'm1', provider: created.body.id });
+  await send(task.id, 'hi', 'wait', 'person');
+  await until('custom loop turn finishes', () => !isRunning(task.id) && store.getTask(task.id)?.status === 'input');
+  assert.ok(hits.some((h) => h === 'POST /v1/chat/completions'), `expected /v1/chat/completions hit, got ${hits.join(', ')}`);
+  assert.match(store.getTask(task.id)?.sessionId ?? '', /^loop-/);
+
+  // Switching back via wizard update clears the opt-in and switches back to Claude Code engine.
+  const cleared = await call('POST', `/api/providers/${created.body.id}`, { baseUrl, keyless: true, loop: false, models: ['m1'] });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.body.loop, undefined);
+  assert.equal(cleared.body.engine, 'claude');
+  assert.equal(getProvider(created.body.id).loop, undefined);
+});
