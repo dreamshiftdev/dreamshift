@@ -6297,6 +6297,30 @@ async function compactionSummary(task: Task): Promise<string | null> {
   return null;
 }
 
+/** A fresh run that ended (quiet, with a card, done, an error): the task's next turn is its own session again. */
+function endFreshRun(taskId: string, run: Run) {
+  const fr = getTask(taskId)?.freshRun;
+  if (!run.fresh || run.keepFresh || running.has(taskId) || !fr) return;
+  // Its card still waits: the answer goes on in this session. Added onto freshCards, not overwriting it (#1812):
+  // another fresh run's card from earlier may still be open and waiting for its own answer.
+  const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
+  const prior = (getTask(taskId)?.freshCards ?? []).filter((c) => c.sessionId !== fr.sessionId);
+  updateTask(taskId, { freshRun: null, freshCards: card ? [...prior, fr] : prior.length ? prior : null });
+}
+
+/** A scheduled run ended: its last run, its failure count, and a quiet end leaves no line in the chat.
+ *  True when this failure paused the job. */
+function endJobRun(taskId: string, jobId: string | undefined, outcome: Run['outcome']): boolean {
+  const { lastText } = outcome;
+  if (jobId && isQuietEnd(lastText, getSettings(getTask(taskId)?.owner ?? null).quietFyi)) bumpTally(taskId, jobId, 'quiet');
+  if (jobId) noteLast(taskId, jobId, lastText || outcome.done?.summary || '');
+  const paused = jobId ? countFailure(taskId, jobId, lastText) : false;
+  // A quiet end ("Quiet: nothing new") is for no one: it leaves no line in the chat.
+  const quietId = quietLineToHide(getEvents(taskId), lastText);
+  if (quietId) patchEvent(taskId, quietId, { hidden: 'cancelled' });
+  return paused;
+}
+
 async function afterTurn(taskId: string, run: Run) {
   // A compaction's summary (the sizes come with the boundary, the summary from the session file): into its chat row.
   if (run.compact && run.compact.summary === undefined) {
@@ -6321,15 +6345,8 @@ async function afterTurn(taskId: string, run: Run) {
     const clean = !run.outcome.error && !run.outcome.limit && !run.outcome.aborted;
     if (isManagerTask(chat) && (clean || !autoOf(chat.owner ?? null).on)) managerTurnEnded(chat.owner ?? null);
   }
-  // A fresh run that ended (quiet, with a card, done, an error): the task's next turn is its own session again.
-  const fr = getTask(taskId)?.freshRun;
-  if (run.fresh && !run.keepFresh && !running.has(taskId) && fr) {
-    // Its card still waits: the answer goes on in this session. Added onto freshCards, not overwriting it (#1812):
-    // another fresh run's card from earlier may still be open and waiting for its own answer.
-    const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
-    const prior = (getTask(taskId)?.freshCards ?? []).filter((c) => c.sessionId !== fr.sessionId);
-    updateTask(taskId, { freshRun: null, freshCards: card ? [...prior, fr] : prior.length ? prior : null });
-  }  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
+  endFreshRun(taskId, run);
+  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
   afterTurnHandover(taskId);
 }
 
@@ -6434,9 +6451,16 @@ async function settleTurn(taskId: string, run: Run) {
     updateTask(taskId, { resumeAt: null });
     addEvent(taskId, { kind: 'status', text: 'Claude Code could not go on from the rewind point; the next turn goes on from the end of the session.' });
   }
-  const startPending = () => runTurn(task, pending.map((p) => p.text).join('\n\n'), run.mode, 'person', pending.find((p) => p.askId)?.askId, true, undefined, pending.flatMap((p) => p.evIds), false, pending);
+  const startPending = () => {
+    // Keep the run's own card in freshCards before runTurn clears freshRun.
+    endFreshRun(taskId, run);
+    return runTurn(getTask(taskId) ?? task, pending.map((p) => p.text).join('\n\n'), run.mode, 'person', pending.find((p) => p.askId)?.askId, true, undefined, pending.flatMap((p) => p.evIds), false, pending);
+  };
   if (pending.length && !outcome.aborted && !outcome.error && !outcome.limit) {
     if (queuedLater.length) queuedAfter.set(taskId, queuedLater);
+    // The run is over before that turn starts: it counts for its job. "Send now" cut it off in the middle, so there is
+    // no end to count.
+    if (scheduled && !sentNow) endJobRun(taskId, jobId, outcome);
     await startPending();
     return;
   }
@@ -6896,12 +6920,7 @@ async function settleTurn(taskId: string, run: Run) {
   if (nowJobs && (scheduled || !task.workflow?.jobs.length)) {
     // The person's quietFyi setting: the run decided itself that its report needs no one (a last line "Quiet: …").
     const fyi = getSettings(task.owner ?? null).quietFyi;
-    if (scheduled && jobId && isQuietEnd(outcome.lastText, fyi)) bumpTally(taskId, jobId, 'quiet');
-    if (scheduled && jobId) noteLast(taskId, jobId, outcome.lastText);
-    const paused = scheduled && jobId ? countFailure(taskId, jobId, outcome.lastText) : false;
-    // A quiet end ("Quiet: nothing new") is for no one: it leaves no line in the chat.
-    const quietId = scheduled ? quietLineToHide(getEvents(taskId), outcome.lastText) : null;
-    if (quietId) patchEvent(taskId, quietId, { hidden: 'cancelled' });
+    const paused = scheduled ? endJobRun(taskId, jobId, outcome) : false;
     updateTask(taskId, { status: 'input', pending: paused ? 'ask' : workflowEnd(outcome.lastText, openAsks(taskId).length, run.prior, fyi) });
     return;
   }
