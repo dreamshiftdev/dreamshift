@@ -55,7 +55,7 @@ export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' |
  *  itself as the agent's new page (web `pageToOpen`, the phones' `PreviewSeen.unseen`). */
 export type LocalBrowserPage = { url: string; label: string; at: number; path?: string; rev?: number; byPerson?: true };
 
-export type HeldPrompt = { text: string; evIds: string[]; keep?: HeldPrompt[]; note?: boolean };
+export type HeldPrompt = { text: string; evIds: string[]; keep?: HeldPrompt[]; note?: boolean; /** the card this message answers, waiting for a fresh run to end */ askId?: string };
 export type HeldTurn = {
   by?: UserBy;
   who?: string;

@@ -2066,6 +2066,20 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
     // A session the service stop already ended (park) reads nothing more: the message waits for the restart.
     const run0 = running.get(taskId);
     const run = run0?.parked ? undefined : run0;
+    // A card's answer stays out of a fresh scheduled run that did not put the card up: it waits in `late` and starts
+    // the next turn, in the session that asked.
+    const card = run?.fresh && askId ? openAsks(taskId).find((a) => a.id === askId) : undefined;
+    if (run && card && (!card.freshSession || card.freshSession !== runSessionId(taskId, run))) {
+      const note = markAnswered(taskId, askId, who, by === 'person' ? text : null, ev.id);
+      const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : undefined;
+      const words = await uploadsForSession(task, placeOf(task), owner ?? null, forAgent, incog, [from]);
+      const full = incog ? words : words + note;
+      if (stopped()) return keepUnread(taskId, [{ text: full, evIds: ids }]);
+      if (running.get(taskId) !== run) return void (await startTurn(runTurn(getTask(taskId) ?? task, full, mode, by, askId, false, who, ids)));
+      run.inbox.late.push({ text: full, evIds: ids, askId });
+      for (const id of ids) patchEvent(taskId, id, { queued: true });
+      return;
+    }
     if (run) {
       run.compactOnly = false;
       if (opts.explain !== undefined) {
@@ -2378,7 +2392,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // own session may be long and cold). Read before markAnswered closes the card. Several fresh runs can each have
   // left their own open card (#1812), so freshCards is a list: pick the one this answer's card belongs to.
   const cards = getTask(task.id)?.freshCards ?? null;
-  const target = cards?.length && (by === 'person' || askId) ? (askId ? openAsks(task.id).find((a) => a.id === askId) : openAsks(task.id).at(-1)) : undefined;
+  const target = cards?.length && (by === 'person' || askId) ? (askId ? getEvents(task.id).find((e): e is AskEv => e.kind === 'ask' && e.id === askId) : openAsks(task.id).at(-1)) : undefined;
   const matchedCard = freshCardFor(cards, target?.freshSession);
   const resumeCard = !!matchedCard;
   // An answer: from the person, or the last command of a card (a system message with the card's id).
@@ -6419,7 +6433,7 @@ async function settleTurn(taskId: string, run: Run) {
     updateTask(taskId, { resumeAt: null });
     addEvent(taskId, { kind: 'status', text: 'Claude Code could not go on from the rewind point; the next turn goes on from the end of the session.' });
   }
-  const startPending = () => runTurn(task, pending.map((p) => p.text).join('\n\n'), run.mode, 'person', undefined, true, undefined, pending.flatMap((p) => p.evIds), false, pending);
+  const startPending = () => runTurn(task, pending.map((p) => p.text).join('\n\n'), run.mode, 'person', pending.find((p) => p.askId)?.askId, true, undefined, pending.flatMap((p) => p.evIds), false, pending);
   if (pending.length && !outcome.aborted && !outcome.error && !outcome.limit) {
     if (queuedLater.length) queuedAfter.set(taskId, queuedLater);
     await startPending();
@@ -7979,10 +7993,14 @@ function interruptForSendNow(taskId: string, run: Run, q: { interrupt(): Promise
 
 /** Hands the messages of a Send now to a session that is between turns: the CLI reads them at once, the held ones stay
  *  queued behind them. The Send now is over then (no interrupt, no watchdog). */
-export function deliverSentNow(run: Pick<Run, 'inbox' | 'sendNow' | 'onStep'>) {
+export function deliverSentNow(run: Pick<Run, 'inbox' | 'sendNow' | 'onStep' | 'fresh'>) {
   run.sendNow = false;
   run.onStep = undefined;
-  for (const p of run.inbox.late.splice(0)) run.inbox.push(p.text, p.evIds, false);
+  // A card's answer that waits for a fresh run stays in `late`.
+  for (const p of run.inbox.late.splice(0)) {
+    if (run.fresh && p.askId) run.inbox.late.push(p);
+    else run.inbox.push(p.text, p.evIds, false);
+  }
   for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
 }
 
@@ -8054,6 +8072,8 @@ async function sendNowOne(taskId: string, eventId: string) {
   if (!ev || ev.kind !== 'user' || !ev.queued) return;
   if ((ev as SessionRef).sendingNow) return; // pressed twice (or on two devices): it is on its way already
   const run = running.get(taskId);
+  // A card's answer that waits for a fresh run stays out of it, also by hand.
+  if (run?.fresh && run.inbox.late.some((p) => p.askId && p.evIds.includes(eventId))) return;
   // Held after a failed turn (Task.unread): a new turn reads every held message at once, in order; a turn that does
   // not read them (a slash command) gets them queued.
   const held = getTask(taskId)?.unread ?? [];
