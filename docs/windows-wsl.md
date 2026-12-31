@@ -86,4 +86,16 @@ pnpm typecheck
 pnpm test          # a minute or two
 ```
 
+On a computer with little memory, run fewer test files at once (the default is 4 to 7); it can take longer:
+
+```bash
+TASKDESK_TEST_CONCURRENCY=2 pnpm test
+```
+
+To run one failing file by itself, for example `server/authz.test.ts`:
+
+```bash
+node --import ./server/testenv.ts --test server/authz.test.ts
+```
+
 CI runs both on every pull request. A test that fails before you changed anything is a setup problem, not your change: search the issues for its name.
