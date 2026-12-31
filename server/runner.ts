@@ -41,7 +41,7 @@ import { stripAnsi } from '../web/ansi.ts';
 import { codexChangeStats, diffStats, toolStats } from './editstats.ts';
 export { toolStats };
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
-import { autoOf, markResearching, readInbox, threadOfTask } from './inbox.ts';
+import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
 import { ASKED_UP, clampEffort, earlyCheckDue, earlyPrompt, earlySystem, failSafePick, judgeModel, parseEarly, pickFromAnswers, pickText, routeCalls, routePrompt, routeSystemFor, runModelFor, runModelOf, sessionOptions, stepUpEffort, taskRouteMode, upgradeReason, upText } from './modelroute.ts';
 import type { RouteMode, RoutePick } from './modelroute.ts';
@@ -6302,10 +6302,8 @@ async function afterTurn(taskId: string, run: Run) {
   if (chat?.channel === 'inbox' && !chat.busy && chat.status !== 'working' && chat.pending !== 'limit') {
     const t = threadOfTask(chat.owner ?? null, taskId);
     if (t) markResearching(chat.owner ?? null, t.id, false);
-    // The Inbox manager's round ends with its turn too: its conversations count as looked at. While it is on, the next
-    // sync closes a round that failed or was stopped.
-    const clean = !run.outcome.error && !run.outcome.limit && !run.outcome.aborted;
-    if (isManagerTask(chat) && (clean || !autoOf(chat.owner ?? null).on)) managerTurnEnded(chat.owner ?? null);
+    // The Inbox manager's round ends with its turn too (looked at only when the turn worked through it).
+    if (isManagerTask(chat)) managerTurnEnded(chat.owner ?? null);
   }
   // A fresh run that ended (quiet, with a card, done, an error): the task's next turn is its own session again.
   const fr = getTask(taskId)?.freshRun;

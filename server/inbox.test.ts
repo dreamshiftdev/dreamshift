@@ -17,7 +17,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 const rules = await import('../web/inbox-rules.ts');
 const inbox = await import('./inbox.ts');
 const { sendNote, draftModel } = await import('./routes/inbox.ts');
-const { getTask, listTasks } = await import('./store.ts');
+const { getTask, listTasks, updateTask } = await import('./store.ts');
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 const { inboxThreadNote } = await import('./prompts.ts');
@@ -202,6 +202,7 @@ test('Archive and Back to Inbox by the person end a Later, their Undo and an age
 test('a new message from someone else: no session of its own; the Inbox manager takes it in its next round, on the cheaper model', async () => {
   assert.deepEqual(await draftModel(null), { provider: 'claude', model: 'sonnet' });
   await api('POST', '/api/inbox/auto', { on: true });
+  updateTask(inbox.readInbox(null).manager!, { pending: null }); // its style study failed (no Claude here): no hour's wait
   const src = inbox.readInbox(null).sources[0];
   const tasks = listTasks().length;
   // Only my own message: nothing to answer.
@@ -252,6 +253,27 @@ test('a new message from someone else: no session of its own; the Inbox manager 
   const quiet = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'a2', messages: [{ id: 'q', from: 'Bo', at: 3, text: 'hi' }] }, agentCtx)).body;
   assert.ok(!rules.managerQueue(inbox.readInbox(null), Date.now()).some((x) => x.id === quiet.id));
   await api('POST', `/api/inbox/sources/${src.id}`, { level: 1 });
+});
+
+test('a manager round that stopped at a usage limit or an error does not count as looked at: it goes out again after the reset, else an hour later', async () => {
+  const src = inbox.readInbox(null).sources[0];
+  const mgr = inbox.readInbox(null).manager!;
+  for (const pending of ['limit', 'error'] as const) {
+    await until('the manager is idle', () => !getTask(mgr)?.busy && getTask(mgr)?.status !== 'working', 10_000);
+    const t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: `stop-${pending}`, messages: [{ id: `s-${pending}`, from: 'Ann', at: Date.now(), text: 'The invoice?' }] }, agentCtx)).body;
+    inbox.setAuto(null, { on: true });
+    inbox.startBatch(null, [t.id]);
+    const now = Date.now();
+    updateTask(mgr, { status: 'input', pending, turnStartedAt: now, limitResetsAt: pending === 'limit' ? now + 600_000 : null });
+    const held = await manager.managerRound(null, now);
+    const { sortedId, researching } = inbox.findThread(null, t.id)!;
+    const atReset = await manager.managerRound(null, now + 600_001);
+    const later = pending === 'limit' ? atReset : await manager.managerRound(null, now + 3_600_001);
+    inbox.setAuto(null, { on: false });
+    assert.deepEqual({ held, sortedId, researching, atReset: atReset.includes(t.id), later: later.includes(t.id) }, { held: [], sortedId: undefined, researching: undefined, atReset: pending === 'limit', later: true }, pending);
+  }
+  await until('the manager is idle', () => !getTask(mgr)?.busy && getTask(mgr)?.status !== 'working', 10_000);
+  updateTask(mgr, { pending: null, limitResetsAt: null }); // its last round failed too (no Claude here)
 });
 
 test('the manager queue: open conversations with a newer message from someone else, newest first, at most a batch', () => {
