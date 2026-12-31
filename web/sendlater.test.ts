@@ -236,3 +236,20 @@ test("editing a send later after a reload keeps its reminder, and Slack's also-t
   const reply = replySnapshotOf(item({ body: { text: "hi", msg: "m1", broadcast: true }, remind }));
   assert.deepEqual(reply, { compose: { mode: "all", msg: "m1" }, text: undefined, fwdText: undefined, remind, broadcast: true });
 });
+
+test("a confirmed Undo frees the key for an identical send even if the POST answer is lost", async () => {
+  const { attemptKey, endAttempt } = await import("./sendlater.ts");
+  const scope = "reply:undo-lost";
+  const mail = { kind: "reply" as const, thread: "undo-lost", body: { text: "See you at noon" } };
+  const key = attemptKey(scope, mail);
+  const offline = async () => { throw new TypeError("Failed to fetch"); };
+  try {
+    await assert.rejects(cancelInFlight(offline, offline(), { scope, key }), /Failed to fetch/);
+    assert.equal(attemptKey(scope, mail), key, "an unconfirmed Undo must keep the retry key");
+    let tries = 0;
+    await cancelInFlight(async () => { if (++tries === 1) await offline(); }, offline(), { scope, key });
+    assert.notEqual(attemptKey(scope, mail), key, "a deliberate resend needs a fresh key");
+  } finally {
+    endAttempt(scope);
+  }
+});
