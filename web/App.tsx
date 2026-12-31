@@ -8280,6 +8280,11 @@ export function App() {
   const taskPageProps = {
     now,
     loading: !loaded,
+    query,
+    onClearSearch: () => {
+      setQuery("");
+      searchRef.current?.focus();
+    },
     where: (t: Task) => (t.bot ? t.bot.name : t.incognito ? "Incognito" : folderName(t.cwd)),
     owner: (t: Task) => (mp && !isMine(t) ? personName(t.owner) : null),
     onOpen: (t: Task) => {
