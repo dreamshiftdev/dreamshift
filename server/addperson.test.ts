@@ -304,6 +304,14 @@ test('remove-person.sh: checks the id; a dry run changes nothing and says the ho
   assert.match(dry.stdout, /userdel -r td-nobody-here-x/);
 });
 
+// Bash reads [a-z] in the locale's order: in Turkish it leaves out "i", so "ali" was refused and td-ali never got a gateway.
+const TR = { ...process.env, LC_ALL: 'tr_TR.UTF-8', SKIP_SYSTEMD: '1' };
+const hasTurkish = spawnSync('bash', ['-c', '[[ i =~ ^[a-z]$ ]]'], { env: TR }).status === 1;
+test('server scripts: an id with an "i" is taken on a server set to Turkish', { skip: noJq || !hasTurkish }, () => {
+  const run = (script: string, ...args: string[]) => spawnSync('bash', [path.resolve(import.meta.dirname, '../scripts', script), ...args], { encoding: 'utf8', env: TR });
+  for (const script of ['add-person.sh', 'remove-person.sh']) assert.doesNotMatch(run(script, 'ali', '--dry-run').stderr, /lower-case letters/, script);
+});
+
 // add-person.sh needs root too; its dry run shows the fast path: the ACL and a bind instead of a restart, no engine.
 const ADD_SCRIPT = path.resolve(import.meta.dirname, '../scripts/add-person.sh');
 test('add-person.sh: grants the service the home by ACL and bind (no restart), installs no engine', { skip: noJq }, () => {

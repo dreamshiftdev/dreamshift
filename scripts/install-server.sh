@@ -44,6 +44,8 @@
 # build and test.
 # Browser exits (VPN or proxy for the server browser only) are added one by one: scripts/server/browser-exit.sh.
 set -euo pipefail
+# [a-z] means ASCII a to z: in a Turkish locale it leaves out "i" ("ali" is no id), in others it takes "ş".
+export LC_ALL=C
 
 # The checkout's own path (no link in it): compared with $APP below, which is the folder's own name too.
 ROOT="$(cd -P "$(dirname "$0")/.." && pwd -P)"
