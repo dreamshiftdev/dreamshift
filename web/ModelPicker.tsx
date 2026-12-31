@@ -5,7 +5,7 @@
 // (`Model.options`, web/modeloptions.ts); a task keeps its picks in `Task.traits`; the last picks per model are kept
 // on this device (like T3's sticky options) and go with the next pick of that model. Pure rules in modelpicker.ts.
 import { ariaKeys, isMacLike } from './keys.ts';
-import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes } from 'react';
 import { api, logoKey, type Model, type ProviderStatus, type RouteMode, type Task } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
@@ -178,6 +178,8 @@ export function ModelPicker({
   const list = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const optId = (i: number) => `${listId}-opt-${i}`;
 
   const automaticLabel = tr('Automatic');
   const rows = useMemo(() => rowsFor({ models, providers: shownProviders, favs, recents, tab, q, open, auto: !!auto && !only && !incognito, automaticLabel, current }), [models, shownProviders, favs, recents, tab, q, open, auto, only, incognito, automaticLabel, current]);
@@ -291,6 +293,8 @@ export function ModelPicker({
               ref={input}
               placeholder={tabProvider && tabProvider.kind !== 'claude' ? tr('Search models, or type a model id') : tr('Search models')}
               value={q}
+              aria-controls={listId}
+              aria-activedescendant={rows[active] ? optId(active) : undefined}
               onChange={setQ}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown') setActive((a) => Math.min(rows.length - 1, a + 1));
@@ -313,7 +317,7 @@ export function ModelPicker({
                 e.nativeEvent.stopImmediatePropagation();
               }}
             />
-          <div className="mp-list" ref={list} role="listbox">
+          <div className="mp-list" ref={list} id={listId} role="listbox" aria-label={tr('Available models')}>
             {rows.length === 0 && busy && <ModelPickerSkeleton rows={5} label={tr('Loading…')} />}
             {rows.length === 0 && !busy && (q.trim()
               ? <SearchEmpty query={q} things={tr('models')} onClear={() => setQ('')} />
@@ -321,7 +325,7 @@ export function ModelPicker({
             {rows.map((r, i) => {
               if (r.kind === 'more')
                 return (
-                  <Btn key={`more-${r.provider}`} className={`mp-more${i === active ? ' on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => toggleMore(r.provider)}>
+                  <Btn key={`more-${r.provider}`} id={optId(i)} className={`mp-more${i === active ? ' on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => toggleMore(r.provider)}>
                     {r.open ? tr('Show less') : tr('Show more')}
                   </Btn>
                 );
@@ -329,7 +333,7 @@ export function ModelPicker({
               const sel = r.provider === current.provider && (r.id === current.model || (!current.model && r.isDefault));
               const fav = favs.some((f) => f.provider === r.provider && f.model === r.id);
               return (
-                <div key={`${r.typed ? 't' : ''}${r.provider}/${r.id}`} className={`mp-row${i === active ? ' on' : ''}`} role="option" aria-selected={sel}
+                <div key={`${r.typed ? 't' : ''}${r.provider}/${r.id}`} id={optId(i)} className={`mp-row${i === active ? ' on' : ''}`} role="option" aria-selected={sel}
                   onMouseEnter={() => setActive(i)} onClick={() => pick(r)} aria-keyshortcuts={ariaKeys(num <= 9 && `⌘${num}`)}>
                   <span className="mp-row-icon">{r.provider === 'auto' ? <I.repeat /> : <Logo kind={kindOf(r.provider)} size={16} />}</span>
                   <span className="mp-row-name" title={r.label}><Highlight text={r.provider === 'auto' ? tr(r.label) : r.label} query={q} /></span>
