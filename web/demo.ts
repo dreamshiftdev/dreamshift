@@ -1,12 +1,16 @@
 // The demo: Dreamshift with sample tasks and no server of one's own (the desktop app's start page "Try the demo", D;
 // web/demo.html). The app's calls are answered here, in the page: nothing leaves the device. A reply or a picked
 // next step makes a task work, and a few seconds later it comes back with a done card, like an agent would. The
-// sample tasks are web/demo.json, the same file the phone apps' demo (ios/Taskdesk/Demo.swift, Android's Demo.kt)
+// sample tasks are web/demo.json, the same file the phone apps' demo (ios/Dreamshift/Demo.swift, Android's Demo.kt)
 // and the welcome tour's practice (web/practice.ts) read, so the demo looks the same everywhere. Pure rules here
 // (tested in demo.test.ts); web/demomode.ts puts them between the app and the network.
+import { chatWentOn, type ChatLike } from '../shared/items/chatwenton.ts';
 import data from './demo.json' with { type: 'json' };
 import { t as tr } from './i18n.ts';
 import { matches } from './search.ts';
+import { clip } from '../shared/text/clip.ts';
+import { cleanLabel, groupKeyFor, isGroupKey } from './issues.ts';
+import { cleanGroupName, nextColor } from './todos.ts';
 import { PRACTICE_BOT_ID } from './demolink.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -22,6 +26,10 @@ export type DemoState = {
   issues: Obj[];
   issueGroups: Obj[];
   issueLabels: Obj[];
+  removedIssues: Record<string, Obj>;
+  /** Removed groups kept for Undo (server/issues.ts removedGroups): the group, the ids of its to-dos, and whether it was
+   *  a to-do group (the To-dos page) or an issue group (Settings › To-dos). */
+  removedGroups: Record<string, { group: Obj; index: number; members: string[]; todo?: boolean }>;
   /** When a working task comes back with its done card. */
   workUntil: Record<string, number>;
   settings: Obj;
@@ -91,6 +99,36 @@ function eventsOf(raw: Obj[], end: number): Obj[] {
   return raw.map((e) => ({ ...clone(e), at: end - (last - (Number(e.at) || 0)) * STEP }));
 }
 
+/** web/demo.json in the person's language, by its own rule (`i18n`, the same in Demo.swift and Demo.kt): the strings
+ *  under its `text` keys, in its `lists` arrays, the `name` of each item under its `named` keys and the `text` keys
+ *  inside the JSON strings under its `json` keys go through `say`; everything else (ids, times, commands, a tool's JSON
+ *  answer) stays. */
+export function localize(d: DemoData = data, say: (s: string) => string = (s) => tr(s)): DemoData {
+  const rule = d.i18n;
+  const walk = (v: unknown, key = ''): unknown => {
+    if (typeof v === 'string') {
+      if (rule.text.includes(key)) return v.startsWith('{') ? v : say(v);
+      if (rule.json.includes(key)) {
+        try {
+          const o = JSON.parse(v) as unknown;
+          if (o && typeof o === 'object' && !Array.isArray(o)) return JSON.stringify(walk(o));
+        } catch {
+          /* not JSON: stays */
+        }
+      }
+      return v;
+    }
+    if (Array.isArray(v)) {
+      if (rule.lists.includes(key)) return v.map((x) => (typeof x === 'string' ? say(x) : walk(x)));
+      if (rule.named.includes(key)) return v.map((x) => (x && typeof x === 'object' && typeof (x as Obj).name === 'string' ? { ...(walk(x) as Obj), name: say((x as Obj).name) } : walk(x)));
+      return v.map((x) => walk(x));
+    }
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === '_about' || k === 'i18n' ? x : walk(x, k)]));
+    return v;
+  };
+  return walk(d) as DemoData;
+}
+
 /** The demo as it starts: the sample tasks of web/demo.json, fresh each time it is opened. */
 export function seed(now: number, d: DemoData = data): DemoState {
   const issues = d.issues.map((i, k) => ({ creator: d.person.id, order: k, ...dated(i, now) }));
@@ -107,8 +145,10 @@ export function seed(now: number, d: DemoData = data): DemoState {
     issues,
     issueGroups: clone(d.issueGroups),
     issueLabels: clone(d.issueLabels),
+    removedIssues: {},
+    removedGroups: {},
     workUntil,
-    settings: { name: d.person.name, onboardedAt: now - 30 * DAY, use: 'work', keepAwake: false, voice: false, gitSeen: true, bots: false },
+    settings: { name: d.person.name, onboardedAt: now - 30 * DAY, brandRevealed: true, use: 'work', keepAwake: false, voice: false, gitSeen: true, bots: false },
     n: 100,
   };
 }
@@ -149,11 +189,14 @@ export const nextFinish = (s: DemoState): number | null => {
 
 const ok = (body: unknown = { ok: true }): DemoAnswer => ({ status: 200, body });
 const missing = (what = 'Not in the demo'): DemoAnswer => ({ status: 404, body: { error: what } });
+const bad = (what: string): DemoAnswer => ({ status: 400, body: { error: what } });
+/** A colour as the server takes it. */
+const COLOR = /^#[0-9a-f]{6}$/i;
 
 function newTask(s: DemoState, now: number, prompt: string, cwd: unknown, d: DemoData): Obj {
   s.n += 1;
   const id = `t${s.n}`;
-  const title = (prompt.split('\n')[0] || 'New chat').slice(0, 48);
+  const title = clip(prompt.split('\n')[0] || 'New chat', 48);
   const t: Obj = { id, title, cwd: typeof cwd === 'string' && cwd ? cwd : `${d.dir}api`, status: 'working', busy: true, updatedAt: now, now: { text: d.newTaskNow } };
   s.tasks.unshift(t);
   s.events[id] = [{ id: `u${s.n}`, at: now, kind: 'user', text: prompt, by: 'person', mode: 'continue' }];
@@ -183,7 +226,7 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
         return ok({ tasks: s.tasks.filter((t) => t.status === 'archived' && matches([t.title, t.prompt, t.brief, t.cwd, t.id], query)), next: null });
       }
       case '/api/me':
-        return ok({ person: d.person.id, name: d.person.name, multiplayer: false, admin: true, demo: true });
+        return ok({ person: d.person.id, name: d.person.name, multiplayer: false, admin: true, demo: true, brandRevealed: true });
       case '/api/settings':
         return ok(s.settings);
       case '/api/todos':
@@ -195,9 +238,9 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
       case '/api/models':
         return ok([
           // i18n-ignore (the service's own words: model names)
-          { provider: 'claude', id: 'claude-opus-5-5', label: 'Opus 5.5', isDefault: true },
+          { provider: 'claude', id: 'opus', label: 'Opus 5.6', isDefault: true },
           // i18n-ignore (the service's own words: model names)
-          { provider: 'claude', id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
+          { provider: 'claude', id: 'sonnet', label: 'Sonnet 5.6' },
         ]);
       case '/api/providers':
         return ok({ providers: [{ id: 'claude', kind: 'claude', name: 'Claude', ready: true, status: 'ok' }] });
@@ -270,6 +313,102 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
     return ok({ ok: true, ...b });
   }
   if (p[1] === 'issues') {
+    if (p[2] === 'labels' && p.length === 3 && method === 'POST') {
+      const n = cleanLabel(b.name);
+      if (!n) return bad('A label needs a name.');
+      // The server's rule (server/issues.ts setLabel): a rename onto a label there already merges into that one, with its
+      // own spelling, and a to-do keeps it once.
+      const same = (a: unknown, c: unknown) => String(a).toLowerCase() === String(c).toLowerCase();
+      const was = typeof b.was === 'string' ? s.issueLabels.find((x) => same(x.name, b.was)) : undefined;
+      let l = s.issueLabels.find((x) => same(x.name, n)) ?? was;
+      if (was && was.name !== n) {
+        const next = l !== was ? String(l!.name) : n;
+        for (const i of s.issues) {
+          const labels = (i.labels as string[]) ?? [];
+          if (labels.some((x) => same(x, was.name))) i.labels = [...new Set(labels.map((x) => (same(x, was.name) || same(x, next) ? next : x)))];
+        }
+        if (l === was) was.name = n;
+        else s.issueLabels = s.issueLabels.filter((x) => x !== was);
+      }
+      if (!l) {
+        l = { name: n, color: nextColor(s.issueLabels.map((x) => String(x.color))) };
+        s.issueLabels.push(l);
+      }
+      if (typeof b.color === 'string' && COLOR.test(b.color)) l.color = b.color.toLowerCase();
+      return ok(l);
+    }
+    if (p[2] === 'labels' && p.length === 4 && method === 'DELETE') {
+      const name = decodeURIComponent(p[3]).toLowerCase();
+      s.issueLabels = s.issueLabels.filter((x) => String(x.name).toLowerCase() !== name);
+      for (const i of s.issues) i.labels = ((i.labels as string[]) ?? []).filter((x) => x.toLowerCase() !== name);
+      return ok();
+    }
+    if (p[2] === 'groups' && p.length === 3 && method === 'POST') {
+      const n = cleanGroupName(b.name);
+      if (!n) return bad('A group needs a name.');
+      const same = s.issueGroups.find((x) => String(x.name).toLowerCase() === n.toLowerCase());
+      if (same) return ok(same);
+      // The server's rule (server/issues.ts addGroupTo): a typed key when it is free and valid, else one from the name.
+      const taken = s.issueGroups.map((x) => String(x.key));
+      const typed = typeof b.key === 'string' ? b.key.toUpperCase() : '';
+      const key = isGroupKey(typed) && !taken.includes(typed) ? typed : groupKeyFor(n, taken);
+      s.n += 1;
+      const color = typeof b.color === 'string' && COLOR.test(b.color) ? b.color.toLowerCase() : nextColor(s.issueGroups.map((x) => String(x.color)));
+      const g: Obj = { id: `ig${s.n}`, name: n, color, key, owner: d.person.id, shared: b.shared !== false };
+      s.issueGroups.push(g);
+      return ok(g);
+    }
+    if (p[2] === 'groups' && p.length === 4 && method === 'POST') {
+      const g = s.issueGroups.find((x) => x.id === p[3]);
+      if (!g) return missing('No such group.');
+      // The server's answers (server/issues.ts updateGroup), also when it refuses.
+      if ('name' in b) {
+        const n = cleanGroupName(b.name);
+        if (!n) return bad('A group needs a name.');
+        if (s.issueGroups.some((x) => x !== g && String(x.name).toLowerCase() === n.toLowerCase())) return bad(`There is a group "${n}" already.`);
+        g.name = n;
+      }
+      if (typeof b.color === 'string' && COLOR.test(b.color)) g.color = b.color.toLowerCase();
+      if (typeof b.shared === 'boolean') g.shared = b.shared;
+      if (typeof b.key === 'string') {
+        const k = b.key.trim().toUpperCase();
+        if (k !== g.key) {
+          if (!isGroupKey(k)) return bad('A key is 1 to 6 capital letters or digits, starting with a letter (e.g. TD).');
+          if (s.issueGroups.some((x) => x !== g && x.key === k) || s.issues.some((x) => x.group !== g.id && String(x.key).startsWith(`${k}-`))) return bad(`The key ${k} is taken.`);
+          for (const i of s.issues) if (i.group === g.id && typeof i.key === 'string') i.key = `${k}-${i.key.split('-').pop()}`;
+          g.key = k;
+        }
+      }
+      return ok(g);
+    }
+    if (p[2] === 'groups' && p.length === 4 && method === 'DELETE') {
+      const index = s.issueGroups.findIndex((x) => x.id === p[3]);
+      const g = s.issueGroups[index];
+      s.issueGroups = s.issueGroups.filter((x) => x !== g);
+      const members = s.issues.filter((i) => i.group === p[3]);
+      for (const i of members) i.group = null;
+      if (g) s.removedGroups[p[3]] = { group: g, index, members: members.map((i) => String(i.id)) };
+      return ok();
+    }
+    if (p[2] === 'restore' && p.length === 3 && method === 'POST' && typeof b.group === 'string') {
+      const kept = s.removedGroups[b.group];
+      if (!kept) return missing('Not in the demo');
+      delete s.removedGroups[b.group];
+      const list = kept.todo ? s.todoGroups : s.issueGroups;
+      list.splice(Math.min(kept.index, list.length), 0, kept.group);
+      for (const i of kept.todo ? s.todos : s.issues) if (!i.group && kept.members.includes(String(i.id))) i.group = b.group;
+      return ok(kept.group);
+    }
+    if (p[2] === 'restore' && p.length === 3 && method === 'POST') {
+      const id = String((b.issue as Obj | undefined)?.id ?? b.id ?? '');
+      const i = s.removedIssues[id];
+      if (!i) return missing('No such issue.');
+      delete s.removedIssues[id];
+      if (!s.issueGroups.some((x) => x.id === i.group)) i.group = null;
+      i.updatedAt = now;
+      s.issues.push(i);
+      return ok(i);
+    }
     const f: Obj = { ...b };
     if ('title' in f) {
       f.text = f.title;
@@ -286,6 +425,7 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
     if (!i) return missing('No such issue.');
     if (method === 'DELETE') {
       s.issues = s.issues.filter((x) => x !== i);
+      s.removedIssues[String(i.id)] = i;
       return ok();
     }
     if (f.status === 'done') f.doneAt = now;
@@ -294,8 +434,44 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
   }
   if (p[1] === 'todos') {
     const id = p[2];
+    if (id === 'groups') {
+      if (method === 'DELETE' && p[3]) {
+        // A to-do group (the To-dos page): its to-dos stay, without a group; Undo puts it back (removedGroups).
+        const index = s.todoGroups.findIndex((x) => x.id === p[3]);
+        const g = s.todoGroups[index];
+        if (!g) return ok();
+        s.todoGroups = s.todoGroups.filter((x) => x !== g);
+        const members = s.todos.filter((t) => t.group === p[3]);
+        for (const t of members) t.group = null;
+        s.removedGroups[p[3]] = { group: g, index, members: members.map((t) => String(t.id)), todo: true };
+        return ok();
+      }
+      if (!p[3] && method === 'POST') {
+        const n = cleanGroupName(b.name);
+        if (!n) return bad('A group needs a name.');
+        const same = s.todoGroups.find((x) => String(x.name).toLowerCase() === n.toLowerCase());
+        if (same) return ok(same);
+        s.n += 1;
+        const color = typeof b.color === 'string' && COLOR.test(b.color) ? b.color.toLowerCase() : nextColor(s.todoGroups.map((x) => String(x.color)));
+        const g: Obj = { id: `g${s.n}`, name: n, color };
+        s.todoGroups.push(g);
+        return ok(g);
+      }
+      if (p[3] && method === 'POST') {
+        const g = s.todoGroups.find((x) => x.id === p[3]);
+        if (!g) return missing('No such group.');
+        if ('name' in b) {
+          const n = cleanGroupName(b.name);
+          if (!n) return bad('A group needs a name.');
+          if (s.todoGroups.some((x) => x !== g && String(x.name).toLowerCase() === n.toLowerCase())) return bad(`There is a group "${n}" already.`);
+          g.name = n;
+        }
+        if (typeof b.color === 'string' && COLOR.test(b.color)) g.color = b.color.toLowerCase();
+        return ok(g);
+      }
+      return missing();
+    }
     if (method === 'DELETE') s.todos = s.todos.filter((t) => t.id !== id);
-    else if (id === 'groups') return ok({ id: `g${s.n + 1}`, name: String(b.name ?? ''), color: '#6b46c1' });
     else if (!id) {
       s.n += 1;
       s.todos.push({ id: `o${s.n}`, at: now, ...b });
@@ -359,7 +535,11 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
     case 'restore':
       Object.assign(t, { status: 'input', pending: t.pending ?? 'done', archivedAt: null, remindAt: null });
       break;
+    case 'undo-create':
     case 'delete':
+      if (p[3] === 'undo-create' && chatWentOn(list as ChatLike[]))
+        return { status: 409, body: { error: tr('The chat has work in it now. Delete it from its menu.') } };
+      delete s.workUntil[id];
       s.tasks = s.tasks.filter((x) => x !== t);
       delete s.events[id];
       return ok();
@@ -383,7 +563,10 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
       t.priority = b.on === true ? { at: now, until: typeof b.minutes === 'number' ? now + b.minutes * 60_000 : null } : null;
       break;
     case 'seen':
-      t.seen = { ...(t.seen ?? {}), [d.person.id]: b.unread === true ? -1 : now };
+      // The demo is one person (`/api/me` says multiplayer: false), so the mark goes under '' like the server's
+      // `ctx.person ?? ''` and the app's `myId() ?? ''`. Under d.person.id the open chat stayed unread for the app, which
+      // marked it seen again at once: an endless loop that crashed the practice (React #185).
+      t.seen = { ...(t.seen ?? {}), ['']: b.unread === true ? -1 : now };
       return ok();
     case 'model':
       Object.assign(t, { provider: b.provider, model: b.model });

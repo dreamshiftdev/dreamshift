@@ -15,7 +15,7 @@ import { rotationOn } from './context.mjs'
 import { cronFor, doctorLine as partnerLine, partnerConfig, validMinutes } from './partner.mjs'
 import { applyCoordinator, coordinatorSkills, restoreSkill, takeOverSkills } from './coordinator.mjs'
 import { agentStatus as launchdStatus, installAgent } from './launchd.mjs'
-import { BIN, CONFIG_DIR, HOME, KIT, OLD_BIN, UPDATING, has, readClaudeSettings, readJson, tryRun, writeJson } from './util.mjs'
+import { BIN, CONFIG_DIR, HOME, KIT, OLD_BIN, UPDATING, has, readJson, readJsonForWrite, tryRun, writeJson } from './util.mjs'
 import { CLI_COMPAT_UNTIL, today } from './cliname.mjs'
 import { availableProfiles, missingNote, profileDir, profileJson, profileRoots } from './profiles.mjs'
 
@@ -28,15 +28,14 @@ const WATCH = 'com.taskdesk.kit.watch'
 const LOG = path.join(HOME, 'Library', 'Logs', 'taskdesk-sync.log')
 const WATCH_LOG = path.join(HOME, 'Library', 'Logs', 'taskdesk-watch.log')
 
-export const loadConfig = () => {
-  const c = readJson(CONFIG, {}) ?? {}
-  return { ...c, profiles: Array.isArray(c.profiles) ? c.profiles : [], strict: c.strict ?? false }
-}
+const configOf = c => ({ ...c, profiles: Array.isArray(c.profiles) ? c.profiles : [], strict: c.strict ?? false })
+export const loadConfig = () => configOf(readJson(CONFIG, {}) ?? {})
 export { availableProfiles }
 const profile = name => profileJson(name, undefined, null)
 
 export async function setup({ profiles, profileDirs, strict, focus, awake, usage, usageThreshold, coordinator, coordinatorDir, coordinatorPort, ste, contextWindow, contextThreshold, rotate, partnerCheck, partnerName, partnerSlack, partnerDm, partnerInterval } = {}) {
-  const config = loadConfig()
+  // Setup writes config.json back: one that does not parse stops it here, before anything is changed.
+  const config = configOf(readJsonForWrite(CONFIG))
   // More folders with profiles (private ones that are not part of the kit), searched after the kit's own.
   if (profileDirs) config.profileDirs = [...new Set([...(config.profileDirs ?? []), ...profileDirs.map(d => path.resolve(d.replace(/^~(?=\/|$)/, HOME)))])]
   if (profiles) {
@@ -116,7 +115,7 @@ export async function setup({ profiles, profileDirs, strict, focus, awake, usage
   }
 
   console.log('== Claude Code settings')
-  settings(config.strict, config.focus, config.awake, config.usage, active)
+  settings(config.strict, config.focus, config.awake, config.usage, active, strict !== undefined)
 
   // Rotation is opt-in per person (docs/token-budget.md): config `rotate`, else a profile's "rotate": true.
   console.log(
@@ -195,13 +194,13 @@ function sharedRules(profiles) {
   console.log(files.length ? `  + shared rules (~/.claude/CLAUDE.md imports ${names})` : '  - shared rules block removed from ~/.claude/CLAUDE.md')
 }
 
-function settings(strict, focus, awake, usage, profiles) {
+function settings(strict, focus, awake, usage, profiles, strictChosen) {
   let s
   try {
-    s = readClaudeSettings(SETTINGS)
+    s = readJsonForWrite(SETTINGS)
   } catch (err) {
     // Like a connector that cannot be set up: this step is skipped, the rest of setup goes on.
-    if (err.code !== 'BAD_SETTINGS') throw err
+    if (err.code !== 'BAD_JSON') throw err
     return console.log(`  ! ${err.message}`)
   }
   // Transcripts are the sessions; Claude Code deletes them after 30 days by default.
@@ -210,7 +209,7 @@ function settings(strict, focus, awake, usage, profiles) {
   console.log('  + transcripts kept 10 years')
   const mode = strictMode(strict)
   if (mode) console.log('  … strict: listing the claude.ai connectors (1–2 minutes)')
-  console.log(`  ${mode ? '+' : '-'} ${applyStrict(mode)}${mode ? '' : ' (taskdesk setup --strict once your own connectors work)'}`)
+  console.log(`  ${mode ? '+' : '-'} ${applyStrict(mode, { chosen: strictChosen })}${mode ? '' : ' (taskdesk setup --strict once your own connectors work)'}`)
   // Only touched once chosen (setup --focus / --no-focus), so hand-made hooks of others stay alone.
   if (focus !== undefined) console.log(`  ${focus ? '+' : '-'} ${applyFocus(focus)}`)
   else console.log('  - focus off (taskdesk setup --focus: the desktop app comes to the front when a session needs you)')
@@ -264,6 +263,16 @@ function launchAgent() {
   console.log(err ? `  ! limit watcher: ${err}` : `  + limit watcher (asks before switching), log: ~/Library/Logs/${path.basename(WATCH_LOG)}`)
 }
 
+/**
+ * The file that gets the PATH line: the one the person's login shell reads. bash reads only the first of its three, so
+ * a new ~/.bash_profile would switch off a ~/.profile that is there (Debian and Ubuntu load ~/.bashrc from it).
+ */
+export function shellFile({ home = HOME, shell = process.env.SHELL } = {}) {
+  if (!shell?.endsWith('bash')) return path.join(home, '.zshrc')
+  const files = ['.bash_profile', '.bash_login', '.profile'].map(f => path.join(home, f))
+  return files.find(f => fs.existsSync(f)) ?? files[0]
+}
+
 function pathLine() {
   // ~/.local/bin is where Claude Code's own installer puts `claude`, so it is on the PATH already.
   const local = path.join(HOME, '.local', 'bin')
@@ -281,7 +290,7 @@ function pathLine() {
     console.log(`  + ~/.local/bin/${name}`)
   }
   if ((process.env.PATH ?? '').split(':').includes(local)) return
-  const rc = path.join(HOME, process.env.SHELL?.endsWith('bash') ? '.bash_profile' : '.zshrc')
+  const rc = shellFile()
   const line = 'export PATH="$HOME/.local/bin:$PATH"'
   const text = fs.existsSync(rc) ? fs.readFileSync(rc, 'utf8') : ''
   if (text.includes(line)) return

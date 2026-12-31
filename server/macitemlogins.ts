@@ -5,17 +5,16 @@
 //   `scripts/logins-setup.ts --item`. They never leave this Mac.
 // - sync: every SYNC_MS (and after a change) the vaults' lists (title, URLs, username, a card's last 4; no secrets)
 //   go to the server, so agents can name what they need. No secret ever goes along: the iPhone reads 1Password itself
-//   (its own tokens, the same SDK code, ios/Taskdesk/OnePassword.swift).
+//   (its own tokens, the same SDK code, ios/Dreamshift/OnePassword.swift).
 // - 1Password through the official SDK (vaultsdk.ts + vaultops.cjs, the code the iPhone runs too), no `op` here.
 // - live reads and changes: only for a request the iPhone signed (Face ID; checked here with the trusted key and this
 //   Mac's clock, each signature once) or that the person approved here with Touch ID (the helper's "confirm").
 import fs from 'node:fs';
-import os from 'node:os';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
 import { type ItemChange, type ReleaseItem, changeLines, cleanChange, readChange, readRelease, sameItem } from './itemlogins.ts';
 import { hostMatch, siteOf } from './sitelogins.ts';
-import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, slugOf } from './onepass.ts';
+import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, slugOf, vaultClash } from './onepass.ts';
 import * as vs from './vaultsdk.ts';
 import { PAUSE_MS, limited, offline } from './vaulterrors.ts';
 import { trustedPhoneKey } from './macguardmac.ts';
@@ -24,11 +23,12 @@ import { checkSigned } from './macguardsig.ts';
 import { loginsHelperPath, loginsKeyFile } from './loginsmac.ts';
 import { spawn } from 'node:child_process';
 import { cardLine, changeLine, loginLine, sourceOf } from './macprompt.ts';
+import { homeData } from './datahome.ts';
 
-export const tokensFile = () => process.env.TASKDESK_LOGINS_TOKENS || path.join(os.homedir(), '.taskdesk', 'logins-tokens.json');
+export const tokensFile = () => process.env.TASKDESK_LOGINS_TOKENS || path.join(homeData(), 'logins-tokens.json');
 /** What this Mac already read and sent (per item its version and list entry; no secrets), kept across restarts: a
  *  restart must not read a whole vault again (family accounts allow 1,000 reads a day). */
-export const seenFile = () => process.env.TASKDESK_LOGINS_SEEN || path.join(os.homedir(), '.taskdesk', 'logins-seen.json');
+export const seenFile = () => process.env.TASKDESK_LOGINS_SEEN || path.join(homeData(), 'logins-seen.json');
 export const SYNC_MS = 3 * 60_000;
 /** 1Password's family accounts allow service accounts only 1,000 reads a day (business: 50,000), so their vaults
  *  sync once an hour; business vaults every SYNC_MS. A rate limit pauses that vault for an hour. */
@@ -62,7 +62,7 @@ const pausedNote = (name: string, slug: string) => `${name}: 1Password rate limi
 type VaultRef = { name: string; account: string; role?: 'item' | 'free'; title?: string; addedAt?: number };
 type VaultToken = VaultRef & { token: string };
 type Saved = { vaults: VaultRef[] };
-function loadVaults(): Saved {
+export function loadVaults(): Saved {
   try {
     const v = JSON.parse(fs.readFileSync(tokensFile(), 'utf8')) as Saved;
     return { vaults: Array.isArray(v.vaults) ? v.vaults.filter((x) => typeof x?.name === 'string').map((x) => ({ name: x.name, account: String(x.account ?? ''), role: x.role === 'free' ? ('free' as const) : ('item' as const), ...(typeof x.title === 'string' && x.title && x.title !== x.name ? { title: x.title.slice(0, 100) } : {}), ...(typeof x.addedAt === 'number' ? { addedAt: x.addedAt } : {}) })) : [] };
@@ -71,10 +71,7 @@ function loadVaults(): Saved {
   }
 }
 function saveVaults(s: Saved) {
-  fs.mkdirSync(path.dirname(tokensFile()), { recursive: true });
-  const tmp = `${tokensFile()}.${randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(s, null, 1), { mode: 0o600 });
-  fs.renameSync(tmp, tokensFile());
+  writeFileAtomic(tokensFile(), JSON.stringify(s, null, 1), { mode: 0o600 });
 }
 function helperCall(cmd: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   return new Promise((resolve) => {
@@ -108,6 +105,8 @@ export async function putToken(v: VaultToken): Promise<void> {
   const slug = slugOf(v.name);
   const clash = sameSlug(slug).find((x) => x.account !== v.account);
   if (clash) throw new Error(`"${clash.name}" (${clash.account}) is set up here already and has the same name as "${v.name}" (${v.account}). Dreamshift knows vaults by name: rename one of them in 1Password, then run the setup again.`);
+  const other = loadVaults().vaults.find((x) => vaultClash(x, v.name));
+  if (other) throw new Error(`"${other.title ?? other.name}" is set up here already with the same id as "${v.name}" (${slug}). Rename "${v.name}" in 1Password, or remove "${other.title ?? other.name}" first, then run the setup again.`);
   const r = await helperCall('token-put', { name: keychainName(v), token: v.token });
   if (r.ok !== true) throw new Error(String(r.error ?? 'The Keychain refused the token.'));
   const s = loadVaults();
@@ -290,11 +289,7 @@ function loadSeen() {
 }
 function saveSeen() {
   if (!config) return;
-  const f = seenFile();
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  const tmp = `${f}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ person: config.person, vaults: Object.fromEntries([...seen].map(([slug, m]) => [slug, Object.fromEntries(m)])), paused: Object.fromEntries([...pausedUntil].filter(([, t]) => t > Date.now())) }), { mode: 0o600 });
-  fs.renameSync(tmp, f);
+  writeFileAtomic(seenFile(), JSON.stringify({ person: config.person, vaults: Object.fromEntries([...seen].map(([slug, m]) => [slug, Object.fromEntries(m)])), paused: Object.fromEntries([...pausedUntil].filter(([, t]) => t > Date.now())) }), { mode: 0o600 });
 }
 type Send = (m: Record<string, unknown>) => void;
 
@@ -374,7 +369,7 @@ const once = (sig: string) => (used.has(sig) ? false : (used.add(sig), used.size
 
 // Each change request runs once on this Mac, however it arrives (the iPhone's signed change, Touch ID here, again after
 // a reconnect): its id is noted in a file before the change runs, with the result after.
-export const doneFile = () => process.env.TASKDESK_LOGINS_DONE || path.join(os.homedir(), '.taskdesk', 'logins-done.json');
+export const doneFile = () => process.env.TASKDESK_LOGINS_DONE || path.join(homeData(), 'logins-done.json');
 type Ran = { at: number; result?: { ok: boolean; item?: string; error?: string } };
 function loadDone(): Record<string, Ran> {
   try {
@@ -387,10 +382,7 @@ function loadDone(): Record<string, Ran> {
 function saveDone(o: Record<string, Ran>) {
   const now = Date.now();
   for (const [k, v] of Object.entries(o)) if (now - (v?.at ?? 0) > 3 * 24 * 3600_000) delete o[k];
-  fs.mkdirSync(path.dirname(doneFile()), { recursive: true });
-  const tmp = `${doneFile()}.${randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(o), { mode: 0o600 });
-  fs.renameSync(tmp, doneFile());
+  writeFileAtomic(doneFile(), JSON.stringify(o), { mode: 0o600 });
 }
 const runningHere = new Set<string>();
 /** Runs `fn` for this request id only the first time; later calls get the first result (or "is running"). */

@@ -1,33 +1,35 @@
 // Settings › Maintenance › Server security (docs/server-security.md): the three choices with the no-guarantee note,
 // the last scan, updates on the safety delay, what root did, and the settings. The same block is on the phones'
-// Server page (ios/Taskdesk/ServerView.swift, android ServerPage.kt). Admins of a server only; the API answers 403 else.
+// Server page (ios/Dreamshift/ServerView.swift, android ServerPage.kt). Admins of a server only; the API answers 403 else.
 import { useCallback, useEffect, useState } from "react";
 import { api, type GuardMode, type ServerSecurityState } from "./api.ts";
-import { useT } from "./i18n.ts";
+import { useT, plural } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch } from "./Settings.tsx";
 import { Badge, Button, Segmented, Select, SetRowsSkeleton } from "./ui.tsx";
 import { ago } from "./md.tsx";
+import { dayAndTime } from "./ago.ts";
 import { Input } from "./components/ui/input.tsx";
+import { clipEnd } from "../shared/text/clip.ts";
 
 export const MODE_LABEL: Record<GuardMode, string> = {
-  full: "Taskdesk takes care of it (recommended)",
+  full: "Dreamshift takes care of it (recommended)",
   basic: "Base layer only",
   off: "I'll take care of it myself",
 };
-const STATE_LABEL: Record<GuardMode, string> = { full: "Taskdesk takes care of it", basic: "Base layer only", off: "Off" };
+const STATE_LABEL: Record<GuardMode, string> = { full: "Dreamshift takes care of it", basic: "Base layer only", off: "Off" };
 export const NO_GUARANTEE = "No guarantee: Server Security lowers the risk, it does not make a server secure. You stay responsible for your server.";
 
 /** The scan in one line ("checked 12 min ago · 2 need action · 14 to watch"). Pure. */
 export function scanLine(s: NonNullable<ServerSecurityState["guard"]>["scan"], tr: (k: string, v?: Record<string, string | number>) => string): string {
   if (!s) return tr("No scan yet: the first runs within the hour");
   const parts = [tr("checked {t} ago", { t: ago(s.at) })];
-  parts.push(s.counts.act ? tr(s.counts.act === 1 ? "{n} needs action" : "{n} need action", { n: s.counts.act }) : tr("nothing needs action"));
+  parts.push(s.counts.act ? plural("{n} needs action", "{n} need action", s.counts.act, undefined, tr) : tr("nothing needs action"));
   if (s.counts.watch) parts.push(tr("{n} to watch", { n: s.counts.watch }));
   return parts.join(" · ");
 }
 
-/** A long path keeps its end ("…/bin/headscale"). Pure. */
-export const shortWhere = (s: string, max = 40) => (s.length > max ? `…${s.slice(-(max - 1))}` : s);
+/** A long path keeps its end ("…/bin/headscale"), never starting on the second half of an emoji. Pure. */
+export const shortWhere = (s: string, max = 40) => (s.length > max ? `…${clipEnd(s, max - 1)}` : s);
 
 export function ServerSecurity({ openTask }: { openTask: (id: string) => void }) {
   const tr = useT();
@@ -76,9 +78,9 @@ export function ServerSecurity({ openTask }: { openTask: (id: string) => void })
   return (
     <SetGroup title={tr("Server security")} foot={<span>{tr(NO_GUARANTEE)}</span>}>
       <SetRow label={tr("This server")}>
-        <Badge tone={st.mode === "off" ? "neutral" : paused ? "warn" : "ok"}>{paused ? tr("Paused until {time}", { time: new Date(st.pausedUntil).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }) }) : tr(STATE_LABEL[st.mode])}</Badge>
+        <Badge tone={st.mode === "off" ? "neutral" : paused ? "warn" : "ok"}>{paused ? tr("Paused until {time}", { time: dayAndTime(st.pausedUntil) }) : tr(STATE_LABEL[st.mode])}</Badge>
       </SetRow>
-      <SetRow label={tr("Who takes care of it")} status={err ? <span className="bad">{err}</span> : undefined} tip={tr("Base layer: firewall and SSH rules, security updates, other updates after a safety delay, reboots only at night, an hourly scan. With Taskdesk taking care of it, a Server Security bot also fixes what matters. It never gets root")}>
+      <SetRow label={tr("Who takes care of it")} status={err ? <span className="bad">{err}</span> : undefined} tip={tr("Base layer: firewall and SSH rules, security updates, other updates after a safety delay, reboots only at night, an hourly scan. With Dreamshift taking care of it, a Server Security bot also fixes what matters. It never gets root")}>
         <Select ariaLabel={tr("Who takes care of it")} value={st.mode} onChange={(mode) => !busy && save({ mode: mode as GuardMode })} options={Object.entries(MODE_LABEL).map(([value, label]) => ({ value, label: tr(label), short: tr(STATE_LABEL[value as GuardMode]) }))} />
       </SetRow>
       {st.mode !== "off" && (
@@ -92,12 +94,12 @@ export function ServerSecurity({ openTask }: { openTask: (id: string) => void })
             <SetRow key={f.id} label={<code>{f.pkg}</code>} sub={f.why} tip={f.cves.slice(0, 8).join(", ")}>
               {f.kev.length > 0 && <Badge tone="bad">{tr("known exploited")}</Badge>}
               <Badge tone="warn">{f.severity}</Badge>
-              <span className="muted" title={f.target}>{shortWhere(f.kind === "image" ? (f.image ?? f.target) : f.target)}</span>
+              <span className="muted" title={f.target}>{shortWhere(f.kind === "image" ? (f.images?.join(", ") ?? f.image ?? f.target) : f.target)}</span>
             </SetRow>
           ))}
           {g.updates && g.updates.waiting.length > 0 && (
             <SetRow label={tr("Safety delay")} tip={g.updates.waiting.map((u) => `${u.pkg} ${u.to}`).join("\n")}>
-              {tr(g.updates.waiting.length === 1 ? "{n} update waits" : "{n} updates wait", { n: g.updates.waiting.length })}
+              {plural("{n} update waits", "{n} updates wait", g.updates.waiting.length)}
               <span className="muted">
                 {" "}
                 · {g.updates.waiting.slice(0, 3).map((u) => u.pkg).join(", ")}

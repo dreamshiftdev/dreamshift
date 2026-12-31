@@ -1,12 +1,11 @@
 // The macOS desktop app, made by scripts/build-desktop.mjs --mac on a Mac: a Taskdesk.app for one architecture (arm64
-// or x64: about half the size of a universal one) that carries the Taskdesk service (scripts/desktop-service.mjs),
-// unsigned (ad hoc, so it starts on the Mac that built it). `universal` (both in one app) is only the bridge for
-// installed apps of the earlier universal releases (docs/RELEASING.md, "One build per architecture").
+// or x64: about half the size of a universal one, docs/RELEASING.md "One build per architecture") that carries the
+// Dreamshift service (scripts/desktop-service.mjs), unsigned (ad hoc, so it starts on the Mac that built it).
 // scripts/mac-sign.mjs signs it with Developer ID (hardened runtime, electron/entitlements.mac.plist), notarizes it and
 // makes the release's Taskdesk.dmg, zip and RELEASES.json from the signed app; --installer here only makes an unsigned
 // Taskdesk.dmg to try the build.
 //
-//   <out>/Taskdesk-darwin-<arch>/Taskdesk.app     (arch: arm64, x64 or universal)
+//   <out>/Taskdesk-darwin-<arch>/Taskdesk.app     (arch: arm64 or x64)
 //     Contents/MacOS/Taskdesk                      Electron, renamed (and its helpers: Taskdesk Helper*.app)
 //     Contents/Resources/app/                      our electron/ files, the icons, taskdesk-net, taskdesk-fn and
 //                                                    taskdesk-allow (the drag helper next to System Settings)
@@ -15,28 +14,21 @@
 //                                                    helpers; the logins one is a bundle so mac-sign.mjs can give it
 //                                                    its provisioning profile and keychain group)
 //
-// Electron's build for the arch comes from GitHub releases, checked against Electron's own checksums.json. Universal:
-// both are merged file by file: the same file stays, two Mach-O files become one with lipo, a file only one of them has
-// goes in as it is (`mergePlan`); our own binaries (Node, taskdesk-net, the Swift helpers) are built or fetched for both
-// arches and joined with lipo. One arch: only that arch's files, nothing joined. Nothing is written into the app at
-// runtime. No packaging framework, like the Linux packages.
+// Electron's build for the arch comes from GitHub releases, checked against Electron's own checksums.json; our own
+// binaries (Node, taskdesk-net, the Swift helpers) are built or fetched for that arch. Nothing is written into the app
+// at runtime. No packaging framework, like the Linux packages.
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fetchNode, fetchVerified, stageService } from './desktop-service.mjs';
 
 export const APP_ID = 'dev.taskdesk.app';
-export const ARCHS = ['arm64', 'x64', 'universal'];
-/** The folder (and zip) name of the app for `arch`: Taskdesk-darwin-arm64, -x64 or -universal. Pure. */
+export const ARCHS = ['arm64', 'x64'];
+/** The folder (and zip) name of the app for `arch`: Taskdesk-darwin-arm64 or -x64. Pure. */
 export function outName(arch) {
-  if (!ARCHS.includes(arch)) throw new Error(`Unknown Mac architecture "${arch}" (arm64, x64 or universal).`);
+  if (!ARCHS.includes(arch)) throw new Error(`Unknown Mac architecture "${arch}" (arm64 or x64).`);
   return `Taskdesk-darwin-${arch}`;
-}
-/** The Mach-O architectures an app of `arch` holds. Pure. */
-export function cpusOf(arch) {
-  return arch === 'universal' ? ['arm64', 'x64'] : [arch];
 }
 /** The architecture of this Mac's own CPU, as ARCHS names it. */
 export function hostArch(procArch = process.arch) {
@@ -49,41 +41,19 @@ export const MIN_MACOS = '12.0';
  * arm64 image went from about 224 MB to about 140 MB. Mounting takes a few seconds longer.
  */
 export const DMG_FORMAT = 'ULMO';
-
-/** Mach-O (thin or fat, either byte order) by its first four bytes. Pure. */
-export function isMachO(head) {
-  if (!head || head.length < 4) return false;
-  return [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xcafebabf, 0xbebafeca].includes(head.readUInt32BE(0));
-}
-
 /**
- * How two app trees become one universal tree. `arm` and `x64`: {rel: {kind: 'file'|'link'|'dir', hash?, macho?,
- * target?}}. Answers {lipo: [rel], add: [rel] (only in x64: copied in), conflicts: [rel]} — the arm64 tree is the base,
- * so equal files and files only it has need nothing. A conflict is a file both have that differs and is not Mach-O, or a
- * link that points elsewhere. Pure.
+ * The disk image's volume: its name (the desktop icon, Finder's sidebar and its window title) and icon are what a
+ * person reads while installing, so they say Dreamshift (#5181). The app inside stays Taskdesk.app; nothing finds the
+ * image by its volume name (electron/install.cjs knows it by the .dmg file's name).
  */
-export function mergePlan(arm, x64) {
-  const lipo = [];
-  const add = [];
-  const conflicts = [];
-  for (const rel of Object.keys(x64).sort()) {
-    const b = x64[rel];
-    const a = arm[rel];
-    if (!a) {
-      // A whole folder only x64 has goes in once, with what it holds.
-      if (!Object.keys(x64).some((o) => o !== rel && rel.startsWith(`${o}/`) && !arm[o])) add.push(rel);
-      continue;
-    }
-    if (a.kind !== b.kind) conflicts.push(rel);
-    else if (a.kind === 'link') {
-      if (a.target !== b.target) conflicts.push(rel);
-    } else if (a.kind === 'file' && a.hash !== b.hash) {
-      if (a.macho && b.macho) lipo.push(rel);
-      else conflicts.push(rel);
-    }
-  }
-  return { lipo, add, conflicts };
-}
+export const DMG_VOLUME = 'Dreamshift';
+export const DMG_VOLUME_ICON = 'assets/Dreamshift.icns';
+/**
+ * The mounted image must not look like the app: its volume icon is macOS's own drive icon with the Dreamshift icon on
+ * it as a sticker (scripts/dmg-volume-icon.swift, drawn on the Mac that builds the image, mac-sign.mjs volumeIcon), so
+ * people see a disk to eject. DMG_VOLUME_ICON alone is the fallback when that cannot be drawn.
+ */
+export const DMG_DRIVE_ICON = '/System/Library/Extensions/IOStorageFamily.kext/Contents/Resources/Removable.icns';
 
 /** What Electron's helper apps are called after the rename: "Electron Helper (GPU).app" → "Taskdesk Helper (GPU).app". Pure. */
 export function helperName(name, product = 'Taskdesk') {
@@ -110,22 +80,30 @@ export const LOCAL_NETWORK_TEXT = 'Dreamshift connects this computer to your Dre
  * The name a person reads (Dock, Finder, the menu bar, the permission lists): "Dreamshift" (formerly Taskdesk). The
  * bundle keeps the name Taskdesk inside: the file Taskdesk.app (Squirrel.Mac replaces it in place), CFBundleExecutable
  * and CFBundleName, which Electron reads unlocalized to find its helpers ("Taskdesk Helper (Renderer).app"; another
- * name stops the app at start). So CFBundleDisplayName says Dreamshift, and each .lproj's InfoPlist.strings
- * (localizedNames) gives CFBundleName and CFBundleDisplayName the shown name; LSHasLocalizedDisplayName makes Finder
- * and the Dock use it.
+ * name stops the app at start). The shown name comes only from each .lproj's InfoPlist.strings (localizedNames:
+ * CFBundleName and CFBundleDisplayName), which LSHasLocalizedDisplayName makes Finder and the Dock use. The unlocalized
+ * CFBundleDisplayName must stay BUNDLE_NAME, the file's name: Finder uses the localized name only when the file name
+ * matches it, else it takes the app for one the person renamed and shows the file name, "Taskdesk" (#5341).
+ * CFBundleAlternateNames puts SHOWN_NAME into Spotlight's kMDItemAlternateNames unlocalized, so Spotlight always matches
+ * "Dreamshift" even when kMDItemDisplayName falls back to or caches "Taskdesk".
  */
 export const SHOWN_NAME = 'Dreamshift';
+/** The bundle's own name: the file Taskdesk.app, CFBundleExecutable, the unlocalized CFBundleName and CFBundleDisplayName. */
+export const BUNDLE_NAME = 'Taskdesk';
 
 export function infoPlistEdits(version) {
   return [
-    ['CFBundleExecutable', 'string', 'Taskdesk'],
-    ['CFBundleName', 'string', 'Taskdesk'],
-    ['CFBundleDisplayName', 'string', SHOWN_NAME],
+    ['CFBundleExecutable', 'string', BUNDLE_NAME],
+    ['CFBundleName', 'string', BUNDLE_NAME],
+    ['CFBundleDisplayName', 'string', BUNDLE_NAME], // the file's name, never SHOWN_NAME (#5341, above)
+    ['CFBundleAlternateNames', 'json', JSON.stringify([SHOWN_NAME])],
     ['LSHasLocalizedDisplayName', 'bool', 'YES'],
     ['CFBundleIdentifier', 'string', APP_ID],
     ['CFBundleShortVersionString', 'string', version],
     ['CFBundleVersion', 'string', version],
-    ['CFBundleIconFile', 'string', 'Taskdesk.icns'],
+    // The bundle's icon (Finder, Launchpad, the DMG window, the Dock while the app is not running) is Dreamshift's, as
+    // on Windows and Linux; only the running app's Dock icon follows the in-app reveal (electron/brand.cjs, dock.setIcon).
+    ['CFBundleIconFile', 'string', 'Dreamshift.icns'],
     ['LSMinimumSystemVersion', 'string', MIN_MACOS],
     ['LSApplicationCategoryType', 'string', 'public.app-category.productivity'],
     ['CFBundleURLTypes', 'json', JSON.stringify([{ CFBundleURLName: 'Taskdesk', CFBundleURLSchemes: ['taskdesk', 'dreamshift'] }])], // both names (electron/deeplink.cjs)
@@ -169,42 +147,6 @@ const run = (cmd, args, opts = {}) => {
 
 function plist(file, edits) {
   for (const [key, type, value] of edits) run('plutil', ['-replace', key, `-${type}`, value, file]);
-}
-
-/** Every entry below `dir` as mergePlan wants it. */
-function scan(dir) {
-  const out = {};
-  const visit = (rel) => {
-    for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
-      const r = rel ? `${rel}/${e.name}` : e.name;
-      const p = path.join(dir, r);
-      if (e.isSymbolicLink()) out[r] = { kind: 'link', target: fs.readlinkSync(p) };
-      else if (e.isDirectory()) {
-        out[r] = { kind: 'dir' };
-        visit(r);
-      } else {
-        const buf = fs.readFileSync(p);
-        out[r] = { kind: 'file', hash: createHash('sha256').update(buf).digest('hex'), macho: isMachO(buf.subarray(0, 4)) };
-      }
-    }
-  };
-  visit('');
-  return out;
-}
-
-/** Merge the x64 tree into the arm64 tree `armDir` (in place). */
-export function mergeUniversal(armDir, x64Dir, log = console.log) {
-  const plan = mergePlan(scan(armDir), scan(x64Dir));
-  if (plan.conflicts.length) throw new Error(`The arm64 and x64 Electron differ in files lipo cannot join: ${plan.conflicts.slice(0, 10).join(', ')}`);
-  for (const rel of plan.lipo) {
-    const a = path.join(armDir, rel);
-    const tmp = `${a}.universal`;
-    run('lipo', ['-create', a, path.join(x64Dir, rel), '-output', tmp]);
-    fs.chmodSync(tmp, fs.statSync(a).mode & 0o777);
-    fs.renameSync(tmp, a);
-  }
-  for (const rel of plan.add) fs.cpSync(path.join(x64Dir, rel), path.join(armDir, rel), { recursive: true, verbatimSymlinks: true });
-  log(`Universal: ${plan.lipo.length} binaries joined with lipo, ${plan.add.length} x64-only entries added.`);
 }
 
 /** Electron's own build for darwin-<arch>, checked against the checksums.json of the electron package. */
@@ -281,20 +223,19 @@ function swiftBuild(src, out, cpus, log, { optional = false } = {}) {
 }
 
 /**
- * Builds <outRoot>/Taskdesk-darwin-<arch>/Taskdesk.app (`arch`: arm64, x64 or universal). `copyApp(dir)`: our electron/ files and icons into the
+ * Builds <outRoot>/Taskdesk-darwin-<arch>/Taskdesk.app (`arch`: arm64 or x64). `copyApp(dir)`: our electron/ files and icons into the
  * app's Resources/app (build-desktop.mjs, the same files as on Windows and Linux); `buildNet(dir, arch)`: taskdesk-net
  * for one arch, false without Go.
  */
 export async function buildMac({ root, electronDir, outRoot, version, arch = hostArch(), copyApp, buildNet, requireNet = false, log = console.log }) {
   if (process.platform !== 'darwin') throw new Error('The Mac app is built on a Mac (lipo, ditto, plutil, swiftc).');
-  const cpus = cpusOf(arch);
+  const cpus = [arch];
   const out = path.join(outRoot, outName(arch));
-  const app = path.join(out, 'Taskdesk.app');
+  const app = path.join(out, `${BUNDLE_NAME}.app`);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mac-'));
   try {
-    // 1. Electron for the arch (universal: both, merged).
-    const first = await electronFor(electronDir, cpus[0], path.join(work, cpus[0]));
-    if (cpus.length > 1) mergeUniversal(first, await electronFor(electronDir, cpus[1], path.join(work, cpus[1])), log);
+    // 1. Electron for the arch.
+    const first = await electronFor(electronDir, arch, path.join(work, arch));
     fs.rmSync(out, { recursive: true, force: true });
     fs.mkdirSync(out, { recursive: true });
     fs.renameSync(first, app);
@@ -314,10 +255,10 @@ export async function buildMac({ root, electronDir, outRoot, version, arch = hos
     plist(path.join(C, 'Info.plist'), infoPlistEdits(version));
     writeLocalizedNames(path.join(C, 'Resources'));
     fs.rmSync(path.join(C, 'Resources', 'electron.icns'), { force: true });
-    fs.copyFileSync(path.join(root, 'assets', 'Taskdesk.icns'), path.join(C, 'Resources', 'Taskdesk.icns'));
+    fs.copyFileSync(path.join(root, 'assets', 'Dreamshift.icns'), path.join(C, 'Resources', 'Dreamshift.icns'));
     fs.rmSync(path.join(C, 'Resources', 'default_app.asar'), { force: true });
 
-    // 3. Our app files, the Taskdesk network's helper, the fn key helper (dictation) and the permissions' drag helper.
+    // 3. Our app files, the Dreamshift network's helper, the fn key helper (dictation) and the permissions' drag helper.
     const appDir = path.join(C, 'Resources', 'app');
     copyApp(appDir);
     const net = path.join(appDir, 'electron', 'taskdesk-net');
@@ -325,14 +266,14 @@ export async function buildMac({ root, electronDir, outRoot, version, arch = hos
     for (const c of cpus) fs.mkdirSync(path.join(netTmp, c), { recursive: true });
     if (cpus.map((c) => buildNet(path.join(netTmp, c), c)).every(Boolean)) {
       lipoJoin(cpus.map((c) => path.join(netTmp, c, 'taskdesk-net')), net);
-      log(`Built the Taskdesk network helper (taskdesk-net, ${arch}).`);
-    } else if (requireNet) throw new Error('No Go here: the Taskdesk network helper needs it (--require-net).');
-    else log('No Go here: this build has no Taskdesk network helper (invite links do not work).');
+      log(`Built the Dreamshift network helper (taskdesk-net, ${arch}).`);
+    } else if (requireNet) throw new Error('No Go here: the Dreamshift network helper needs it (--require-net).');
+    else log('No Go here: this build has no Dreamshift network helper (invite links do not work).');
     swiftBuild(path.join(root, 'native', 'fnkey.swift'), path.join(appDir, 'electron', 'taskdesk-fn'), cpus, log);
     // The drag helper next to System Settings (permissions; electron/allowpanel.cjs).
     swiftBuild(path.join(root, 'native', 'allowpanel.swift'), path.join(appDir, 'electron', 'taskdesk-allow'), cpus, log);
 
-    // 4. The service, with Node for the arch (universal: joined) and the Touch ID helpers.
+    // 4. The service, with Node for the arch and the Touch ID helpers.
     const service = path.join(C, 'Resources', 'service');
     await stageService({
       dest: service,
@@ -342,11 +283,7 @@ export async function buildMac({ root, electronDir, outRoot, version, arch = hos
       root,
       log,
       node: async (dir) => {
-        await fetchNode(dir, 'darwin', cpus[0]);
-        if (cpus.length > 1) {
-          const other = await fetchNode(path.join(work, 'node-x64'), 'darwin', 'x64');
-          lipoJoin([path.join(dir, 'bin', 'node'), path.join(other, 'bin', 'node')], path.join(dir, 'bin', 'node'));
-        }
+        await fetchNode(dir, 'darwin', arch);
       },
     });
     swiftBuild(path.join(root, 'native', 'macguard.swift'), path.join(service, 'bin', 'taskdesk-guard'), cpus, log);
@@ -373,7 +310,7 @@ export function dmg(app, file) {
     run('ditto', [app, path.join(stage, 'Taskdesk.app')]);
     fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
     fs.rmSync(file, { force: true });
-    run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-ov', '-format', DMG_FORMAT, file]);
+    run('hdiutil', ['create', '-volname', DMG_VOLUME, '-srcfolder', stage, '-ov', '-format', DMG_FORMAT, file]);
   } finally {
     fs.rmSync(stage, { recursive: true, force: true });
   }

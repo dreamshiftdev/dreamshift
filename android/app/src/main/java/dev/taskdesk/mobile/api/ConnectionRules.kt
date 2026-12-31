@@ -9,7 +9,7 @@ import java.util.UUID
 
 /**
  * The phone apps' request rule (docs/mesh.md, "Requests and the connection"; the same rule as the iPhone's
- * ConnectionRules in ios/Taskdesk/Connection.swift, both run every case of web/connection.cases.json): after a request
+ * ConnectionRules in ios/Dreamshift/Connection.swift, both run every case of web/connection.cases.json): after a request
  * got no answer, whether it goes out again, after how long, and whether the Dreamshift network's node starts again
  * first. A request waits for its answer up to its budget (a read 20 s, a send 30 s) before the app says the server
  * cannot be reached.
@@ -84,6 +84,7 @@ object SendKeys {
     const val KEEP_MS = 600_000L
     private val open = HashMap<String, Pair<String, Long>>()
 
+    // COMPAT-UNTIL 2027-07-12: older servers that do not dedup keyed sends
     /** The server dedups keyed sends (its answers say `X-Taskdesk-Idempotent: 1`; older servers do not). */
     @Volatile var serverDedups = false
 

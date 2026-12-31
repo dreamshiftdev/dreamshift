@@ -58,13 +58,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.CsvText
 import dev.taskdesk.mobile.FileNames
 import dev.taskdesk.mobile.IssueRules
 import dev.taskdesk.mobile.SettingsTree
 import dev.taskdesk.mobile.SettingsUndo
 import dev.taskdesk.mobile.api.CsvPreview
 import dev.taskdesk.mobile.api.GithubRepos
-import dev.taskdesk.mobile.api.Issue
 import dev.taskdesk.mobile.api.IssueGroup
 import dev.taskdesk.mobile.api.IssueImportResult
 import dev.taskdesk.mobile.api.IssueImportRun
@@ -72,6 +72,7 @@ import dev.taskdesk.mobile.api.IssueImportSource
 import dev.taskdesk.mobile.api.IssueImportStatus
 import dev.taskdesk.mobile.api.IssueList
 import dev.taskdesk.mobile.api.LinearTeams
+import dev.taskdesk.mobile.plural
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.vault.Note
 import kotlinx.coroutines.Dispatchers
@@ -83,10 +84,10 @@ import kotlinx.coroutines.withContext
 // To-dos tab looks (its style, how long done ones stay), the groups, and the row into Import to-dos. Import to-dos lists
 // Linear, GitHub Issues and a CSV file, each opening its own page with what to pick, a preview and its last runs. A run
 // brings the open issues into shared groups; run again, it adds the new ones and follows what was closed or moved there
-// (server/issueimport.ts). ios/Taskdesk/TodoSettings.swift is the iPhone's.
+// (server/issueimport.ts). ios/Dreamshift/TodoSettings.swift is the iPhone's.
 
 /** The colours a group can take (web/todos.ts GROUP_COLORS). */
-private val GROUP_COLORS = listOf("#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#db2777", "#65a30d")
+private val GROUP_COLORS = IssueRules.GROUP_COLORS
 
 private fun colorOf(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.Gray)
 
@@ -105,8 +106,8 @@ private fun failed(e: Throwable) = Note(false, e.message ?: tr("Did not work"))
 internal fun importText(from: String, r: IssueImportResult): String {
     val into = if (r.groups.isNotEmpty()) tr(" into {groups}", "groups" to r.groups.joinToString(", ")) else ""
     val parts = listOfNotNull(
-        if (r.added > 0) tr(if (r.added == 1) "{n} new to-do" else "{n} new to-dos", "n" to r.added) else null,
-        if (r.updated > 0) tr(if (r.updated == 1) "{n} took the status from {from}" else "{n} took their status from {from}", "n" to r.updated, "from" to from) else null,
+        if (r.added > 0) plural("{n} new to-do", "{n} new to-dos", r.added) else null,
+        if (r.updated > 0) plural("{n} took the status from {from}", "{n} took their status from {from}", r.updated, "from" to from) else null,
     )
     if (parts.isEmpty()) return tr("Nothing new from {from}: everything open there is here already.", "from" to from)
     return tr("Imported from {from}{into}: {what}.", "from" to from, "into" to into, "what" to parts.joinToString(", "))
@@ -115,8 +116,8 @@ internal fun importText(from: String, r: IssueImportResult): String {
 /** A run in the list of last runs: what came in (web `runLine`). */
 private fun runLine(r: IssueImportRun): String {
     val what = listOfNotNull(
-        if (r.added > 0) tr(if (r.added == 1) "{n} new to-do" else "{n} new to-dos", "n" to r.added) else null,
-        if (r.updated > 0) tr(if (r.updated == 1) "{n} status changed" else "{n} statuses changed", "n" to r.updated) else null,
+        if (r.added > 0) plural("{n} new to-do", "{n} new to-dos", r.added) else null,
+        if (r.updated > 0) plural("{n} status changed", "{n} statuses changed", r.updated) else null,
     )
     return if (what.isEmpty()) tr("Nothing new") else what.joinToString(", ")
 }
@@ -124,7 +125,7 @@ private fun runLine(r: IssueImportRun): String {
 /** A source's state in one line: how many of its to-dos are here and when it last ran (web `stateLine`). */
 private fun stateLine(s: IssueImportSource?, about: String): String {
     if (s == null || (s.all == 0 && s.runs.isEmpty())) return tr(about)
-    val n = tr(if (s.open == 1) "{n} open to-do" else "{n} open to-dos", "n" to s.open)
+    val n = plural("{n} open to-do", "{n} open to-dos", s.open)
     val last = s.runs.firstOrNull() ?: return n
     return "$n · ${tr("last run {when}", "when" to ago(last.at))}"
 }
@@ -220,7 +221,7 @@ internal fun TodosSettingsPage(call: SettingsCall, multi: Boolean, offline: Bool
             SettingsRow(tr(t.SHOW_DONE), value = tr(IssueRules.DONE_WINDOWS.first { it.id == window }.name), enabled = personal.ready && !offline, chevron = false) { pickDone = true }
             DropdownMenu(pickDone, onDismissRequest = { pickDone = false }, modifier = Modifier.align(Alignment.TopEnd)) {
                 IssueRules.DONE_WINDOWS.forEach { w ->
-                    DropdownMenuItem(text = { Text(tr(w.name)) }, onClick = { pickDone = false; scope.launch { personal.put("doneWindow", w.id) } })
+                    DropdownMenuItem(text = { Text(tr(w.name)) }, leadingIcon = { StatusGlyph("done", size = 16) }, onClick = { pickDone = false; scope.launch { personal.put("doneWindow", w.id) } })
                 }
             }
         }
@@ -263,13 +264,12 @@ private fun GroupsBlock(call: SettingsCall, data: IssueList?, multi: Boolean, of
     Head(tr(SettingsTree.Todos.GROUPS))
     SetFoot(if (multi) tr("The projects of the team (Bots' companies too). A shared group shows to everyone of this server.") else tr("Your projects (Bots' companies too)."))
     if (data == null) { SkeletonRows(3); return }
-    fun openOf(g: IssueGroup) = data.issues.count { it.group == g.id && !IssueRules.closed(it) }
     data.groups.forEach { g ->
         val meta = if (multi) "${g.key} · ${if (g.shared) tr("shared") else tr("only you")}" else g.key
         TwoLineRow(
             g.name, meta, enabled = !offline, onClick = { open = g.id },
             lead = { Dot(colorOf(g.color)) },
-        ) { Text(tr("{n} open", "n" to openOf(g)), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+        ) { Text(tr("{n} open", "n" to IssueRules.groupOpenCount(data.issues, g.id)), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
     }
     fun add() {
         val name = adding.trim()
@@ -289,14 +289,14 @@ private fun GroupsBlock(call: SettingsCall, data: IssueList?, multi: Boolean, of
         if (adding.isNotBlank()) Button(onClick = { add() }, enabled = !offline, modifier = Modifier.padding(start = 8.dp)) { Text(tr("Add")) }
     }
     data.groups.firstOrNull { it.id == open }?.let { g ->
-        GroupEditor(g, data.issues, call, multi, offline, onNote, reload) { open = null }
+        GroupEditor(g, call, multi, offline, onNote, reload) { open = null }
     }
 }
 
 /** One group's editor: Name, Colour, Shared with the team (a shared server) and Remove the group. Each change is saved at
  *  once and offers Undo, like the web's. */
 @Composable
-private fun GroupEditor(g: IssueGroup, issues: List<Issue>, call: SettingsCall, multi: Boolean, offline: Boolean, onNote: (Note?) -> Unit, reload: () -> Unit, onClose: () -> Unit) {
+private fun GroupEditor(g: IssueGroup, call: SettingsCall, multi: Boolean, offline: Boolean, onNote: (Note?) -> Unit, reload: () -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var name by remember(g.id) { mutableStateOf(g.name) }
     var confirm by remember { mutableStateOf(false) }
@@ -314,14 +314,12 @@ private fun GroupEditor(g: IssueGroup, issues: List<Issue>, call: SettingsCall, 
         }
     }
     fun remove() {
-        val members = issues.filter { it.group == g.id }.map { it.id }
         scope.launch {
             runCatching { call(path, "DELETE", null) }
                 .onSuccess {
                     onNote(null); onClose(); reload()
                     SettingsUndo.record(tr("Removed the group “{name}”", "name" to g.name)) {
-                        val n = call.send<IssueGroup>("/api/issues/groups", mapOf("name" to g.name, "color" to g.color, "shared" to g.shared, "key" to g.key))
-                        members.forEach { id -> runCatching { call.send<Issue>("/api/issues/" + java.net.URLEncoder.encode(id, "UTF-8"), mapOf("group" to n.id)) } }
+                        runCatching { call.send<IssueGroup>("/api/issues/restore", mapOf("group" to g.id)) }.onFailure { onNote(failed(it)) }
                         reload()
                     }
                 }
@@ -508,7 +506,7 @@ private fun LinearImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Un
     }
     if (!list.own) Hint(tr("With this server's Linear key (it reads the whole workspace). Your own key goes into your Keys as LINEAR_API_KEY."))
     Go(
-        if (busy) tr("Importing from Linear…") else tr(if (picked.size == 1) "Import from {n} team" else "Import from {n} teams", "n" to picked.size),
+        if (busy) tr("Importing from Linear…") else plural("Import from {n} team", "Import from {n} teams", picked.size),
         picked.isNotEmpty() && !busy && !offline,
     ) {
         busy = true
@@ -543,7 +541,7 @@ private fun GithubImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Un
     }
     Hint(tr("With your own GitHub login. Each repository becomes a group; pull requests stay out."))
     Go(
-        if (busy) tr("Importing from GitHub…") else tr(if (picked.size == 1) "Import from {n} repository" else "Import from {n} repositories", "n" to picked.size),
+        if (busy) tr("Importing from GitHub…") else plural("Import from {n} repository", "Import from {n} repositories", picked.size),
         picked.isNotEmpty() && !busy && !offline,
     ) {
         busy = true
@@ -577,7 +575,7 @@ private fun CsvImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Unit,
                 runCatching {
                     val size = ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
                     if (size > 8L * 1024 * 1024) null
-                    else ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { it.size <= 8 * 1024 * 1024 }?.toString(Charsets.UTF_8)
+                    else ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { it.size <= 8 * 1024 * 1024 }?.let { CsvText.decode(it) } // Excel on Windows saves Windows-1252 (or its region's code page)
                 }.getOrNull()
             }
             if (text == null) { onNote(Note(false, tr("The file is larger than 8 MB."))); return@launch }
@@ -596,7 +594,7 @@ private fun CsvImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Unit,
     TwoLineRow(
         f?.first ?: tr("CSV file"),
         when {
-            pv != null -> tr("{open} open of {rows} rows, into {groups}.", "open" to pv.open, "rows" to pv.rows, "groups" to (pv.groups.joinToString(", ").ifEmpty { "—" }))
+            pv != null -> plural("{open} open of 1 row, into {groups}.", "{open} open of {rows} rows, into {groups}.", pv.rows, "open" to pv.open, "rows" to pv.rows, "groups" to (pv.groups.joinToString(", ").ifEmpty { "—" }))
             f != null -> tr("Reading the file…")
             else -> null
         },
@@ -621,8 +619,8 @@ private fun CsvImport(call: SettingsCall, offline: Boolean, ran: (Note) -> Unit,
         }
     }
     Go(
-        if (busy) tr("Importing…") else tr(if (pv.open == 1) "Import {n} to-do" else "Import {n} to-dos", "n" to pv.open),
-        pv.open > 0 && !busy && !offline,
+        if (busy) tr("Importing…") else if (pv.open == 0 && pv.updates > 0) tr("Import") else plural("Import {n} to-do", "Import {n} to-dos", pv.open),
+        (pv.open > 0 || pv.updates > 0) && !busy && !offline,
     ) {
         busy = true
         scope.launch {

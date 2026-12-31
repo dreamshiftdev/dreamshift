@@ -42,6 +42,8 @@ const isSymbol = (k: string) => k.length === 1 && !/[a-z0-9]/i.test(k) && !NAMED
 const CODE_SYMBOL: Record<string, string> = Object.fromEntries(Object.entries(SYMBOL).filter(([, v]) => !v.shift).map(([k, v]) => [v.code, k]));
 const commandMods = (s: { cmd: boolean; ctrl: boolean; alt: boolean }) => s.cmd || s.ctrl || s.alt;
 
+const isBindableChar = (k: string) => /^[0-9]$/.test(k) || (k.length === 1 && !!SYMBOL[k]);
+
 /** One step from its text ("⇧⌘K", "G", "↵"), or null when it is no key (a range, a word, a click). */
 export function parseStep(text: string): Step | null {
   const t = text.trim();
@@ -56,7 +58,7 @@ export function parseStep(text: string): Step | null {
   }
   const key = t.slice(i);
   if (/^[a-z]$/i.test(key)) s.key = key.toUpperCase();
-  else if (/^[0-9]$/.test(key) || NAMED_BACK[key] || (key.length === 1 && SYMBOL[key])) s.key = key;
+  else if (NAMED_BACK[key] || isBindableChar(key)) s.key = key;
   else return null;
   // Without ⌘/⌃/⌥ a symbol carries its own ⇧ (? is ⇧/): written without it, matched without it.
   if (isSymbol(s.key) && !commandMods(s)) s.shift = false;
@@ -91,7 +93,7 @@ export function stepOf(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'meta
   else if (commandMods(mods) && CODE_SYMBOL[e.code]) key = CODE_SYMBOL[e.code];
   else if (/^Digit[0-9]$/.test(e.code) && !e.shiftKey) key = e.code.slice(5);
   else if (NAMED[e.key]) key = NAMED[e.key];
-  else if (e.key.length === 1) key = /[a-z]/i.test(e.key) ? e.key.toUpperCase() : e.key;
+  else if (isBindableChar(e.key)) key = e.key;
   else return null;
   const s: Step = { ...mods, shift: e.shiftKey, key };
   if (isSymbol(key) && !commandMods(s)) s.shift = false;
@@ -131,7 +133,7 @@ export function setCustomKeys(map: CustomKeys | null | undefined) {
   custom = { ...(map ?? {}) };
   for (const l of listeners) l();
   // The desktop app's menu shows and uses the same keys (electron/main.cjs `item`).
-  const app = typeof window !== 'undefined' ? (window as Window & { taskdeskApp?: { setKeys?: (m: Record<string, string>) => void } }).taskdeskApp : undefined;
+  const app = typeof window !== 'undefined' ? (window as Window & { dreamshiftApp?: { setKeys?: (m: Record<string, string>) => void } }).dreamshiftApp : undefined;
   app?.setKeys?.(menuKeys(custom));
 }
 
@@ -223,11 +225,29 @@ export function withKeys(a: KeyAction, keys: string | null, map: CustomKeys = cu
 
 /** Settings asks again if a new action would lose a key. An action that no longer clashes keeps all its keys. */
 export function reassignKeys(a: KeyAction, keys: string | null, map: CustomKeys, confirmed: KeyAction[] = [], list: KeyAction[] = KEYMAP) {
-  const taken = keys ? clashes(a, keys, map, list) : [];
+  const reset = keys === null;
+  const byKey = reset ? a.keys.map((k) => [k, clashes(a, k, map, list)] as const) : [];
+  const clashing = byKey.filter(([, bs]) => bs.length > 0);
+  const taken = reset
+    ? [...new Map(clashing.flatMap(([, bs]) => bs).map((b) => [b.id, b])).values()]
+    : keys ? clashes(a, keys, map, list) : [];
   const agreed = new Set(confirmed.map((b) => b.id));
-  if (keys && taken.some((b) => !agreed.has(b.id))) return { ask: { action: a, keys, taken } };
+  if ((reset ? clashing.length > 0 : !!keys) && taken.some((b) => !agreed.has(b.id))) {
+    // Reset answers with the clashing default keys for the prompt, and `reset` so a phone or agent keeps `keys: null`
+    // when it answers (`ask.keys` is text to show, not a key assignment).
+    const shown = reset ? clashing.map(([k]) => normKeys(k) ?? k).join(' or ') : keys!;
+    return { ask: { action: a, keys: shown, reset, taken } };
+  }
 
   let next = withKeys(a, keys, map);
+  if (reset) {
+    const qs = a.keys.map((k) => parseSeq(k)).filter((q): q is Seq => !!q);
+    for (const b of taken) {
+      const keep = keysOf(b, map).find((k) => qs.every((q) => !keyClashes(q, k)));
+      next = withKeys(b, keep ?? '', next);
+    }
+    return { next };
+  }
   const q = keys && parseSeq(keys);
   if (q) {
     for (const b of taken) {
@@ -300,7 +320,7 @@ export function makeRemap(env: Env): Remap {
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if ((e as KeyboardEvent & { __keymap?: boolean }).__keymap || e.isComposing) return;
+    if ((e as KeyboardEvent & { __keymap?: boolean }).__keymap) return;
     if (rec) {
       e.preventDefault();
       e.stopImmediatePropagation();

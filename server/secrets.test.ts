@@ -53,6 +53,27 @@ test('a secret is an item of a vault: sealed on disk, in a "Keys" vault that fil
   assert.equal(s.serverSecret('ann', 'LINEAR_API_KEY'), `${VALUE}-2`);
 });
 
+test('a vault that holds keys: the phones get their number, and Delete vault refuses until they are gone', () => {
+  s.putSecret('bob', { name: 'STRIPE_KEY', value: `${VALUE}-a` });
+  const { vault } = s.putSecret('bob', { name: 'OPENROUTER_API_KEY', value: `${VALUE}-b` });
+  const shown = () => pw.phoneVaultsOf('bob').find((v) => v.slug === vault.slug)!;
+  assert.deepEqual([shown().items.length, shown().secrets], [0, 2]);
+  assert.throws(() => pw.deleteVault('bob', vault.slug), /Keys still holds 2 keys or connector sign-ins, so it was not deleted/);
+  assert.equal(s.serverSecret('bob', 'STRIPE_KEY'), `${VALUE}-a`);
+  // A login next to them does not open the way.
+  const login = pw.putItem('bob', vault.slug, { title: 'Shop', urls: ['https://example.com'], username: 'bob', password: 'x-1-y-2' });
+  assert.throws(() => pw.deleteVault('bob', vault.slug), /still holds 2 keys/);
+  pw.deleteItem('bob', vault.slug, login.id, false);
+  // Keys the person deleted themselves no longer count.
+  const ids = pw.secretItemsOf('bob').map(({ item }) => item.id);
+  pw.deleteItem('bob', vault.slug, ids[0]);
+  assert.throws(() => pw.deleteVault('bob', vault.slug), /still holds 1 key or connector sign-in, so it was not deleted. Remove it first/);
+  pw.deleteItem('bob', vault.slug, ids[1]);
+  assert.equal(shown().secrets, 0);
+  assert.equal(pw.deleteVault('bob', vault.slug), true);
+  assert.equal(pw.phoneVaultsOf('bob').length, 0);
+});
+
 test('names: the kit\'s own entries stay on its computer, bad names are refused', () => {
   assert.throws(() => s.putSecret('ann', { name: 'TASKDESK_KIT_VAULT', value: 'x' }), /kit's own/);
   assert.throws(() => s.putSecret('ann', { name: 'two words', value: 'x' }), /letters, digits/);
@@ -127,6 +148,61 @@ test('levels: a higher level needs a device; Never is refused to every program; 
   const used = s.findSecret('ann', 'CLOUDFLARE_TOKEN')!;
   assert.equal(used.item.secret?.lastUse?.task, task.id);
   assert.ok(!JSON.stringify(used.item.secret).includes('cf-example-value'));
+});
+
+test('levels: a key replaced while its "Asks you" approval runs asks again instead of giving the old value', async () => {
+  s.putSecret('ann', { name: 'DEPLOY_TOKEN', value: 'old-value' });
+  const asks = s.setSecretLevel('ann', 'DEPLOY_TOKEN', 'taskdesk', 'approval');
+  const task = store.createTask({ prompt: 'deploy', cwd: data, model: 'opus', owner: 'ann', title: 'Deploy' } as Parameters<typeof store.createTask>[0]);
+  const who = { by: 'kit', task: task.id, taskKey: authz.mcpTokenFor(task.id) };
+  const ask = await s.readSecretFor('ann', 'DEPLOY_TOKEN', 'taskdesk', who);
+  const g = sl.getLoginGrant((ask as { grant: string }).grant)!;
+  const lv = sl.vaultsOf('ann').find((x) => x.slug === asks.vault.slug)!;
+  const token = sealed.open(phone.getPrivateKey(), phonePub, lv.sealed!, sealed.aadFor('release', 'ann', asks.vault.slug));
+  await sl.approveLogin('ann', g.id, { [asks.vault.slug]: token }, g.rev);
+  assert.equal((await s.readSecretFor('ann', 'DEPLOY_TOKEN', 'taskdesk', who) as { value: string }).value, 'old-value');
+  s.putSecret('ann', { name: 'DEPLOY_TOKEN', value: 'new-value' });
+  const again = await s.readSecretFor('ann', 'DEPLOY_TOKEN', 'taskdesk', who);
+  assert.equal((again as { why?: string }).why, 'asks');
+});
+
+test('levels: after a new phone, a key goes into a vault that phone opens, never into the old phone\'s', () => {
+  const device = () => {
+    const k = createECDH('prime256v1');
+    k.generateKeys();
+    return { priv: k.getPrivateKey(), pub: k.getPublicKey().toString('base64') };
+  };
+  const before = device();
+  const now = device();
+  sl.setPhoneKey('eve', before.pub, undefined);
+  for (const level of ['approval', 'never'] as const) {
+    s.putSecret('eve', { name: `OLD_${level}`, value: 'old' });
+    s.setSecretLevel('eve', `OLD_${level}`, 'taskdesk', level);
+  }
+  sl.setPhoneKey('eve', now.pub, undefined, true);
+  pw.resealForPhone('eve');
+  for (const level of ['approval', 'never'] as const) {
+    s.putSecret('eve', { name: `KEY_${level}`, value: `only-copy-${level}` });
+    const { vault, item } = s.setSecretLevel('eve', `KEY_${level}`, 'taskdesk', level);
+    const token = sealed.open(now.priv, now.pub, pw.storedVaults('eve').find((v) => v.slug === vault.slug)!.keep!, sealed.aadFor('keep', 'eve', vault.slug));
+    assert.equal(pw.openSecretValue('eve', vault.slug, item.id, token), `only-copy-${level}`);
+    // The new vault is used again, also once it is empty.
+    s.removeSecret('eve', `KEY_${level}`);
+    assert.equal(s.secretsVault('eve', level).slug, vault.slug);
+    // A new value for a key in the old phone's vault goes there too, at the same level.
+    const again = s.putSecret('eve', { name: `OLD_${level}`, value: 'new' });
+    assert.equal(again.created, false);
+    assert.equal(again.vault.slug, vault.slug);
+    assert.equal(pw.openSecretValue('eve', vault.slug, s.findSecret('eve', `OLD_${level}`)!.item.id, token), 'new');
+  }
+});
+
+test('levels: keys never go into a vault of the person\'s own with a number in its name', () => {
+  sl.setPhoneKey('fay', phonePub, undefined);
+  pw.createVault('fay', { name: 'Keys 2', level: 'free' });
+  pw.createVault('fay', { name: 'Keys (asks you) 2', level: 'approval' });
+  assert.equal(s.putSecret('fay', { name: 'A_KEY', value: 'v' }).vault.name, 'Keys');
+  assert.equal(s.setSecretLevel('fay', 'A_KEY', 'taskdesk', 'approval').vault.name, 'Keys (asks you)');
 });
 
 /** A request to /kitapi on loopback. */
@@ -260,6 +336,19 @@ test('messengers: a bot token moves into the vaults at its first read; new token
   assert.equal(s.serverSecret('ann', 'MESSENGER_TELEGRAM_TOKEN'), null);
 });
 
+test('messengers: withKeys returns null when a vault key is removed or missing while secret.json stays', () => {
+  const tg = channels.store<{ allow: string[] }, { token: string }>('telegram', () => ({ allow: [] }));
+  tg.setSecret('ann', { token: '123456:AAkept' });
+  s.removeSecret('ann', 'MESSENGER_TELEGRAM_TOKEN');
+  assert.equal(tg.secret('ann'), null, 'deleted key must not return {}');
+  const sl = channels.store<{ allow: string[] }, { bot: string; app: string }>('slack', () => ({ allow: [] }));
+  sl.setSecret('ann', { bot: 'xoxb-1', app: 'xapp-1' });
+  s.removeSecret('ann', 'MESSENGER_SLACK_APP_TOKEN');
+  assert.equal(sl.secret('ann'), null, 'partial slack keys must return null');
+  sl.setSecret('ann', null);
+  tg.setSecret('ann', null);
+});
+
 test('used by: connectors, model providers, voice, messengers and agents name their secret', () => {
   const map = usage.usedByMap({
     connectors: [{ name: 'linear', keys: ['taskdesk/LINEAR_API_KEY'] }],
@@ -309,7 +398,7 @@ test('the same name in an older store and the vaults: the server\'s copy goes fi
   assert.deepEqual(kitsec.guardsOf([{ service: 'taskdesk', name: 'A', level: 'free', conflict: true }]), { 'taskdesk/A': 'conflict' });
 });
 
-test('Taskdesk\'s own services never become secrets; ones an earlier move put there are removed at the start', async () => {
+test('Dreamshift\'s own services never become secrets; ones an earlier move put there are removed at the start', async () => {
   assert.throws(() => s.putSecret('ann', { name: 'ann@example.com', service: 'taskdesk-claude-tokens', value: 'tok' }), /Dreamshift's own/);
   assert.equal(kl.importSecrets('ann', [{ service: 'taskdesk-claude-tokens', name: 'ann@example.com', value: 'tok' }], 'kit')[0].status, 'error');
   // Nor an item from the Passwords API (pwstore.ts reservedSecret).
@@ -325,4 +414,11 @@ test('Taskdesk\'s own services never become secrets; ones an earlier move put th
   assert.ok(!s.allSecrets('ann').some((f) => f.item.secret?.service === 'taskdesk-claude-tokens'));
   assert.ok(!fs.readFileSync(path.join(data, 'passwords', 'ann', `${v.slug}.json`), 'utf8').includes('taskdesk-claude-tokens'), 'gone for good, not archived');
   assert.ok(s.findSecret('ann', 'LINEAR_API_KEY'), 'other secrets stay');
+});
+
+test('a new value drops the check of the value it replaced', () => {
+  s.putSecret('bob', { name: 'OPENROUTER_API_KEY', value: 'old' });
+  s.noteSecretCheck('bob', 'OPENROUTER_API_KEY', 'taskdesk', { ok: false, detail: 'OpenRouter refused it (401)' });
+  s.putSecret('bob', { name: 'OPENROUTER_API_KEY', value: 'new' });
+  assert.equal(s.secretCheckState('bob', 'OPENROUTER_API_KEY'), null);
 });

@@ -4,8 +4,9 @@
 //
 //   Generic rules (in this file, public): Tailscale addresses (100.64.0.0/10), public IPv4 addresses,
 //   *.ts.net names, email addresses, phone numbers, Slack IDs, Apple Team IDs, private key blocks and
-//   token prefixes. Placeholders pass: example.com, 192.0.2.x / 198.51.100.x / 203.0.113.x,
-//   tailXXXX.ts.net, +1 555 01xx, and what the repo's .private-scan.json allows.
+//   whole keys of the known token formats (keyformats.mjs, the list the service masks). Placeholders
+//   pass: example.com, 192.0.2.x / 198.51.100.x / 203.0.113.x, tailXXXX.ts.net, +1 555 01xx, and what
+//   the repo's .private-scan.json allows.
 //
 //   Private rules (outside the repo): our own names, hosts, addresses and domains. They are in a
 //   denylist file that is not in the repo ($TASKDESK_PRIVATE_DENYLIST, else
@@ -18,6 +19,8 @@
 // Claude Code hook kit/hooks/private-scan.mjs and .github/workflows/private-scan.yml.
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import dreamshiftPaths from './dreamshift-paths.cjs'
+import { keyPattern, PRIVATE_KEY } from './keyformats.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -60,19 +63,6 @@ const EMAIL_OK_DOMAIN = /(^|\.)(example\.(com|org|net)|example|test|invalid|loca
 // "icon@2x.png" and friends are file names, not addresses.
 const FILE_EXT = /\.(png|jpe?g|gif|svg|webp|ico|pdf|js|mjs|cjs|ts|tsx|jsx|json|css|html?|md|txt|swift|sh|ya?ml|map|wasm|lock)$/i
 
-const TOKEN_RES = [
-  /\bgh[pousr]_[A-Za-z0-9]{36,}\b/,
-  /\bgithub_pat_[A-Za-z0-9_]{50,}\b/,
-  /\bsk-ant-[A-Za-z0-9_-]{30,}/,
-  /\bsk-(proj|or-v1)-[A-Za-z0-9_-]{30,}/,
-  /\bxox[abposr]-[A-Za-z0-9-]{10,}/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\bAIza[0-9A-Za-z_-]{35}\b/,
-  /\bglpat-[A-Za-z0-9_-]{20,}/,
-  /\b[rs]k_live_[A-Za-z0-9]{20,}/,
-  /\bops_[A-Za-z0-9_-]{40,}/,
-  /\bnpm_[A-Za-z0-9]{36}\b/,
-]
 
 /** The generic rules. Each finds candidates on one line and says which are hits. */
 export const RULES = [
@@ -131,14 +121,15 @@ export const RULES = [
   {
     id: 'private-key',
     about: 'private key block',
-    re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g,
+    re: new RegExp(PRIVATE_KEY.source, 'g'),
     hit: () => true,
     value: m => m[0],
   },
   {
     id: 'token',
     about: 'API token',
-    re: new RegExp(TOKEN_RES.map(r => r.source).join('|'), 'g'),
+    // Whole keys only (keyformats.mjs): a placeholder like "sk-ant-…" in docs passes.
+    re: keyPattern('whole'),
     hit: () => true,
     value: m => m[0],
   },
@@ -160,7 +151,7 @@ const fold = s => (ASCII.test(s) ? s : s.normalize('NFC')).toLowerCase()
 
 /** Where the private denylist lives. */
 export function denylistPath(env = process.env) {
-  return env.TASKDESK_PRIVATE_DENYLIST || path.join(os.homedir(), '.config', 'taskdesk', 'private-denylist.txt')
+  return env.TASKDESK_PRIVATE_DENYLIST || path.join(dreamshiftPaths.configDir(os.homedir()), 'private-denylist.txt')
 }
 
 /** Reads a denylist text: { hashes: Map<hex, label>, patterns: [{re, label}] }. */
@@ -355,7 +346,8 @@ export function parseDiff(diff) {
   for (const line of String(diff).split('\n')) {
     let m
     if (line.startsWith('diff --git ')) file = null
-    else if ((m = /^\+\+\+ (.*)$/.exec(line)) && file === null) {
+    // git ends the line with a tab when the name has a space (a tab inside a name is quoted as \t).
+    else if ((m = /^\+\+\+ (.*?)\t?$/.exec(line)) && file === null) {
       const p = gitPath(m[1])
       file = p === '/dev/null' ? null : p
       if (file && !files.has(file)) files.set(file, new Map())
@@ -379,15 +371,16 @@ export function scanDiff(diff, opts = {}) {
   return out
 }
 
-/** A commit message without git's comment lines and the diff of `commit -v`. */
-export function cleanMessage(msg) {
+/** A commit message without git's comment lines and the diff of `commit -v`. `comments: false` keeps lines that start
+ *  with "#": in a commit that already exists (CI reads them from git log) they are part of the message, not git's comments. */
+export function cleanMessage(msg, { comments = true } = {}) {
   const lines = []
   for (const line of String(msg).split('\n')) {
     if (/^# -+ >8 -+/.test(line)) break
     // A sign-off or co-author trailer names a commit's author, which git records anyway: not a leak
     // (a squash merge of a PR adds one per person who worked on it).
     if (/^(Signed-off-by|Co-authored-by): /i.test(line)) continue
-    if (!line.startsWith('#')) lines.push(line)
+    if (!comments || !line.startsWith('#')) lines.push(line)
   }
   return lines.join('\n')
 }
@@ -550,7 +543,7 @@ function ci(root, opts, env) {
     const msgs = log.split('\x01').map(s => s.trim()).filter(Boolean)
     bad |= report(msgs.flatMap(s => {
       const [sha1, body] = s.split('\0')
-      return scanText(cleanMessage(body), { ...opts, where: `commit ${sha1.slice(0, 8)} message` })
+      return scanText(cleanMessage(body, { comments: false }), { ...opts, where: `commit ${sha1.slice(0, 8)} message` })
     }), { ...r, title: 'commit messages' })
   }
   if (env.PR_TITLE) bad |= report(scanText(env.PR_TITLE, { ...opts, where: 'PR title' }), { ...r, title: 'PR title' })
@@ -568,5 +561,5 @@ function ci(root, opts, env) {
   return bad ? 1 : 0
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) process.exit(main())

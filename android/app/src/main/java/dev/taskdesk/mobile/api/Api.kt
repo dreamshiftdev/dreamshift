@@ -1,11 +1,14 @@
 package dev.taskdesk.mobile.api
 
+import dev.taskdesk.mobile.ChatPerf
 import dev.taskdesk.mobile.ErrorLog
 import dev.taskdesk.mobile.MeshNode
 import dev.taskdesk.mobile.Pairing
 import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -22,13 +25,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class ApiException(val code: Int, message: String, val body: String? = null) : Exception(message)
+class ApiException(val code: Int, message: String, val body: String? = null, val removed: Boolean = false) : Exception(message)
 
 /**
- * The phone listener's calls (server/mobile.ts; the same allowlist as the iPhone app, ios/Taskdesk/API.swift):
+ * The phone listener's calls (server/mobile.ts; the same allowlist as the iPhone app, ios/Dreamshift/API.swift):
  * plain HTTP to the Dreamshift network's node on the phone (WireGuard encrypts the rest), the pairing token as a bearer token.
  */
 class Api(private val pairing: Pairing) {
+    /** The text of the last answer of this Api that was held for the chat owner's OK (Held.kt), else null. */
+    @Volatile var held: String? = null
+        private set
     /** The demo pairing ("Try the demo"): every call is answered by Demo.handle on the phone. */
     val demo: Boolean get() = pairing.isDemo
 
@@ -43,12 +49,13 @@ class Api(private val pairing: Pairing) {
         val http: OkHttpClient get() = client
         /** The Mac guard pairing waits for the person's click on the computer (up to 5 minutes). */
         private val pairClient = client.newBuilder().readTimeout(340, TimeUnit.SECONDS).build()
-        /** A preview's files: redirects stay with the WebView, bigger files take longer. */
-        private val previewClient = client.newBuilder().followRedirects(false).followSslRedirects(false).readTimeout(30, TimeUnit.SECONDS).build()
         /** The Dreamshift network's proxy says why it answered 502 (meshclient ErrorHeader): "unreachable" or "broken". */
         const val NET_ERROR_HEADER = "X-Taskdesk-Net-Error"
         /** The phone listener dedups sends with an Idempotency-Key (server/idempotency.ts). */
         const val IDEMPOTENT_HEADER = "X-Taskdesk-Idempotent"
+        /** The list the phones load (`for=phone`: the phones' trims, server/tasklist.ts phoneTask): the same list whose
+         *  ETag the push stream's inline changes name (mobile.ts PHONE_LIST), so a change can go onto it. */
+        const val LIST_PATH = "/api/tasks?archived=none&for=phone"
         /** The shares this app made of a server's ports (`sharePort`), by "<host>:<port>". */
         private val portShares = java.util.concurrent.ConcurrentHashMap<String, String>()
     }
@@ -71,34 +78,21 @@ class Api(private val pairing: Pairing) {
         return Request.Builder().url(base() + path).authorized().build()
     }
 
-    /**
-     * One file of a task's preview (`/preview/<token>/…`, server/preview.ts), for the WebView's own requests
-     * (ui/PreviewScreen.kt): with the bearer token (the server checks that the person may read the task) and on the
-     * Dreamshift network the node's secret. Redirects come back as they are (the preview turns them into a page).
-     * Blocking: the WebView asks on a thread of its own. The caller closes the response.
-     */
-    fun localBrowserFile(path: String, headers: Map<String, String>): okhttp3.Response {
-        require(path.startsWith("/local-browser/") || path.startsWith("/preview/"))
-        val b = Request.Builder().url(kotlinx.coroutines.runBlocking { base() } + path).authorized()
-        for ((k, v) in headers) b.header(k, v)
-        return previewClient.newCall(b.build()).execute()
+    /** True on the Dreamshift network (the local browser's listeners are the node's). */
+    val hasMesh: Boolean get() = pairing.mesh != null
+
+    /** The node's loopback listeners for the local browser (PreviewSession); null without the Dreamshift network. */
+    fun previewNode(): dev.taskdesk.mobile.PreviewNode? = pairing.mesh?.let { dev.taskdesk.mobile.MeshPreviewNode(it, pairing.token) }
+
+    /** A connector's icon in the catalog (`/connectors/<file>` built in, `/connector-icons/<hash>.<ext>` fetched by the
+     *  server, server/connectoricons.ts), from the same server as the catalog. */
+    suspend fun iconRequest(path: String): Request {
+        require((path.startsWith("/connectors/") || path.startsWith("/connector-icons/")) && ".." !in path && "?" !in path)
+        return Request.Builder().url(base() + path).authorized().build()
     }
 
     /** Where links of this pairing open (NetLinks.kt): over the Dreamshift network or not, and the server's names. */
     val netCtx: dev.taskdesk.mobile.NetLinks.Ctx get() = dev.taskdesk.mobile.NetLinks.ctxOf(pairing)
-
-    /**
-     * One request of a shared page (`/s/<id>/…`, server/meshshare.ts), for the WebView's own requests on the share's
-     * origin (ui/PreviewScreen.kt): the phone listener proxies it to the shared page's root, with the bearer token as
-     * every call and on the Dreamshift network the node's secret. Only GET and HEAD: `shouldInterceptRequest` gives no
-     * request body. Redirects come back as they are. Blocking; the caller closes the response.
-     */
-    fun shareFile(path: String, method: String, headers: Map<String, String>): okhttp3.Response {
-        require(path.startsWith("/s/") && (method == "GET" || method == "HEAD"))
-        val b = Request.Builder().url(kotlinx.coroutines.runBlocking { base() } + path).authorized().method(method, null)
-        for ((k, v) in headers) b.header(k, v)
-        return previewClient.newCall(b.build()).execute()
-    }
 
     /**
      * Shares a port of the server with this phone (`POST /api/mesh/shares` {port, label}, Dreamshift network only) and
@@ -129,11 +123,12 @@ class Api(private val pairing: Pairing) {
         return this
     }
 
-    private suspend fun send(path: String, method: String = "GET", body: Map<String, Any?>? = null, key: String? = null): String {
+    /** `keyedAlways`: the caller's own key is one the server honours also without saying so (a new task's id). */
+    private suspend fun send(path: String, method: String = "GET", body: Map<String, Any?>? = null, key: String? = null, keyedAlways: Boolean = key != null): String {
         val text = body?.let { encode(it).toString() }
         // A reply sent again after its answer was lost carries the same key (SendKeys); other sends a new one.
         val k = key ?: if (ConnectionRules.isRead(method)) null else SendKeys.key(method, path, text)
-        return sendRaw(path, method, text?.toRequestBody(JSON_TYPE), key = k, keyedAlways = key != null, keyBody = text)
+        return sendRaw(path, method, text?.toRequestBody(JSON_TYPE), key = k, keyedAlways = keyedAlways, keyBody = text)
     }
 
     /** The calm words after a request waited its whole budget (docs/mesh.md "Requests and the connection"); the
@@ -150,10 +145,10 @@ class Api(private val pairing: Pairing) {
      * which the server honours also without saying so. `ifNoneMatch`: the ETag of the copy the app has; a 304 then
      * answers "" and `seen` gets "304". `seen`: the answer's ETag goes in as "etag".
      */
-    private suspend fun sendRaw(path: String, method: String, body: okhttp3.RequestBody?, slow: Boolean = false, client: OkHttpClient? = null, ifNoneMatch: String? = null, seen: MutableMap<String, String>? = null, key: String? = null, keyedAlways: Boolean = false, keyBody: String? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun sendRaw(path: String, method: String, body: okhttp3.RequestBody?, slow: Boolean = false, client: OkHttpClient? = null, ifNoneMatch: String? = null, seen: MutableMap<String, String>? = null, key: String? = null, keyedAlways: Boolean = false, keyBody: String? = null): String = away(Dispatchers.IO) {
         if (pairing.isDemo) {
             val text = body?.takeIf { it.contentType()?.subtype == "json" }?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }
-            return@withContext dev.taskdesk.mobile.Demo.handle(path, method, text)
+            return@away dev.taskdesk.mobile.Demo.handle(path, method, text)
         }
         val http = client ?: if (slow) slowClient else Api.client
         val mesh = pairing.mesh
@@ -170,25 +165,41 @@ class Api(private val pairing: Pairing) {
                 val failure: ConnectionRules.Failure = try {
                     // Waits for the node's shared start, at most the time this request has left.
                     val left = ConnectionRules.budget(method) - (System.currentTimeMillis() - first)
-                    val base = mesh?.let { "http://" + MeshNode.ensure(it, null, within = maxOf(left, 5_000L)).listen } ?: pairing.baseUrl
-                    val b = Request.Builder().url(base + path).authorized().method(method, body)
+                    val node = mesh?.let { MeshNode.ensure(it, null, within = maxOf(left, 5_000L)) }
+                    val base = node?.let { "http://" + it.listen } ?: pairing.baseUrl
+                    val reqPath = if (path == "/api/mesh" && !node?.ip.isNullOrEmpty()) "/api/mesh?self=${enc(node!!.ip)}" else path
+                    val b = Request.Builder().url(base + reqPath).authorized().method(method, body)
                     if (ifNoneMatch != null) b.header("If-None-Match", ifNoneMatch)
                     if (sendKey != null) b.header("Idempotency-Key", sendKey)
                     val res = http.newCall(b.build()).execute()
                     if (res.code == 502 && mesh != null) {
                         val h = res.header(NET_ERROR_HEADER)
                         res.close()
+                        if (h == "removed") {
+                            ErrorLog.add("$where: device removed from the Dreamshift network")
+                            MeshNode.notifyRemoved(mesh)
+                            throw ApiException(0, tr("This device was removed from the Dreamshift network. Connect it again to continue."), removed = true)
+                        }
                         ErrorLog.add("$where: HTTP 502 from the Dreamshift network (${h ?: "no detail"})")
                         MeshNode.noAnswer()
                         ConnectionRules.failureOfProxyAnswer(h)
                     } else {
                         if (mesh != null) MeshNode.answered()
                         if (res.header(IDEMPOTENT_HEADER) == "1") SendKeys.serverDedups = true
+                        dev.taskdesk.mobile.RestartNotice.noteHeader(res.header(dev.taskdesk.mobile.RestartNotice.HEADER))
                         if (sendKey != null) SendKeys.answered(method, path, keyBody)
-                        return@withContext res.use { r -> answer(r, where, ifNoneMatch, seen) }
+                        val text = res.use { r -> answer(r, where, ifNoneMatch, seen) }
+                        // Held for the owner's OK (a teammate's action in a shared chat, Held.kt): its text shows instead
+                        // of the caller's "Sent", for every action in one place.
+                        if (!read) dev.taskdesk.mobile.Held.text(text)?.let { held = it; dev.taskdesk.mobile.Held.note(it) }
+                        return@away text
                     }
                 } catch (e: MeshNode.StartException) {
                     ErrorLog.add("$where: the Dreamshift network did not start (${e.message})")
+                    if (e.removed) {
+                        if (mesh != null) MeshNode.notifyRemoved(mesh)
+                        throw ApiException(0, e.message ?: tr("This device was removed from the Dreamshift network. Connect it again to continue."), removed = true)
+                    }
                     if (e.left) throw ApiException(0, e.message ?: awayMessage())
                     ConnectionRules.Failure.START
                 } catch (e: IOException) {
@@ -217,6 +228,21 @@ class Api(private val pairing: Pairing) {
         } finally {
             if (mesh != null) MeshNode.ended()
         }
+    }
+
+    /**
+     * The push stream's request (GET /api/stream, LiveStream), not yet sent: the caller executes it, reads its body on
+     * its own thread and cancels it to stop. Through the same node and with the same token and secret as every call
+     * (it waits for the node's shared start, at most 20 s), but not counted as a request on its way (`MeshNode.began`):
+     * it stays open as long as the app is in front and must not keep the node in the background. `idleMs`: the
+     * longest quiet before the connection counts as dead (the read timeout).
+     */
+    suspend fun streamCall(path: String, idleMs: Long): okhttp3.Call = away(Dispatchers.IO) {
+        require(path.startsWith("/api/stream"))
+        val node = pairing.mesh?.let { MeshNode.ensure(it, null, within = 20_000L) }
+        val base = node?.let { "http://" + it.listen } ?: pairing.baseUrl
+        val req = Request.Builder().url(base + path).authorized().header("Accept", "text/event-stream").build()
+        client.newBuilder().readTimeout(idleMs, TimeUnit.MILLISECONDS).build().newCall(req)
     }
 
     /** The server's answer: the text, "" for an unchanged list (304), or ApiException with the server's error. */
@@ -248,9 +274,9 @@ class Api(private val pairing: Pairing) {
     suspend fun tasks(etag: String? = null, since: List<TaskItem>? = null): Pair<List<TaskItem>?, String?> {
         val seen = mutableMapOf<String, String>()
         val delta = etag != null && since != null
-        val text = sendRaw("/api/tasks?archived=none" + (if (delta) "&delta=1" else ""), "GET", null, ifNoneMatch = etag, seen = seen)
+        val text = sendRaw(ChatPage.listPath(delta), "GET", null, ifNoneMatch = etag, seen = seen)
         if (seen["status"] == "304") return null to (seen["etag"] ?: etag)
-        return withContext(Dispatchers.Default) {
+        return away(Dispatchers.Default) {
             if (delta && since != null && text.startsWith("{\"changed\"")) dev.taskdesk.mobile.TaskListMerge.applying(json.decodeFromString(ListDelta.serializer(), text), since)
             else json.decodeFromString(ListSerializer(TaskItem.serializer()), text)
         } to seen["etag"]
@@ -271,6 +297,7 @@ class Api(private val pairing: Pairing) {
         else "/api/tasks/archive" + (before?.let { "?before=${enc(it)}" } ?: "")
         return json.decodeFromString(ArchivePage.serializer(), send(path))
     }
+    // COMPAT-UNTIL 2027-07-12: older servers without GET /api/projects (404)
     /** The person's projects (GET /api/projects); null: an older server without projects (404), the list stays as it was. */
     suspend fun projects(): dev.taskdesk.mobile.ProjectsInfo? = try {
         json.decodeFromString(dev.taskdesk.mobile.ProjectsInfo.serializer(), send("/api/projects"))
@@ -300,15 +327,50 @@ class Api(private val pairing: Pairing) {
     /** Export as Markdown: the chat as the server renders it (GET /api/tasks/:id/export.md, web/exportmd.ts). */
     suspend fun exportMarkdown(id: String): String = send("/api/tasks/$id/export.md")
 
-    suspend fun events(id: String, folded: Boolean = false): List<ChatEvent> =
-        json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events" + if (folded) "?folded=1" else ""))
+    /** The chat (its end with `limit`, ChatPage), decoded off the main thread: the poll calls it from the main
+     *  dispatcher, and a long chat's JSON took several frames there on every load (the open chat stuttered while the
+     *  agent worked). */
+    suspend fun events(id: String, folded: Boolean = false, limit: Int? = null): List<ChatEvent> = events(id, folded, etag = null, limit = limit).events!!
+    /** The open chat's poll, like the iPhone's `API.events(_:etag:)`: `etag` is the chat the app has, and an unchanged
+     *  chat answers 304 (the events routes answer through jsonVersioned, web `routes/tasks.ts` and the phone listener
+     *  `mobile.ts`): null events then, nothing downloaded and nothing decoded. `limit`: only the chat's end (ChatPage);
+     *  `before`: the page before that event (an older page as the person scrolls up). */
+    suspend fun events(id: String, folded: Boolean, etag: String?, limit: Int? = null, before: String? = null): ChatPageResult {
+        val seen = mutableMapOf<String, String>()
+        val text = sendRaw(ChatPage.path(id, folded, limit, before), "GET", null, ifNoneMatch = etag, seen = seen)
+        if (seen["status"] == "304") return ChatPageResult(null, seen["etag"] ?: etag, 0, null)
+        val page = away(Dispatchers.Default) { ChatPerf.decode { ChatPage.decode(text) } }
+        return ChatPageResult(page.events, seen["etag"], page.older, page.from, page.version)
+    }
+    /** A read of the chat: its events (null for a 304), the ETag of what the server has, how many events are before
+     *  them (0: the whole chat) and where the page's own run starts (ChatPage; events before it were carried along);
+     *  `version` the chat's version (server eventsVersion), what the next poll sends as `since`. */
+    data class ChatPageResult(val events: List<ChatEvent>?, val etag: String?, val older: Int, val from: String?, val version: String? = null)
+    /** The open chat's poll (Store.refresh): the chat's end like `events`, and with `since` (the version of the chat the
+     *  app has) only what changed after it (server eventsroute.ts). A server that does not know `since`, or cannot answer
+     *  from that version (it restarted, more changed than a page), answers the page: the app starts again from it.
+     *  Null for a 304. */
+    suspend fun chatPoll(id: String, folded: Boolean, etag: String?, limit: Int, since: String?): Pair<ChatPage.Poll?, String?> {
+        val seen = mutableMapOf<String, String>()
+        val text = sendRaw(ChatPage.path(id, folded, limit, since = since), "GET", null, ifNoneMatch = etag, seen = seen)
+        if (seen["status"] == "304") return null to (seen["etag"] ?: etag)
+        return away(Dispatchers.Default) { ChatPerf.decode { ChatPage.decodePoll(text) } } to seen["etag"]
+    }
     /** The hidden events of one server-folded finished turn (loaded on demand when the user expands the fold). */
-    suspend fun foldEvents(id: String, fold: String): List<ChatEvent> =
-        json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events?fold=" + enc(fold)))
+    suspend fun foldEvents(id: String, fold: String): List<ChatEvent> {
+        val text = send(ChatPage.foldPath(id, fold))
+        return away(Dispatchers.Default) { ChatPerf.decode { json.decodeFromString(ListSerializer(ChatEvent.serializer()), text).map(ItemFields::fill) } }
+    }
     /** One tool step's raw JSON input for "Copy the input as JSON" (mobile.ts slimEvents omits large inputs). */
     suspend fun toolInput(taskId: String, eventId: String): String {
         val raw = send("/api/tasks/${enc(taskId)}/events/${enc(eventId)}/input")
         return json.parseToJsonElement(raw).jsonObject["input"]?.jsonPrimitive?.content ?: ""
+    }
+    /** A file path tapped in the chat (ChatPath, web/chatpath.ts): the server checks it and serves it in the local browser
+     *  (server/openpath.ts) and keeps it in the chat's pages; throws when it cannot (404: not found there). */
+    suspend fun openPath(taskId: String, path: String): TaskItem.PreviewRef {
+        val raw = send("/api/tasks/${enc(taskId)}/open-path", "POST", mapOf("path" to path))
+        return json.decodeFromJsonElement(TaskItem.PreviewRef.serializer(), json.parseToJsonElement(raw).jsonObject["page"]!!)
     }
     suspend fun me(): Me = json.decodeFromString(Me.serializer(), send("/api/me"))
 
@@ -335,7 +397,6 @@ class Api(private val pairing: Pairing) {
     /** One track: does this app's build (versionCode) belong on the server's channel (server/track.ts)? */
     suspend fun track(build: Long, version: String? = null): TrackReport {
         // The server's Versions list (Settings › Maintenance on the web, server/devices.ts): this phone's version and model.
-        val enc = { s: String -> java.net.URLEncoder.encode(s, "UTF-8") }
         val model = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter { !it.isNullOrBlank() }.distinct().joinToString(" ").ifBlank { "Android phone" }
         val more = (if (version.isNullOrBlank()) "" else "&version=${enc(version)}") + "&device=${enc("android-" + model.lowercase())}&name=${enc(model)}"
         return json.decodeFromString(TrackReport.serializer(), send("/api/track?platform=android&build=$build$more"))
@@ -347,6 +408,14 @@ class Api(private val pairing: Pairing) {
     suspend fun mesh(): MeshPage = json.decodeFromString(MeshPage.serializer(), send("/api/mesh"))
     /** `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans). */
     suspend fun meshJoin(kind: String): MeshJoin = json.decodeFromString(MeshJoin.serializer(), send("/api/mesh/join", "POST", mapOf("kind" to kind)))
+    /** The admin closed the "now uses the Dreamshift network" notice (server/meshswitch.ts): kept per person, gone on every app. */
+    suspend fun meshSwitchSeen() { send("/api/mesh/switch-seen", "POST", emptyMap()) }
+    /** Closes a shared server's one-time notice on all the person's devices (GET /api/me `sharedChats`). */
+    suspend fun sharedChatsSeen() { send("/api/me/shared-chats-seen", "POST", emptyMap()) }
+    /** A desktop app's "Connect from my phone" QR code (Pairing.parseAddComputer): the server sends that computer a
+     *  join code of this person's own, sealed to the computer's public key `key`, which the person confirms there. An
+     *  error carries the server's sentence. */
+    suspend fun meshClaim(claim: String, key: String): MeshClaimSent = json.decodeFromString(MeshClaimSent.serializer(), send("/api/mesh/join", "POST", mapOf("kind" to "desktop", "claim" to claim, "key" to key)))
     suspend fun meshRemove(id: String) { send("/api/mesh/devices/$id", "DELETE") }
     suspend fun meshRename(id: String, name: String) { send("/api/mesh/devices/$id/rename", "POST", mapOf("name" to name)) }
     /** Server health (GET /api/system): disk, memory and CPU warning status. */
@@ -360,9 +429,11 @@ class Api(private val pairing: Pairing) {
     /** A reply: `continue` lets the agent go on (the task goes back to Working). `askId`: the card it answers.
      *  `voice`: a recording from `voice()`; `text` is then only the typed part (may be empty). */
     /** `note`: "option + note", the person's own text along with a picked option (server asks.ts withNote; the iPhone's
-     *  reply(note:)). The apps send none today: a pick never takes the reply box's text along (docs/cards.md). */
-    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null, voice: String? = null, client: Map<String, String>? = null, note: String? = null): String =
-        send("/api/tasks/$id/reply", "POST", buildMap {
+     *  reply(note:)). The apps send none today: a pick never takes the reply box's text along (docs/cards.md).
+     *  `key`: the reply's own Idempotency-Key (the outbox, TextOutbox.kt, keeps one per message for every try). */
+    suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null, voice: String? = null, client: Map<String, String>? = null, note: String? = null, key: String? = null): String =
+        // Tried again within the request only when the server says it dedups (SendKeys.serverDedups), as before.
+        send("/api/tasks/$id/reply", "POST", key = key, keyedAlways = false, body = buildMap {
             put("text", text); put("mode", mode); if (askId != null) put("askId", askId); if (voice != null) put("voice", voice)
             if (!note.isNullOrEmpty()) put("note", note)
             // A bug offer's Send report: the phone's versions go into the report.
@@ -494,6 +565,8 @@ class Api(private val pairing: Pairing) {
     suspend fun addIssueGroup(name: String): IssueGroup =
         json.decodeFromString(IssueGroup.serializer(), send("/api/issues/groups", "POST", mapOf("name" to name)))
     suspend fun removeIssueGroup(id: String) { send("/api/issues/groups/$id", "DELETE") }
+    /** Undo of removing a group (also a to-do group): the server puts it back with its id and its to-dos in it. */
+    suspend fun restoreIssueGroup(id: String) { send("/api/issues/restore", "POST", mapOf("group" to id)) }
     suspend fun editIssue(key: String, body: Map<String, Any?>): Issue =
         json.decodeFromString(Issue.serializer(), send("/api/issues/" + java.net.URLEncoder.encode(key, "UTF-8"), "POST", body))
 
@@ -570,7 +643,7 @@ class Api(private val pairing: Pairing) {
             sendRaw("/api/sounds?name=" + java.net.URLEncoder.encode(name, "UTF-8"), "POST", bytes.toRequestBody(OCTET), slow = true),
         ).copy(mine = true, removable = true)
 
-    suspend fun soundBytes(id: String): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun soundBytes(id: String): ByteArray = away(Dispatchers.IO) {
         val req = Request.Builder().url(base() + "/api/sounds/${enc(id)}").authorized().build()
         client.newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw ApiException(r.code, tr("Error {code}", "code" to r.code))
@@ -614,7 +687,8 @@ class Api(private val pairing: Pairing) {
                 ?: StackActionReply(ok = ok, error = fallbackError)
         return try {
             val raw = send("/api/tasks/$id/$name", "POST", body, key = key)
-            200 to decode(raw, ok = true)
+            // Held for the owner's OK (Held.kt): its text shows; the caller decides nothing yet.
+            if (held != null) 200 to StackActionReply(ok = true, held = true) else 200 to decode(raw, ok = true)
         } catch (e: ApiException) {
             if (e.code == 409) 409 to decode(e.body, ok = false, fallbackError = e.message)
             else throw e
@@ -727,3 +801,9 @@ internal fun encode(v: Any?): JsonElement = when (v) {
 
 @kotlinx.serialization.Serializable internal data class ChatStepsAnswer(val effective: String = "fold")
 @kotlinx.serialization.Serializable internal data class FavoritesPage(val favorites: List<dev.taskdesk.mobile.ModelRows.Pick> = emptyList())
+
+/** Every call off the main thread (a read or write to Dreamshift, a decode of its answer) goes through here, counted in
+ *  `ChatPerf.calls` while it is on its way; the count goes down only once the caller runs again (on the main thread for
+ *  the store), so the unit tests can wait for none before they count recompositions (ChatFlowsTest). */
+private suspend fun <T> away(context: CoroutineContext, block: suspend CoroutineScope.() -> T): T =
+    ChatPerf.call { withContext(context, block) }

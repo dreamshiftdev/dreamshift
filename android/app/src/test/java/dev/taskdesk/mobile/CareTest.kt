@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Every case of web/care.cases.json (the test resources include web/), the cases web/care.test.ts and
- *  ios/TaskdeskTests/CareTests.swift run too. */
+ *  ios/DreamshiftTests/CareTests.swift run too. */
 class CareTest {
     private val json = Json { ignoreUnknownKeys = true }
     private val cases = Json.parseToJsonElement(javaClass.classLoader!!.getResource("care.cases.json")!!.readText()).jsonObject
@@ -105,5 +105,14 @@ class CareTest {
             val out = o["out"]!!.jsonObject
             assertEquals(s(o, "name"), s(out, "phase") to out["message"]?.jsonPrimitive?.content, f.phase to f.message)
         }
+    }
+
+    /** Update now's answer from an older server has none of the server's own state: no `before`, the feed goes by askedAt. */
+    @Test
+    fun olderServersUpdateNowAnswerHasNoBefore() {
+        assertEquals(null, CareRules.serverBefore(null))
+        assertEquals(null, CareRules.serverBefore(dev.taskdesk.mobile.api.ServerUpdate(installed = true, state = "checking")))
+        assertEquals(UpdateBefore("abc1234", 5.0, null), CareRules.serverBefore(dev.taskdesk.mobile.api.ServerUpdate(running = "abc1234", checkedAt = 5.0)))
+        assertEquals(UpdateBefore(null, null, 7.0), CareRules.serverBefore(dev.taskdesk.mobile.api.ServerUpdate(updatedAt = 7.0)))
     }
 }

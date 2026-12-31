@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { startFiles } from './newdraft.ts';
+import { type DraftFile, startFiles } from './newdraft.ts';
 import { api, type Upload } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
 import { dropSpot, fileLine, moveRef, plainRefs, refNextTo, refParts, snapSelection } from './imagerefs.ts';
 import { pickBlock, pickName, type Picked } from './picker.ts';
-import { Count, CloseX, IconButton } from "./ui.tsx";
+import { Button, Count, CloseX, IconButton } from "./ui.tsx";
+import { canRetry, sendFile, uploadErrorText } from './uploadfile.ts';
+import { reportError } from './errors.ts';
+import { escUsed } from './typing.ts';
+import { sizeText } from './sizetext.ts';
 
 /** `pick`: an element picked in the local browser (picker.ts); the image is its screenshot. */
-type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string; pick?: Picked; pickOnly?: boolean };
-
-const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string; retry?: boolean; pick?: Picked; pickOnly?: boolean };
 
 /** What the composer does when images come and go: put "[image #n]" into its text, take it out again (imagerefs.ts). */
 /** `onDrop`: files were dropped on the zone; called before they are added, so the composer can take the focus first
@@ -46,15 +48,24 @@ function writeKept(key: string, items: Item[]) {
   }
 }
 
+function restoredItems(files: DraftFile[]): Item[] {
+  const now = Date.now();
+  return files.map((f, i) => {
+    const name = f.name ?? (f.path.split('/').pop() || f.path);
+    const size = f.size ?? 0;
+    return { key: `back-${now}-${i}`, name, size, upload: { path: f.path, name, size }, ...(f.image ? { preview: mediaSrc(f.path) } : {}) };
+  });
+}
+
 const revoke = (url?: string) => url?.startsWith('blob:') && URL.revokeObjectURL(url);
 
 /** Files the person drops, pastes or picks for a message. They upload at once; the message then names their paths
  *  (images with their number, so "[image #2]" in the text names one file). */
-export function useAttachments(hooks: RefHooks = {}, keep?: string) {
+export function useAttachments(hooks: RefHooks = {}, keep?: string, initialFiles?: DraftFile[]) {
   const tr = useT();
   const hooksRef = useRef(hooks);
   hooksRef.current = hooks;
-  const [items, setItems] = useState<Item[]>(() => readKept(keep));
+  const [items, setItems] = useState<Item[]>(() => initialFiles ? restoredItems(initialFiles) : readKept(keep));
   // How many images are attached now: an image added gets the next number at once (before React renders).
   const imageCount = useRef(-1);
   if (imageCount.current < 0) imageCount.current = items.filter((it) => it.preview).length;
@@ -70,29 +81,51 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   // Each upload's promise: a message can be sent before its uploads end (see `settled`).
   const uploads = useRef(new Map<string, Promise<Upload | null>>());
 
+  // Each file as given, or its bytes once read (uploadfile.ts): a Try again sends them without the file added again.
+  const sources = useRef(new Map<string, File>());
+
+  /** Starts (or starts again) one file's upload; a failure says why below the tiles, with Try again when it can help. */
+  const start = (key: string, file: File) => {
+    sources.current.set(key, file);
+    // Read at once and tried again after a passing network failure (uploadfile.ts).
+    const p = sendFile(file, api.upload, tr, { onHeld: (held) => sources.current.has(key) && sources.current.set(key, held) }).then(
+      (u) => (sources.current.delete(key), setItems((list) => list.map((it) => (it.key === key ? { ...it, upload: u } : it))), u),
+      (e: unknown) => {
+        const error = uploadErrorText(e, tr);
+        // To the service's client errors (bug reports), so the real causes show; English for the team. i18n-ignore
+        reportError('error', new Error(`Upload failed (${file.type || 'no type'}, ${file.size} bytes): ${(e as Error)?.message ?? e}`));
+        const retry = canRetry(e);
+        if (!retry) sources.current.delete(key);
+        setItems((list) => list.map((it) => (it.key === key ? { ...it, error, retry } : it)));
+        return null;
+      },
+    );
+    uploads.current.set(key, p);
+  };
+
   const add = useCallback((files: FileList | File[] | null, opts: { pick?: Picked } = {}) => {
     for (const file of Array.from(files ?? [])) {
       const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
       setItems((list) => [...list, { key, name: file.name || tr('Pasted image'), size: file.size, preview, ...(opts.pick ? { pick: opts.pick } : {}) }]);
       if (preview) hooksRef.current.onImage?.(++imageCount.current);
-      const p = api.upload(file).then(
-        (u) => (setItems((list) => list.map((it) => (it.key === key ? { ...it, upload: u } : it))), u),
-        (e: Error) => (setItems((list) => list.map((it) => (it.key === key ? { ...it, error: e.message } : it))), null),
-      );
-      uploads.current.set(key, p);
+      start(key, file);
     }
   }, []);
 
+  /** Try again for a failed file: the same tile and image number, the bytes already read. */
+  const retry = (key: string) => {
+    const file = sources.current.get(key);
+    if (!file) return;
+    setItems((list) => list.map((it) => (it.key === key ? { ...it, error: undefined, retry: undefined } : it)));
+    start(key, file);
+  };
+
   /** Files already uploaded come back into the box (a queued message taken back to edit). The text already names its
    *  images, so no "[image #n]" goes in; returns how many images were there before, to number the new ones after. */
-  const restore = useCallback((files: { path: string; image: boolean }[]) => {
+  const restore = useCallback((files: DraftFile[]) => {
     const before = imageCount.current;
-    const now = Date.now();
-    const back: Item[] = files.map((f, i) => {
-      const name = f.path.split('/').pop() || f.path;
-      return { key: `back-${now}-${i}`, name, size: 0, upload: { path: f.path, name, size: 0 }, ...(f.image ? { preview: mediaSrc(f.path) } : {}) };
-    });
+    const back = restoredItems(files);
     imageCount.current += back.filter((it) => it.preview).length;
     setItems((list) => [...list, ...back]);
     return before;
@@ -121,6 +154,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
       const it = list.find((x) => x.key === key);
       revoke(it?.preview);
       uploads.current.delete(key);
+      sources.current.delete(key);
       return list.filter((x) => x.key !== key);
     });
   };
@@ -138,6 +172,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
         if (!keys.has(it.key)) return true;
         revoke(it.preview);
         uploads.current.delete(it.key);
+        sources.current.delete(it.key);
         return false;
       }),
     );
@@ -149,6 +184,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     imageCount.current = 0;
     if (!hold) items.forEach((it) => revoke(it.preview));
     uploads.current.clear();
+    if (!hold) sources.current.clear();
     setItems([]);
   };
   /** Files of a send whose upload failed come back into the box (in front of any added since), the failed ones
@@ -193,7 +229,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
       const failed = live.filter((_, i) => !got[i]);
       if (failed.length) {
         const byKey = new Map(live.map((it, i) => [it.key, got[i]] as const));
-        putBack(snapshot.map((it) => (byKey.has(it.key) ? (byKey.get(it.key) ? { ...it, upload: byKey.get(it.key)! } : { ...it, error: it.error ?? tr('Upload failed') }) : it)));
+        putBack(snapshot.map((it) => (byKey.has(it.key) ? (byKey.get(it.key) ? { ...it, upload: byKey.get(it.key)! } : { ...it, error: it.error ?? tr('Upload failed'), retry: sources.current.has(it.key) }) : it)));
         throw new Error(tr('Upload failed: {name}', { name: failed.map((it) => it.name).join(', ') }));
       }
       snapshot.forEach((it) => revoke(it.preview));
@@ -250,12 +286,28 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
 
   const picker = <input ref={input} type="file" multiple hidden onChange={(e) => (add(e.target.files), (e.target.value = ''))} />;
 
-  // Images show as tiles like in the chat (a click opens them full size, numbered in order); other files as chips.
+  // Images show as tiles like in the chat (a click opens them full size); other files as chips.
   const images = items.filter((it) => it.preview);
+  // A red tile alone does not say what went wrong: the reason is written out, one line per failed file.
+  const failed = items.filter((it) => it.error);
+  const failedNote = failed.length ? (
+    <div className="attach-failed" role="alert">
+      {failed.map((it) => (
+        <span key={it.key} className="attach-failed-line">
+          <span>{it.preview ? tr('Image {n} did not upload: {why}', { n: images.indexOf(it) + 1, why: it.error! }) : tr('{name} did not upload: {why}', { name: it.name, why: it.error! })}</span>
+          {it.retry && sources.current.has(it.key) && (
+            <Button variant="ghost" size="sm" className="attach-retry" onClick={() => retry(it.key)}>
+              {tr('Try again')}
+            </Button>
+          )}
+        </span>
+      ))}
+    </div>
+  ) : null;
   const chips = items.length ? (
     <div className="attach-row">
       {items.map((it) => {
-        const status = it.error ?? (it.upload ? (it.size ? kb(it.size) : '') : tr('Uploading…'));
+        const status = it.error ?? (it.upload ? (it.size ? sizeText(it.size) : '') : tr('Uploading…'));
         if (it.preview && it.pick) {
           // An element picked in the local browser reads as an element (its name), with its screenshot as the thumbnail.
           const n = images.indexOf(it);
@@ -285,7 +337,6 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
               >
                 <img src={it.preview} alt="" draggable={false} />
               </button>
-              <Count className="attach-tile-n" aria-hidden>{n + 1}</Count>
               {it.pick && <span className="attach-tile-pick" aria-hidden="true"><I.pick /></span>}
               <IconButton size="sm" className="close-x attach-tile-x" onClick={() => remove(it.key)} tip={tr('Remove')} label={tr('Remove {name}', { name: it.name })}>
                 <I.close />
@@ -316,6 +367,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
           </span>
         );
       })}
+      {failedNote}
       {open && images[open.i] && (
         <Lightbox paths={images.map((it) => (it.preview!.startsWith('blob:') ? it.preview! : it.upload!.path))} names={images.map((it) => it.name)} start={open.i} from={open.from} onClose={() => setOpen(null)} />
       )}
@@ -417,7 +469,7 @@ export function RefChips({ target, text, images, picks = [], onMove }: { target:
     const onKey = (e: KeyboardEvent) => {
       // Backspace or Delete next to a chip takes the whole label (also with ⌥/Ctrl, the word keys): select it and let the
       // key's own deletion remove it, so undo and the composer's change handler work as for any other edit.
-      if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && !e.isComposing && ta.selectionStart === ta.selectionEnd) {
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !e.metaKey && ta.selectionStart === ta.selectionEnd) {
         const r = refNextTo(ta.value, ta.selectionStart, e.key === 'Backspace');
         if (r) ta.setSelectionRange(r[0], r[1]);
       }
@@ -615,8 +667,7 @@ function useChipDrag(
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || !drag) return;
-      e.preventDefault();
-      e.stopPropagation();
+      escUsed(e);
       end(false);
     };
     const down = (e: PointerEvent) => {

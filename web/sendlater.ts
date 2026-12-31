@@ -5,6 +5,8 @@
 // One send that waits is an OutItem: the person's exact send (the text, recipients, mode), when it goes out (`sendAt`)
 // and where it is (waiting → sending → sent | failed; waiting → cancelled). It never goes from `sending` back to
 // `waiting`: a send that was in the middle when the service stopped is failed "Not sure it went out", never sent again.
+import type { MailDraft } from "./mailcompose.ts";
+import { holdsParagraph } from './draftmerge.ts';
 
 export const MIN = 60_000;
 export const HOUR = 60 * MIN;
@@ -30,6 +32,25 @@ export type OutState = "waiting" | "sending" | "sent" | "failed" | "cancelled";
 /** The person's own send: a reply in a thread ({text, mode, msg, to, cc, files, broadcast}) or a new mail
  *  ({to, cc, bcc, subject, text}). Exactly as the person sent it; Undo puts it back into the compose. */
 export type OutBody = { text?: string; mode?: "reply" | "all" | "forward"; msg?: string; to?: string; cc?: string; bcc?: string; subject?: string; files?: number[]; broadcast?: boolean };
+export type ReplyCompose = { mode: "reply" | "all" | "forward"; msg?: string; to?: string; cc?: string; edited?: boolean; /** Forwarded attachment indexes. Undefined keeps all; an empty list keeps none. */ files?: number[] };
+
+/** Restore the reply or forward from the saved send when the in-memory composer snapshot is gone. */
+export function replyComposeOf(body: OutBody): ReplyCompose {
+  return {
+    mode: body.mode ?? "all",
+    msg: body.msg,
+    ...(body.to || body.cc ? { to: body.to, cc: body.cc, edited: true } : {}),
+    ...(body.mode === "forward" && body.files !== undefined ? { files: body.files } : {}),
+  };
+}
+
+/** What the reply box held at Send. Every key is required, so a rebuild that leaves one out fails the typecheck. */
+export type ReplySnapshot = { compose: ReplyCompose; /** Undefined: the box reads the body's text (Slack's form decoded). */ text: string | undefined; fwdText: string | undefined; remind: Remind | null; broadcast: boolean };
+type SavedSend = { source?: string; body: OutBody; remind?: Remind };
+/** The reply box and New mail, rebuilt from the saved send when the in-memory snapshot is gone (after a reload). */
+export const replySnapshotOf = ({ body: b, remind }: SavedSend): ReplySnapshot => ({ compose: replyComposeOf(b), text: undefined, fwdText: undefined, remind: remind ?? null, broadcast: !!b.broadcast });
+export const mailSnapshotOf = ({ source, body: b, remind }: SavedSend): Required<MailDraft> => ({ source: source ?? null, to: b.to ?? "", cc: b.cc ?? "", bcc: b.bcc ?? "", subject: b.subject ?? "", text: b.text ?? "", extra: !!(b.cc || b.bcc), remind: remind ?? null });
+
 /** Remind me if no reply: `after` the send (1 day, 3 days, 1 week), or at a time the person typed. */
 export type Remind = { after?: number; at?: number };
 export type OutItem = {
@@ -37,6 +58,8 @@ export type OutItem = {
   kind: OutKind;
   /** The reply's conversation (reply), or the new mail's once it went out (compose). */
   thread?: string;
+  /** What the reply answers: the conversation's newest message from someone else when it was written (`InboxMessage.upTo`). */
+  upTo?: number;
   source: string;
   body: OutBody;
   createdAt: number;
@@ -79,7 +102,10 @@ export function pruneItems(items: OutItem[], now: number): OutItem[] {
   // Waiting and sending ones always stay (dropping one would lose a send, or let a retry with its key send it twice);
   // the cap of 500 counts only finished ones, the newest kept.
   const open = (i: OutItem) => i.state === "waiting" || i.state === "sending";
-  const done = items.filter((i) => !open(i) && now - Math.max(i.sentAt ?? 0, i.cancelledAt ?? 0, i.sendAt, i.createdAt) < 7 * DAY);
+  // Queue order and send time can differ, especially for sends scheduled well in advance.
+  const finishedAt = (i: OutItem) => i.cancelledAt ?? i.sentAt ?? Math.max(i.sendAt, i.createdAt);
+  const done = items.filter((i) => !open(i) && now - finishedAt(i) < 7 * DAY);
+  done.sort((a, b) => finishedAt(a) - finishedAt(b));
   const kept = new Set(done.slice(-500));
   return items.filter((i) => open(i) || kept.has(i));
 }
@@ -208,10 +234,10 @@ export function cleanSendAt(v: unknown, now: number): number | null {
 /** Seconds left of an undo window (for the toast's countdown), never below 0. */
 export const secondsLeft = (sendAt: number, now: number) => Math.max(0, Math.ceil((sendAt - now) / 1000));
 
-/** A fetch that got no answer (the network, a timeout) or only a proxy's bare 502/503/504 (no error of the service's
- *  own): the service may have the send or not. */
+/** A fetch that got no answer (the network, a timeout), a proxy's bare 502/503/504 (no error of the service's own) or
+ *  api.ts's LostError (every try of the request rule got no answer): the service may have the send or not. */
 export const isNetworkError = (e: unknown): boolean =>
-  e instanceof TypeError || (typeof DOMException !== "undefined" && e instanceof DOMException && (e.name === "AbortError" || e.name === "TimeoutError")) || (e instanceof Error && /^HTTP 50[234]$/.test(e.message));
+  e instanceof TypeError || (e instanceof Error && e.name === "LostError") || (typeof DOMException !== "undefined" && e instanceof DOMException && (e.name === "AbortError" || e.name === "TimeoutError")) || (e instanceof Error && /^HTTP 50[234]$/.test(e.message));
 
 const newAttempt = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^\w-]/g, "");
 
@@ -236,11 +262,24 @@ export function endAttempt(scope: string, key?: string): void {
   if (key === undefined || attempts.get(scope)?.key === key) attempts.delete(scope);
 }
 
+/** Replies get their draft back on the server. New mail has one local draft slot, which may
+ *  have been filled while the cancellation was in flight. */
+export function restoreOnScheduleUndo(item: OutItem, read: () => string | null): boolean {
+  if (item.kind !== "compose") return false;
+  try {
+    return !read();
+  } catch {
+    return false;
+  }
+}
+
 /** The reply box when a send's text comes back (Undo, Edit of a send later, a failure): what is in the box now (a newer
- *  draft, or text typed since) stays under it, so neither is lost. The service keeps a newer draft too (inboxsend.ts). */
+ *  draft, or text typed since) stays under it, so neither is lost; a box that holds the text already as a paragraph of
+ *  its own (`holdsParagraph`, the chat's rule, cases web/draftmerge.cases.json) stays as it is. The service keeps a
+ *  newer draft too (inboxsend.ts). Both texts as the box shows them (Slack: decoded from Slack's form). */
 export function givenBackText(back: string, now: string): string {
   if (!now.trim() || now.trim() === back.trim()) return back;
-  if (!back.trim() || now.includes(back.trim())) return now;
+  if (holdsParagraph(now, back)) return now;
   return `${back.trimEnd()}\n\n${now.trimStart()}`;
 }
 

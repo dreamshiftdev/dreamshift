@@ -9,9 +9,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
-import { CHANNELS, type Channel } from './serverupdate.ts';
+import { CHANNELS, computerChannel, type Channel } from './serverupdate.ts';
+import { desktopService } from './mode.ts';
+import { clip } from '../shared/text/clip.ts';
 
 import type { DeviceKind, SeenDevice } from '../web/devices.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export type { DeviceKind, SeenDevice };
 export const DEVICE_KINDS: readonly DeviceKind[] = ['server', 'computer', 'desktop', 'iphone', 'android'];
@@ -24,7 +27,7 @@ const MAX_PER_PERSON = 30;
 type Book = Record<string, SeenDevice[]>;
 const keyOf = (person: string | null) => person ?? '';
 
-const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? clip(v.trim(), max) : undefined);
 const chan = (v: unknown): Channel | undefined => {
   const s = v === 'trunk' ? 'edge' : v;
   return CHANNELS.includes(s as Channel) ? (s as Channel) : undefined;
@@ -75,8 +78,7 @@ function saveSoon() {
   timer = setTimeout(() => {
     timer = null;
     try {
-      fs.writeFileSync(`${FILE}.tmp`, JSON.stringify(book ?? {}, null, 1));
-      fs.renameSync(`${FILE}.tmp`, FILE);
+      writeFileAtomic(FILE, JSON.stringify(book ?? {}, null, 1));
     } catch {
       // the list comes back with the next report
     }
@@ -106,4 +108,19 @@ export function seenDevices(person: string | null, now = Date.now()): SeenDevice
 /** Tests: start from an empty list. */
 export function resetSeenForTests() {
   book = {};
+}
+
+/**
+ * This computer's update channel: its channel file. The desktop app's own service has none until the app's first update
+ * check writes it (a new install, or GitHub not answering then): it follows the channel its desktop app reports (POST
+ * /api/devices/seen), not edge, which the person never picked (#5762). A checkout run by hand follows the trunk: edge.
+ */
+export function thisComputerChannel(person: string | null = null, file?: string): Channel {
+  const own = file ? computerChannel(file) : computerChannel();
+  if (own) return own;
+  if (desktopService()) {
+    const app = seenDevices(person).find((d) => d.kind === 'desktop' && d.channel)?.channel;
+    if (app) return app;
+  }
+  return 'edge';
 }

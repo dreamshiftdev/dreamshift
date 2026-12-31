@@ -45,19 +45,37 @@
 # Browser exits (VPN or proxy for the server browser only) are added one by one: scripts/server/browser-exit.sh.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# The checkout's own path (no link in it): compared with $APP below, which is the folder's own name too.
+ROOT="$(cd -P "$(dirname "$0")/.." && pwd -P)"
 # TASKDESK_* also as DREAMSHIFT_* (the product is being renamed; scripts/envalias.sh says which value wins).
 if [ -f "$ROOT/scripts/envalias.sh" ]; then . "$ROOT/scripts/envalias.sh"; dreamshift_env_mirror; fi
+# write_whole and write_file (files written whole). This script has no dry run: a DRY_RUN in the environment is not its.
+# shellcheck source-path=SCRIPTDIR source=server/lib.sh
+. "$ROOT/scripts/server/lib.sh"
+DRY_RUN=0
 USER_NAME=taskdesk
 HOME_DIR=/home/$USER_NAME
-BASE=/srv/taskdesk
-APP=$BASE/app
-DATA=$BASE/data
-ETC=/etc/taskdesk
-ENV_FILE=$ETC/env
+# The server's folders under the names in use: /srv, /etc and /opt/dreamshift once moved (the old names /srv, /etc and
+# /opt/taskdesk are then root's links to them), else the old ones. user_dir and the other checks refuse a link, so
+# they get each folder's own name; units and other scripts keep the old names, which work in every state. The move
+# itself runs once, at the service's restart below (docs/dreamshift-paths.md).
+# shellcheck source=scripts/dreamshift-paths.sh
+. "$ROOT/scripts/dreamshift-paths.sh"
+# TASKDESK_TEST_ROOT: a folder in front of every one of them, for scripts/install-server-move.test.mjs only.
+td_roots() {
+  local r="${TASKDESK_TEST_ROOT:-}"
+  BASE="$(td_pick "$r/srv/taskdesk" "$r/srv/dreamshift")"
+  APP=$BASE/app
+  DATA=$BASE/data
+  ETC="$(td_pick "$r/etc/taskdesk" "$r/etc/dreamshift")"
+  ENV_FILE=$ETC/env
+  PEOPLE_ALLOW=$ETC/people.allow
+  OPT="$(td_pick "$r/opt/taskdesk" "$r/opt/dreamshift")"
+  KIT_DIR=$OPT/kit
+}
+td_roots
 UNIT=/etc/systemd/system/taskdesk.service
 DROPIN=/etc/systemd/system/taskdesk.service.d/multiplayer.conf
-PEOPLE_ALLOW=$ETC/people.allow
 PORT="${TASKDESK_PORT:-5270}"
 NODE_MAJOR=22
 export DEBIAN_FRONTEND=noninteractive
@@ -73,8 +91,9 @@ as_user() { sudo -u "$USER_NAME" -H env PATH="$HOME_DIR/.local/bin:/usr/local/bi
 have() { command -v "$1" >/dev/null 2>&1; }
 systemd_up() { [ "${SKIP_SYSTEMD:-0}" != 1 ] && [ -d /run/systemd/system ]; }
 # compat:mesh-engine (scripts/install-server-skip.test.mjs runs this block)
+# COMPAT-UNTIL 2027-04-01: the old env name SKIP_TAILSCALE in people's install commands
 # SKIP_MESH_ENGINE=1 leaves out the tailscale package (the Dreamshift network node's engine). Its old name SKIP_TAILSCALE=1
-# keeps working until 2027-03-31 (TAS-298); after that date it no longer counts: then delete it here and in the test.
+# keeps working until the date above (TAS-298); after that date it no longer counts: then delete it here and in the test.
 mesh_engine_skipped() {
   [ "${SKIP_MESH_ENGINE:-0}" = 1 ] && return 0
   [ "${SKIP_TAILSCALE:-0}" = 1 ] && [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270331 ] && return 0
@@ -487,13 +506,20 @@ dictation_job() { TASKDESK_USER="$USER_NAME" TASKDESK_HOME="$HOME_DIR" "$ROOT/sc
 # Claude Code of the same lockfile, shared root-owned the same way: a new person runs it as themselves, with nothing
 # installed in their home (add-person.sh installs no engine; people added before keep their own ~/.local/bin/claude).
 "$APP/scripts/install-claude.sh" "$APP" | sed 's/^/  /' || warn "Claude Code not installed for everyone: new people get no Claude engine until it is"
+# The ACP agents installed here (scripts/install-acp-agent.sh), on their pin again: a no-op unless its version or its
+# settings files changed, so a switch in a settings file (Gemini CLI's updater, Kiro's telemetry) reaches an agent
+# installed before it.
+for agent_link in /usr/local/lib/taskdesk-agents/*; do
+  agent_id=${agent_link##*/}
+  { [ -L "$agent_link" ] || [ -d "$agent_link" ]; } && [[ $agent_id =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || continue
+  "$APP/scripts/install-acp-agent.sh" "$agent_id" 2>&1 | sed 's/^/  /' || warn "$agent_id: its pinned version was not installed again"
+done
 
 step "Kit (connectors, gateway, keys, accounts) in /opt/taskdesk/kit"
 # One copy for every person's user: root-owned and readable, updated with every deploy. Each person's own files stay
 # in their ~/.config/taskdesk; scripts/person-gateway.sh sets up each user in $ETC/kit.people (one td-* per line)
 # on every run.
-KIT_DIR=/opt/taskdesk/kit
-install -d -o root -g root -m 0755 /opt/taskdesk "$KIT_DIR"
+install -d -o root -g root -m 0755 "$OPT" "$KIT_DIR"
 # Count only content changes (a file sent, a new link or folder, a deletion): owner, group, mode and time differences
 # are not new kit code. Counting them restarted every gateway on every deploy, and running sessions lost their
 # connectors ("failed").
@@ -503,17 +529,33 @@ chown -R root:root "$KIT_DIR"
 chmod -R u+rwX,go+rX,go-w "$KIT_DIR"
 # The command on everyone's PATH: dreamshift, and its old name taskdesk until 2027-06-30 (CLI_COMPAT_UNTIL in
 # kit/lib/cliname.mjs); after that date the old link goes. A file at either path that is not our link stays.
-if { [ ! -e /usr/local/bin/dreamshift ] && [ ! -L /usr/local/bin/dreamshift ]; } || [ "$(readlink /usr/local/bin/dreamshift)" = "$KIT_DIR/bin/dreamshift" ]; then
-  ln -sfn "$KIT_DIR/bin/dreamshift" /usr/local/bin/dreamshift
+# dreamshift:cmd-links (scripts/install-server-move.test.mjs runs this block)
+# Our link points into the kit under either folder name: a link made before the folder move still points into
+# /opt/taskdesk/kit, now $KIT_DIR's old name, and is ours too (it is set to $KIT_DIR's own name below).
+CMD_BIN="${TASKDESK_TEST_ROOT:-}/usr/local/bin"
+our_cmd_link() {
+  local to
+  to="$(readlink "$CMD_BIN/$1" 2>/dev/null)" || return 1
+  [ "$to" = "$KIT_DIR/bin/$1" ] || [ "$to" = "${TASKDESK_TEST_ROOT:-}/opt/taskdesk/kit/bin/$1" ] \
+    || [ "$to" = "${TASKDESK_TEST_ROOT:-}/opt/dreamshift/kit/bin/$1" ]
+}
+if { [ ! -e "$CMD_BIN/dreamshift" ] && [ ! -L "$CMD_BIN/dreamshift" ]; } || our_cmd_link dreamshift; then
+  ln -sfn "$KIT_DIR/bin/dreamshift" "$CMD_BIN/dreamshift"
 else
-  warn "/usr/local/bin/dreamshift is not Taskdesk's: left as it is (run $KIT_DIR/bin/dreamshift)"
+  warn "$CMD_BIN/dreamshift is not Dreamshift's: left as it is (run $KIT_DIR/bin/dreamshift)"
 fi
+# COMPAT-UNTIL 2027-07-01: the old command name taskdesk in people's scripts and shells (the date switch below)
 if [ "${TASKDESK_COMPAT_TODAY:-$(date -u +%Y%m%d)}" -le 20270630 ]; then
-  ln -sfn "$KIT_DIR/bin/taskdesk" /usr/local/bin/taskdesk
-elif [ "$(readlink /usr/local/bin/taskdesk 2>/dev/null)" = "$KIT_DIR/bin/taskdesk" ]; then
-  rm -f /usr/local/bin/taskdesk
+  ln -sfn "$KIT_DIR/bin/taskdesk" "$CMD_BIN/taskdesk"
+elif our_cmd_link taskdesk; then
+  rm -f "$CMD_BIN/taskdesk"
 fi
+# dreamshift:cmd-links end
+gw_unit_changed=0
+cmp -s "$APP/deploy/taskdesk-gateway@.service" /etc/systemd/system/taskdesk-gateway@.service || gw_unit_changed=1
 install -m 0644 "$APP/deploy/taskdesk-gateway@.service" /etc/systemd/system/taskdesk-gateway@.service
+# Each person's port, held by systemd (person-gateway.sh writes the port of each one).
+install -m 0644 "$APP/deploy/taskdesk-gateway@.socket" /etc/systemd/system/taskdesk-gateway@.socket
 # Heavy-job slots (server/heavy.ts, kit/bin/heavy-slot): one folder every person's user can lock in, made again at
 # every boot. Sticky, and root makes the slot files (people only open them to read, for flock), so no user can plant a
 # file or symlink another person's shell would write to. 32 slots at most (heavySlots).
@@ -546,9 +588,9 @@ if systemd_up; then
     && [ ! -f "$DATA/people.json" ]; then
     "$APP/scripts/person-gateway.sh" "$USER_NAME" || warn "Dreamshift for $USER_NAME: see above"
   fi
-  # New kit code: the running gateways load it with a restart (a few seconds without connectors).
-  if [ "$kit_changes" != 0 ]; then
-    for gu in $(systemctl list-units --plain --no-legend --state=active 'taskdesk-gateway@*' | awk '{print $1}'); do
+  # New kit code or a new unit: the running gateways load it with a restart (a few seconds without connectors).
+  if [ "$kit_changes" != 0 ] || [ "$gw_unit_changed" = 1 ]; then
+    for gu in $(systemctl list-units --plain --no-legend --state=active 'taskdesk-gateway@*.service' | awk '{print $1}'); do
       systemctl restart "$gu" && ok "$gu restarted (new kit)"
     done
   fi
@@ -616,8 +658,7 @@ if [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && [ "$(cat /pr
       echo '}'
       i=$((i + 1))
     done
-  } >"$AA.new"
-  if ! cmp -s "$AA.new" "$AA" 2>/dev/null; then mv "$AA.new" "$AA"; else rm -f "$AA.new"; fi
+  } | write_file "$AA" 0644 root:root
   apparmor_parser -r "$AA" && ok "AppArmor: Chrome may use its sandbox ($AA)" || warn "AppArmor profile $AA did not load: the server browser falls back to no sandbox only if you set TASKDESK_BROWSER_SANDBOX=0"
 fi
 
@@ -657,7 +698,65 @@ if [ "${CPU_PRIORITY:-1}" != 0 ]; then
 fi
 
 step "Service"
+# The Dreamshift folders (docs/dreamshift-paths.md): /srv, /etc and /opt/taskdesk and each person's ~/.taskdesk,
+# ~/.config/taskdesk and the others move once to their new names, and the old names stay links, so the units, scripts,
+# cron jobs and agents that name them keep working. Only while nothing runs on them: what uses a folder that moves stops
+# for it and starts again (taskdesk itself restarts below). Root moves only the server's own folders; each person's
+# move runs as that person (root never renames in a folder someone else controls). Every run, each person's Claude Code
+# sessions that started in a moved folder follow it (a session that wrote in the last minutes waits for the next run).
+# TASKDESK_MOVE_PATHS=0 keeps every old name. Undo: node <kit>/lib/dreamshift-paths.cjs undo --server (as root), then
+# undo --home <home> as each person.
+# dreamshift:move (scripts/install-server-move.test.mjs runs this block)
+MOVED_SERVER=0
+dreamshift_move() {
+  local engine="$KIT_DIR/lib/dreamshift-paths.cjs" node_bin h u unit server=0 stopped=() pend=() homes=("$HOME_DIR")
+  local r="${TASKDESK_TEST_ROOT:-}"
+  node_bin="$(command -v node || true)"
+  [ "${TASKDESK_MOVE_PATHS:-1}" != 0 ] && [ -f "$engine" ] && [ -n "$node_bin" ] || return 0
+  if [ -f "$PEOPLE_ALLOW" ]; then
+    while IFS= read -r u; do [[ $u =~ ^td-[a-z0-9-]+$ ]] && [ -d "$r/home/$u" ] && homes+=("$r/home/$u"); done <"$PEOPLE_ALLOW"
+  fi
+  # A unit's systemd socket goes too (first, and it starts again first), else a connection starts the unit again in
+  # the middle of the move.
+  stop_unit() {
+    local sock="${1%.service}.socket"
+    if systemctl is-active --quiet "$sock"; then systemctl stop "$sock" && stopped=("$sock" ${stopped[@]+"${stopped[@]}"}); fi
+    if systemctl is-active --quiet "$1"; then systemctl stop "$1" && stopped+=("$1"); fi
+  }
+  "$node_bin" "$engine" pending --server --root "${r:-/}" >/dev/null 2>&1 && server=1
+  for h in "${homes[@]}"; do "$node_bin" "$engine" pending --home "$h" >/dev/null 2>&1 && pend+=("$h"); done
+  if [ "$server" = 1 ] || [ ${#pend[@]} -gt 0 ]; then
+    info "moving folders to their Dreamshift names (the old names stay links)"
+    stop_unit taskdesk
+    if [ "$server" = 1 ]; then
+      # Everything that runs from /srv, /etc or /opt/taskdesk (the server browser's tabs open again after it).
+      stop_unit taskdesk-browser
+      stop_unit taskdesk-pages
+      for unit in $(systemctl list-units --plain --no-legend --state=active 'taskdesk-gateway@*.service' 2>/dev/null | awk '{print $1}'); do stop_unit "$unit"; done
+      if "$node_bin" "$engine" server --root "${r:-/}" | sed 's/^/    /'; then MOVED_SERVER=1; else warn "some server folders were not moved (see above): the old ones stay in use"; fi
+      td_roots
+      engine="$KIT_DIR/lib/dreamshift-paths.cjs"
+    else
+      for h in "${pend[@]}"; do stop_unit "taskdesk-gateway@$(basename -- "$h").service"; done
+    fi
+  fi
+  for h in "${homes[@]}"; do
+    u="$(stat -c %U -- "$h" 2>/dev/null || true)"
+    [ -n "$u" ] && [ "$u" != root ] && id -u "$u" >/dev/null 2>&1 || continue
+    runuser -u "$u" -- env HOME="$h" "$node_bin" "$engine" person --home "$h" --server-moves --root "${r:-/}" 2>&1 | sed "s/^/    $u: /" \
+      || warn "$u: some folders were not moved (see above): the old ones stay in use"
+  done
+  for unit in ${stopped[@]+"${stopped[@]}"}; do
+    [ "$unit" = taskdesk ] || systemctl start "$unit" || warn "could not start $unit again: systemctl status $unit"
+  done
+  [ ${#stopped[@]} = 0 ] || ok "folders moved; $(printf '%s ' "${stopped[@]}")stopped for it and started again"
+}
+# dreamshift:move end
 install -m 0644 "$APP/deploy/taskdesk.service" "$UNIT"
+# Its port, held by systemd also while the service restarts (deploy/taskdesk.socket), at the server's own port.
+SOCKET_UNIT=/etc/systemd/system/taskdesk.socket
+sed "s/^ListenStream=127\.0\.0\.1:5270$/ListenStream=127.0.0.1:$PORT/" "$APP/deploy/taskdesk.socket" | write_file "$SOCKET_UNIT" 0644 root:root
+sock_changed=$CHANGED
 # The unix sockets (TASKDESK_SOCKET for the Dreamshift network node's serve, TASKDESK_ADMIN_SOCKET for scripts). Set once; a value already
 # in the env file stays. The service makes them in /run/taskdesk (RuntimeDirectory, below).
 SOCK_DIR=/run/taskdesk
@@ -680,12 +779,13 @@ native_install() {
     NATIVE_GO=$( (export ROOT="$APP" TASKDESK_GO_CACHE="$cache" XDG_CACHE_HOME="$cache"; . "$APP/scripts/mesh-go.sh"; mesh_go_bin >&2; echo "$GO") ) || NATIVE_GO=none
   fi
   [ "$NATIVE_GO" != none ] && [ -x "$NATIVE_GO" ] || { warn "no Go for $name: the Node version stays in use"; return 0; }
-  tmp=$(mktemp /usr/local/libexec/.$name.XXXXXX) log=$(mktemp)
+  tmp=$(mktemp) log=$(mktemp)
   if (cd "$APP/native/go" && GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=readonly GOCACHE="$cache/build" GOPATH="$cache/gopath" CGO_ENABLED=0 \
       "$NATIVE_GO" build -trimpath -buildvcs=false -ldflags='-s -w' -o "$tmp" "./cmd/$name") >"$log" 2>&1; then
-    if cmp -s "$tmp" "/usr/local/libexec/$name"; then rm -f "$tmp"; ok "/usr/local/libexec/$name (Go, unchanged)"
-    elif chown root:root "$tmp" && chmod 0755 "$tmp" && mv -f "$tmp" "/usr/local/libexec/$name"; then ok "/usr/local/libexec/$name (Go)"
-    else rm -f "$tmp"; warn "could not install $name"; fi
+    if cmp -s "$tmp" "/usr/local/libexec/$name"; then ok "/usr/local/libexec/$name (Go, unchanged)"
+    elif write_whole "/usr/local/libexec/$name" 0755 root:root <"$tmp"; then ok "/usr/local/libexec/$name (Go)"
+    else warn "could not install $name"; fi
+    rm -f "$tmp"
   else
     rm -f "$tmp"; tail -n 5 "$log" >&2
     if [ -x "/usr/local/libexec/$name" ]; then warn "could not build $name: the one built before stays in use"
@@ -736,7 +836,7 @@ if [ "$MP" = 1 ] || { [ -z "$MP" ] && [ -f "$DROPIN" ]; }; then
   install -d -m 0711 -o root -g root "$ACCOUNTS"
   RW="$RW $ACCOUNTS"
   install -d -m 0755 "$(dirname "$DROPIN")"
-  cat >"$DROPIN.new" <<CONF
+  write_file "$DROPIN" 0644 root:root <<CONF
 # Written by Taskdesk's install-server.sh (TASKDESK_MULTIPLAYER=1). Agents run as each person's td-* user through
 # sudo -n /usr/local/libexec/taskdesk-as, which needs the setuid bit of sudo: NoNewPrivileges must be off.
 [Service]
@@ -745,7 +845,6 @@ RuntimeDirectory=taskdesk
 RuntimeDirectoryMode=0750
 ${RW:+ReadWritePaths=${RW# }}
 CONF
-  if ! cmp -s "$DROPIN.new" "$DROPIN" 2>/dev/null; then mv "$DROPIN.new" "$DROPIN"; else rm -f "$DROPIN.new"; fi
   ok "multiplayer drop-in $DROPIN (${#TD_USERS[@]} td-* users)"
   [ ${#TD_USERS[@]} -gt 0 ] || warn "no td-* users yet: run this script again after adding them"
 elif [ "$MP" = 0 ] && [ -f "$DROPIN" ]; then
@@ -758,18 +857,18 @@ if [ -f "$DROPIN" ]; then
 elif grep -Eq "^TASKDESK_(ADMIN_)?SOCKET=$SOCK_DIR/" "$ENV_FILE"; then
   install -d -m 0755 "$(dirname "$DROPIN")"
   printf '%s\n' "# Written by Taskdesk's install-server.sh: the folder of TASKDESK_SOCKET and TASKDESK_ADMIN_SOCKET." \
-    '[Service]' 'RuntimeDirectory=taskdesk' 'RuntimeDirectoryMode=0750' >"$SOCKCONF.new"
-  if ! cmp -s "$SOCKCONF.new" "$SOCKCONF" 2>/dev/null; then mv "$SOCKCONF.new" "$SOCKCONF"; else rm -f "$SOCKCONF.new"; fi
+    '[Service]' 'RuntimeDirectory=taskdesk' 'RuntimeDirectoryMode=0750' | write_file "$SOCKCONF" 0644 root:root
 fi
 if systemd_up; then
   systemctl daemon-reload
+  dreamshift_move
   # The server browser's host (server/browserhost.ts): Chrome runs there, so restarting taskdesk below keeps the open
   # tabs and sign-ins. It restarts only when its own code or unit changed (that closes the browsers once).
   install -m 0644 "$APP/deploy/taskdesk-browser.service" /etc/systemd/system/taskdesk-browser.service
   systemctl daemon-reload
   systemctl enable taskdesk-browser >/dev/null 2>&1
   BSTAMP="$ETC/running-browserhost.sha256"
-  BHASH="$(cd "$APP" && sha256sum server/browserhost.ts server/browserproxy.ts deploy/taskdesk-browser.service | sha256sum | cut -d' ' -f1)"
+  BHASH="$(cd "$APP" && sha256sum server/browserhost.ts server/browserproxy.ts kit/lib/localaddr.mjs deploy/taskdesk-browser.service | sha256sum | cut -d' ' -f1)"
   if ! systemctl is-active --quiet taskdesk-browser; then
     systemctl restart taskdesk-browser && echo "$BHASH" >"$BSTAMP" && ok "taskdesk-browser started"
   elif [ "$BHASH" != "$(cat "$BSTAMP" 2>/dev/null)" ]; then
@@ -793,6 +892,7 @@ if systemd_up; then
     fi
   fi
   systemctl enable taskdesk >/dev/null 2>&1
+  systemctl enable taskdesk.socket >/dev/null 2>&1
   # Restart only when what the service runs changed: server/, the web/ and kit/ files it imports
   # (scripts/service-files.mjs), native/, its packages, the unit and drop-ins. A change to the web UI only needs the new
   # build above: the open web UI reloads itself and working tasks keep running (like `pnpm watch` on a Mac). The stamp
@@ -810,6 +910,12 @@ if systemd_up; then
   [ "$shared_ok" = 1 ] || restart=1
   systemctl is-active --quiet taskdesk || restart=1
   case "${RESTART:-}" in 1) restart=1 ;; 0) restart=0 ;; esac
+  # The socket takes the port (the first time, or a new port): the service lets go of it first, then starts on it.
+  if [ "$sock_changed" = 1 ] || ! systemctl is-active --quiet taskdesk.socket; then
+    systemctl stop taskdesk taskdesk.socket
+    systemctl start taskdesk.socket && ok "taskdesk.socket holds 127.0.0.1:$PORT" || warn "taskdesk.socket could not take 127.0.0.1:$PORT: journalctl -u taskdesk.socket -n 30"
+    restart=1
+  fi
   if [ "$restart" = 1 ]; then
     systemctl restart taskdesk
     echo "$SERVER_HASH" >"$STAMP"
@@ -817,7 +923,9 @@ if systemd_up; then
     ok "only the web UI changed: no restart, working tasks keep running (the open web UI reloads on the new build)"
   fi
   # Any HTTP answer means it runs (with several people /api/settings answers 403 without a person's identity).
-  answers() { [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'x-taskdesk: 1' "http://127.0.0.1:$PORT/api/settings")" != 000 ]; }
+  # With a time limit: a port that systemd or a hung service holds takes the connection and never answers, and this
+  # install (with the lock every update waits for) would hang with it.
+  answers() { [ "$(curl -m 5 -s -o /dev/null -w '%{http_code}' -H 'x-taskdesk: 1' "http://127.0.0.1:$PORT/api/settings")" != 000 ]; }
   for _ in $(seq 1 30); do
     answers && break
     sleep 1
@@ -908,7 +1016,11 @@ if ! systemd_up; then
 elif [ -n "${UPD_DIR:-}" ]; then
   install -d -m 0755 -o root -g root /var/lib/taskdesk-security
   user_dir 0750 "$DATA/security"
-  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security.service" >/etc/systemd/system/taskdesk-security.service
+  # Closing public SSH, undo and confirm from the app only with several people (agents as their own td-* users, who
+  # cannot write $DATA/security); on a single-user server the agents share the service's user (secure.sh).
+  trust_person=0
+  [ -f "$DROPIN" ] && trust_person=1
+  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" -e "s#@TRUST_PERSON@#$trust_person#g" "$APP/deploy/taskdesk-security.service" >/etc/systemd/system/taskdesk-security.service
   sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security.path" >/etc/systemd/system/taskdesk-security.path
   chmod 0644 /etc/systemd/system/taskdesk-security.service /etc/systemd/system/taskdesk-security.path
   systemctl daemon-reload
@@ -923,8 +1035,6 @@ elif [ -n "${UPD_DIR:-}" ]; then
   # Server Security's hourly scan (docs/server-security.md): installed always, it does nothing while the feature is off.
   # Its broker: the only way the Server Security bot or the app changes something (requests checked as root).
   user_dir 0750 "$DATA/security/requests"
-  trust_person=0
-  [ -f "$DROPIN" ] && trust_person=1
   for u in taskdesk-security-scan.service taskdesk-security-scan.timer taskdesk-security-broker.service taskdesk-security-broker.path; do
     sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" -e "s#@TRUST_PERSON@#$trust_person#g" "$APP/deploy/$u" >"/etc/systemd/system/$u"
     chmod 0644 "/etc/systemd/system/$u"
@@ -959,6 +1069,13 @@ else
   info "no root-owned deploy checkout: the app cannot install speech to text; run sudo $ROOT/scripts/server/dictation.sh install by hand"
 fi
 
+# After the Dreamshift move the path units above name the data folder's new name: watched again from there.
+if [ "${MOVED_SERVER:-0}" = 1 ] && systemd_up; then
+  for u in taskdesk-update.path taskdesk-people.path taskdesk-security.path taskdesk-dictation.path; do
+    if systemctl is-active --quiet "$u"; then systemctl restart "$u" || warn "could not restart $u"; fi
+  done
+fi
+
 if [ "${WITH_AUTO_REBOOT:-0}" = 1 ]; then
   step "Automatic reboots (WITH_AUTO_REBOOT=1)"
   "$APP/scripts/server/auto-reboot.sh" 2>&1 | sed 's/^/  /' || warn "scripts/server/auto-reboot.sh failed (see above)"
@@ -988,7 +1105,7 @@ cat <<STEPS
        sudo -u $USER_NAME -H gh auth login
   4. Check everything:
        sudo $APP/scripts/doctor-server.sh
-  5. Optional, the phone app for iPhone or Android: make a phone code in Settings › Environments › Dreamshift network on a
+  5. Optional, the phone app for iPhone or Android: make a phone code in Settings › Environments › Add › Add phone on a
      device that is in already.
   6. The server browser is on: open Dreamshift, press ⇧B (live view) and sign in where the agents need a login.
      Passkey sites: sign in on your computer's Dreamshift Chrome and use "Send login to server" there (SETUP.md).

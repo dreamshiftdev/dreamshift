@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, listTasks } from './store.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const STATUS_FILE = process.env.TASKDESK_UPDATE_STATUS ?? '/var/lib/taskdesk-update/status.json';
 export const REQUEST_DIR = path.join(DATA_DIR, 'update');
@@ -100,6 +101,36 @@ export function serverUpdate(): ServerUpdate {
   return s;
 }
 
+/**
+ * What the service tells every open app right before it stops (server mode, SIGTERM in index.ts; the web and desktop
+ * app over the live socket, the phone apps over their push stream as `event: restart`, mobilestream.ts): while it is
+ * away the apps show "Updating your server…" (the updater runs: its state is `updating`, the install restarts the
+ * service) or "Dreamshift is restarting…" instead of an error, for a few minutes at most (web/restartnotice.ts, the
+ * phones' RestartNotice).
+ */
+export type RestartNotice = { type: 'server-restart'; update: boolean };
+export function restartNotice(s: ServerUpdate = serverUpdate()): RestartNotice {
+  return { type: 'server-restart', update: s.state === 'updating' };
+}
+
+/** Every answer of the phone listener says it too (mobile.ts): a phone whose push stream is down (or an older app
+ *  without one) polls, and an update shows there as well. 'update' while an update installs or the service stops for one, 'restart' while it
+ *  stops for another reason, else nothing. */
+export const RESTART_HEADER = 'x-dreamshift-restart';
+let stopping: RestartNotice | null = null;
+/** index.ts: the service got its stop signal and told the open apps. */
+export function noteStopping(n: RestartNotice): void {
+  stopping = n;
+}
+let cached: { at: number; value: 'update' | null } | null = null;
+export function restartHeader(server: boolean, now = Date.now()): 'update' | 'restart' | null {
+  if (stopping) return stopping.update ? 'update' : 'restart';
+  if (!server) return null;
+  // The updater's state file, read at most every 2 s (each phone asks every few seconds).
+  if (!cached || now - cached.at > 2000) cached = { at: now, value: serverUpdate().state === 'updating' ? 'update' : null };
+  return cached.value;
+}
+
 export type UpdateRequest = { now?: boolean; channel?: Channel; auto?: boolean };
 
 /** Checks a request body; returns the request or an error text. */
@@ -127,12 +158,7 @@ export function readRequest(body: Record<string, unknown>): UpdateRequest | stri
  * for a run now (the timer would come within 5 minutes anyway).
  */
 export function requestUpdate(r: UpdateRequest, dir = REQUEST_DIR): void {
-  fs.mkdirSync(dir, { recursive: true, mode: 0o750 });
-  const put = (name: string, value: string) => {
-    const tmp = path.join(dir, `.${name}.${process.pid}.tmp`);
-    fs.writeFileSync(tmp, `${value}\n`, { mode: 0o640 });
-    fs.renameSync(tmp, path.join(dir, name));
-  };
+  const put = (name: string, value: string) => writeFileAtomic(path.join(dir, name), `${value}\n`, { mode: 0o640, dirMode: 0o750 });
   if (r.channel) put('channel', r.channel);
   if (r.auto !== undefined) put('auto', r.auto ? 'on' : 'off');
   // Last: the path unit starts the run as soon as `now` appears, and the run reads the other two first.
@@ -151,8 +177,5 @@ export function computerChannel(file = COMPUTER_CHANNEL_FILE): Channel | undefin
 }
 
 export function setComputerChannel(channel: Channel, file = COMPUTER_CHANNEL_FILE): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${channel}\n`);
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, `${channel}\n`);
 }

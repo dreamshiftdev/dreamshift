@@ -12,6 +12,7 @@ import { api, type MeshDevice, type PairedMacRow, type Place } from "./api.ts";
 import { computerLabel } from "./device.ts";
 import { ENV_EVENT, takeEnvironmentsAction } from "./envaction.ts";
 import { usePlaces } from "./Places.tsx";
+import { useAfterUndo } from "./useAfterUndo.ts";
 import { actionsFor, envDevices, fitView, GROUPS, layoutMap, placeSaveBody, removeTarget, zoomAt, type EnvAction, type EnvDevice, type EnvKind, type MapLayout, type View } from "./envmap.ts";
 import { JoinBox, useMeshJoin, useMeshShares, useMeshSsh } from "./Network.tsx";
 import { SetAdvanced } from "./Settings.tsx";
@@ -23,12 +24,13 @@ import { agoText } from "./ago.ts";
 import { ariaKeys } from "./keys.ts";
 import { keyAway, Embedded, Surface } from "./surface.tsx";
 import { useConfirm } from "./ConfirmDialog.tsx";
-import { isTyping, inOverlay } from "./typing.ts";
-import { serverText, useT } from "./i18n.ts";
+import { isTyping, inOverlay, escUsed } from "./typing.ts";
+import { serverText, useT, useTN, plural } from "./i18n.ts";
 import { Badge, Button, Card, CloseX, Dot, IconButton, Kbd, Notice, Skeleton, SkeletonRows } from "./ui.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogOverlay, DialogPortal, DialogTitle } from "./components/ui/dialog.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
+import { MESH_COMMAND } from "./serverinfo.ts";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 
 type Flash = (text: string, opts?: { undo?: boolean }) => void;
@@ -38,6 +40,8 @@ type EnvUiAction = EnvAction | "rename";
 const inElectron = navigator.userAgent.includes("Electron");
 const onPhone = /iPhone|Android/.test(navigator.userAgent);
 const KIND_ICON: Record<EnvKind, () => ReactNode> = { server: () => <I.server />, computer: () => <I.laptop />, phone: () => <I.phone />, ssh: () => <I.console /> };
+/** The one command that sets up a server's Dreamshift network (docs/deploy.md, docs/mesh.md). */
+const MESH_SETUP = MESH_COMMAND;
 const ADD_KEYS: Record<AddKind, string> = { phone: "P", computer: "C", server: "S", ssh: "A" };
 
 export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serverMode, hubName, onPairPhone, placement }: {
@@ -55,8 +59,11 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
   placement?: ReactNode;
 }) {
   const tr = useT();
+  const tn = useTN();
   const admin = amAdmin();
   const { places, reload, setPlaces } = usePlaces();
+  // Z of a place added (the undo table's step): the list reads again.
+  useAfterUndo("places", () => reload(true));
   const [meshDevices, setMeshDevices] = useState<MeshDevice[]>([]);
   const [macs, setMacs] = useState<PairedMacRow[]>([]);
   // The map and the list wait for all three reads (places, network devices, paired computers), so phones and
@@ -219,9 +226,8 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
       const p = places?.find((x) => x.id === d.place) as Place | undefined;
       setPlaces((l) => l?.filter((x) => x.id !== d.place) ?? l);
       const undoPlace = p ? placeSaveBody(p, p.name) : null;
-      if (undoPlace) record(tr("Removed {name}", { name: d.name }), () => api.addPlace(undoPlace).then(() => reload()));
       flash(tr("Removed {name}.", { name: d.name }), { undo: !!undoPlace });
-      api.removePlace(d.place).catch((e) => (setError((e as Error).message), reload()));
+      api.removePlace(d.place, p && undoPlace ? { place: undoPlace, default: p.default } : undefined).catch((e) => (setError((e as Error).message), reload()));
     } else if (what === "server" && d.server) {
       servers.remove(d.server);
       flash(tr("Removed {name}.", { name: d.name }));
@@ -287,6 +293,15 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
         <span className="mrow-fill" />
         <AddMenu can={can} busy={!!joiner.working} onAdd={add} />
       </div>
+      {serverMode && !mesh && (
+        // Without the server's own network nobody can join: Add phone and Add computer are not in the Add menu, and
+        // phones paired before (over Tailscale, gone since TAS-298) no longer reach the server. Say why and how.
+        <Notice tone="warn" inline className="env-no-mesh">
+          {tn("This server has no Dreamshift network yet, so phones and other computers cannot join it, and a phone paired before no longer connects. An admin runs {cmd} once on the server (443/tcp and 3478/udp open from outside); then Add phone and Add computer show here.", {
+            cmd: <code className="mono">{MESH_SETUP}</code>,
+          })}
+        </Notice>
+      )}
       {joiner.join && <JoinBox join={joiner.join} flash={flash} onClose={joiner.close} />}
       {sshForm && <SshForm onClose={() => setSshForm(false)} onAdded={(p) => (reload(), setSshForm(false), p.status.ok ? flash(tr("Added {name}.", { name: p.name })) : setError(`${p.name}: ${p.status.error}`))} />}
       {(error || joiner.error) && (
@@ -375,7 +390,7 @@ function SshForm({ onClose, onAdded }: { onClose: () => void; onAdded: (p: Place
     <div
       className="mgroup env-add-box"
       onKeyDown={(e) => {
-        if (e.key === "Escape") (e.preventDefault(), e.stopPropagation(), onClose());
+        if (e.key === "Escape") (escUsed(e), onClose());
         else if (e.key === "Enter") (e.preventDefault(), void submit());
       }}
     >
@@ -418,7 +433,7 @@ function StateBadge({ d }: { d: EnvDevice }) {
     return (
       <Badge tone="ok">
         <Dot tone="ok" size="sm" pulse />
-        {d.tasks === 1 ? tr("Working · 1 chat") : tr("Working · {n} chats", { n: d.tasks })}
+        {plural("Working · 1 chat", "Working · {n} chats", d.tasks)}
       </Badge>
     );
   if (d.state === "online") return <Badge>{tr("Online")}</Badge>;
@@ -727,7 +742,7 @@ function EnvMap({ devices, sel, onSel, onFull, full = false }: { devices: EnvDev
       const i = sel ? order.indexOf(sel) : -1;
       onSel(order[Math.min(order.length - 1, Math.max(0, i + step))] ?? null);
     } else if (e.key === "Escape" && sel && !full) {
-      e.stopPropagation();
+      escUsed(e);
       onSel(null);
     } else return;
     e.preventDefault();
@@ -789,10 +804,10 @@ function EnvMap({ devices, sel, onSel, onFull, full = false }: { devices: EnvDev
               const d = byId.get(id);
               if (!d) return null;
               const name = d.me ? tr("This device") : d.name;
-              const working = d.tasks === 1 ? tr("Working · 1 chat") : tr("Working · {n} chats", { n: d.tasks });
+              const working = plural("Working · 1 chat", "Working · {n} chats", d.tasks);
               const sub = d.me ? (d.netName ?? (d.name !== name ? d.name : "")) : d.state === "working" ? working : d.state === "online" ? tr("Online") : tr("Offline");
               const visibleSub = !wide && !d.me && d.state === "working"
-                ? (d.tasks === 1 ? tr("1 chat") : tr("{n} chats", { n: d.tasks }))
+                ? plural("1 chat", "{n} chats", d.tasks)
                 : sub;
               return (
                 <Card
@@ -839,8 +854,7 @@ function FullMap({ onClose, children }: { onClose: () => void; children: ReactNo
         tabIndex={-1}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !inOverlay(e.nativeEvent)) {
-            e.preventDefault();
-            e.stopPropagation();
+            escUsed(e);
             onClose();
           }
         }}
@@ -899,7 +913,7 @@ function EnvAdvanced({ flash, mesh, hubName }: { flash: Flash; mesh: boolean; hu
       {mesh && ssh && (
         <>
           <div className="mgroup-head env-ghead" data-tip={tr("Reaches this server's SSH port through the desktop app while it is open; your SSH key still decides access")}>
-            {tr("SSH over the Taskdesk network")}
+            {tr("SSH over the Dreamshift network")}
           </div>
           <div className="env-row link">
             <span className="env-tile"><I.console /></span>

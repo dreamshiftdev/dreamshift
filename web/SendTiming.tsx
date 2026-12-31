@@ -3,19 +3,21 @@
 // "Sending… Undo (Z)" toast with its countdown, the Send later picker (⌘⇧↵), the "Remind me" control (⇧H, ⌘⇧H while
 // typing), a conversation's "Scheduled for …" line, the Scheduled view and the undo window's row in Settings.
 // The rules are pure in sendlater.ts. Styles: css/inbox-send.css.
-import { ariaKeys } from "./keys.ts";
+import { escUsed, isTyping, ownEnter } from "./typing.ts";
+import { ariaKeys, numberKey } from "./keys.ts";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api.ts";
 import { Badge, Button, IconButton, Kbd, Menu, Segmented } from "./ui.tsx";
 import { I } from "./icons.tsx";
-import { t, useT, whenAt } from "./i18n.ts";
+import { t, uiLocale, useT, whenAt } from "./i18n.ts";
 import { history, record, recordCant, undoable, type UndoStep } from "./undo.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
 import { remindAtOf, suggestWhen } from "./when.ts";
-import { attemptKey, cancelInFlight, endAttempt, isNetworkError, UNDO_DEFAULT } from "./sendlater.ts";
+import { attemptKey, cancelInFlight, endAttempt, isNetworkError, restoreOnScheduleUndo, UNDO_DEFAULT } from "./sendlater.ts";
 import { SetRow } from "./Settings.tsx";
-import { failedList, localZone, REMIND_PRESETS, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, waitingFollowUp, type FollowUp, type OutBody, type OutItem, type OutKind, type Remind, type UndoSeconds } from "./sendlater.ts";
+import { failedList, localZone, REMIND_PRESETS, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, mailSnapshotOf, replySnapshotOf, waitingFollowUp, type FollowUp, type OutBody, type OutItem, type OutKind, type Remind, type ReplySnapshot, type UndoSeconds } from "./sendlater.ts";
+import type { MailDraft } from "./mailcompose.ts";
 import { channelName, type InboxSource, type InboxThread } from "./inbox-rules.ts";
 import { InboxListSkeleton } from "./skeletons.tsx";
 
@@ -75,7 +77,7 @@ const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math
 // ---- Sending ----
 
 /** What the compose looked like at Send (the page's own state), so Undo puts it back exactly. */
-export type Snapshot = Record<string, unknown>;
+export type Snapshot = ReplySnapshot | MailDraft;
 type SnapEntry = { item?: OutItem; snap?: Snapshot; kind: OutKind; thread?: string; source?: string; body: OutBody };
 const snaps = new Map<string, SnapEntry>();
 /** POST /api/inbox/outbox requests still in flight, keyed by the send's idempotency key. */
@@ -88,7 +90,7 @@ export function setRestoreThreadHook(fn: ((thread: string) => void) | null) {
   onRestoreThread = fn;
 }
 /** The restore waiting for its conversation to open (`takeRestore`). */
-const restores = new Map<string, { body: OutBody; snap?: Snapshot }>();
+const restores = new Map<string, { body: OutBody; snap: ReplySnapshot }>();
 export const takeRestore = (thread: string) => {
   const r = restores.get(thread);
   restores.delete(thread);
@@ -98,24 +100,22 @@ export const takeRestore = (thread: string) => {
 let openThread: ((id: string) => void) | null = null;
 
 /** The text of a cancelled or failed send back where it was written: its conversation's compose, or New mail. */
-function giveBackEntry(entry: Pick<SnapEntry, "kind" | "thread" | "source" | "body" | "snap">) {
+function giveBackEntry(entry: Pick<SnapEntry, "kind" | "thread" | "source" | "body" | "snap"> & { remind?: Remind }) {
   if (entry.kind === "reply" && entry.thread) {
     onRestoreThread?.(entry.thread);
-    restores.set(entry.thread, { body: entry.body, snap: entry.snap });
+    restores.set(entry.thread, { body: entry.body, snap: entry.snap && "compose" in entry.snap ? entry.snap : replySnapshotOf(entry) });
     openThread?.(entry.thread);
     window.dispatchEvent(new CustomEvent(INBOX_RESTORE, { detail: entry.thread }));
     return;
   }
-  const b = entry.body;
-  const draft = entry.snap ?? { source: entry.source, to: b.to ?? "", cc: b.cc ?? "", bcc: b.bcc ?? "", subject: b.subject ?? "", text: b.text ?? "", extra: !!(b.cc || b.bcc) };
   try {
-    localStorage.setItem("inbox:compose", JSON.stringify(draft));
+    localStorage.setItem("inbox:compose", JSON.stringify(entry.snap ?? mailSnapshotOf(entry)));
   } catch {}
   window.dispatchEvent(new Event(INBOX_COMPOSE));
 }
 
 function giveBack(item: OutItem) {
-  giveBackEntry({ kind: item.kind, thread: item.thread, source: item.source, body: item.body, snap: snaps.get(item.id)?.snap });
+  giveBackEntry({ ...item, snap: snaps.get(item.id)?.snap });
 }
 
 /** Undo of a send in its undo window: cancels the held send on the service, then restores the compose. Still in flight: cancelled by its key at once (`cancelInFlight`). */
@@ -140,7 +140,7 @@ async function undoHeld(id: string) {
  * optional "remind me". Shows the sending toast optimistically on frame 0 and runs the request in the background so
  * Send feels instant. On failure before the send is held, restores the compose and rejects.
  */
-export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string; source?: string; body: OutBody; sendAt?: number; remind?: Remind | null; what: string; snapshot?: Snapshot; key?: string; scope?: string }): Promise<{ item: OutItem; thread?: InboxThread }> {
+export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string; source?: string; body: OutBody; sendAt?: number; remind?: Remind | null; what: string; snapshot: Snapshot; key?: string; scope?: string }): Promise<{ item: OutItem; thread?: InboxThread }> {
   const request = {
     kind: o.kind,
     ...(o.thread ? { thread: o.thread } : {}),
@@ -208,14 +208,14 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
 }
 
 /** Cancel (or Edit: its text back into the compose) of a send later. Z brings it back (`restore`). */
-export function cancelHeld(item: OutItem, edit: boolean, quietly = false): Promise<unknown> {
+export function cancelHeld(item: OutItem, edit: boolean, undoSchedule = false): Promise<unknown> {
   const run = () =>
     api.inboxOutCancel(item.id).then((r) => {
-      if (edit) giveBack(r.item);
+      if (edit || (undoSchedule && restoreOnScheduleUndo(r.item, () => localStorage.getItem("inbox:compose")))) giveBack(r.item);
       loadOutbox();
       return r;
     });
-  if (quietly) return run();
+  if (undoSchedule) return run();
   return undoable(edit ? t("Took the scheduled send back to edit it") : t("Cancelled a scheduled send"), run, () => api.inboxOutRestore(item.id).then(() => loadOutbox()));
 }
 
@@ -306,7 +306,7 @@ export function TimePicker({ remind = false, onPick, onClose }: { remind?: boole
     const text = q.trim().toLowerCase();
     const out: Row[] = [];
     if (text) {
-      for (const [i, s] of suggestWhen(text, now).entries()) out.push({ key: `w${i}`, label: s.label, hint: whenAt(s.at, now), run: () => onPick({ at: s.at }) });
+      for (const [i, s] of suggestWhen(text, now, 8, tr, uiLocale()).entries()) out.push({ key: `w${i}`, label: s.label, hint: whenAt(s.at, now), run: () => onPick({ at: s.at }) });
       // What suggestWhen does not list ("+3d", an exact date-time): the same reading as a card's reminder.
       const exact = remindAtOf(text, now);
       if (exact && !out.some((r) => r.hint === whenAt(exact, now))) out.unshift({ key: "exact", label: q.trim(), hint: whenAt(exact, now), run: () => onPick({ at: exact }) });
@@ -321,7 +321,7 @@ export function TimePicker({ remind = false, onPick, onClose }: { remind?: boole
   useEffect(() => input.current?.focus(), []);
   const onKey = (e: React.KeyboardEvent) => {
     const take = () => (e.preventDefault(), e.stopPropagation());
-    if (e.key === "Escape") return take(), q ? setQ("") : onClose();
+    if (e.key === "Escape") return escUsed(e), q ? setQ("") : onClose();
     if (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) return take(), setActive(rows.length ? (sel + 1) % rows.length : 0);
     if (e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) return take(), setActive(rows.length ? (sel - 1 + rows.length) % rows.length : 0);
     if (e.key === "Enter") return take(), rows[sel]?.run();
@@ -389,11 +389,12 @@ export function RemindControl({ value, onChange, open, setOpen, keyHint }: { val
     setAct(0);
     const on = (e: KeyboardEvent) => {
       const take = () => (e.preventDefault(), e.stopImmediatePropagation());
-      if (e.key === "Escape") return take(), setOpen(false);
+      if (e.key === "Escape") return escUsed(e), setOpen(false);
       if (e.key === "ArrowDown" || e.key === "j") return take(), setAct((a) => (a + 1) % choices.length);
       if (e.key === "ArrowUp" || e.key === "k") return take(), setAct((a) => (a - 1 + choices.length) % choices.length);
       if (e.key === "Enter") return take(), setAct((a) => (choices[a]?.run(), a));
-      if (/^[1-9]$/.test(e.key) && choices[Number(e.key) - 1]) return take(), choices[Number(e.key) - 1].run();
+      const n = numberKey(e);
+      if (n && choices[n - 1]) return take(), choices[n - 1].run();
     };
     const away = (e: MouseEvent) => !menu.current?.contains(e.target as Node) && setOpen(false);
     window.addEventListener("keydown", on, true);
@@ -505,7 +506,7 @@ export function ScheduledView({ sources, threads, onOpen, flash, badge }: { sour
   );
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim") || /^(INPUT|TEXTAREA)$/.test((document.activeElement as HTMLElement | null)?.tagName ?? "")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || ownEnter(e) || document.querySelector(".scrim") || isTyping(e)) return;
       const take = () => (e.preventDefault(), e.stopPropagation());
       const it = rows[sel];
       if (e.key === "j" || e.key === "ArrowDown") return take(), setCur(Math.min(rows.length - 1, sel + 1));

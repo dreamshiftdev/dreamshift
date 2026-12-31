@@ -8,7 +8,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 dest="$HOME/.local/share/taskdesk-merge-queue"
 unit="$HOME/.config/systemd/user/taskdesk-merge-queue.service"
-repo="${MERGE_QUEUE_REPO:-taskdeskdev/taskdesk}"
+repo="${MERGE_QUEUE_REPO:-dreamshiftdev/dreamshift}"
 trunk="${MERGE_QUEUE_TRUNK:-master}"
 
 if [ "${1:-}" = --off ]; then
@@ -24,6 +24,7 @@ gh auth status >/dev/null 2>&1 || { echo "gh is not signed in for $USER" >&2; ex
 
 install -d "$dest" "$(dirname "$unit")"
 install -m 0755 "$here/merge-queue.mjs" "$dest/merge-queue.mjs"
+install -m 0644 "$here/pr-limit.mjs" "$dest/pr-limit.mjs"
 git -C "$here" rev-parse HEAD >"$dest/installed-from" 2>/dev/null || true
 
 for l in "queue|0e8a16|Ready: the merge queue merges it into $trunk" \

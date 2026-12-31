@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { endProcess } from '../kit/lib/endprocess.cjs'
 
 const CANDIDATES = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/opt/google/chrome/chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
 
@@ -30,10 +31,9 @@ export async function launch({ chrome = findChrome() } = {}) {
   })
   const browser = await connect(wsUrl)
   const close = async () => {
-    const gone = new Promise(r => (proc.exitCode !== null ? r() : proc.once('exit', r)))
+    // Browser.close asks Chrome to quit; one that does not in 5 s gets SIGKILL.
     try { await browser.send('Browser.close') } catch {}
-    await Promise.race([gone, new Promise(r => setTimeout(r, 5000))])
-    if (proc.exitCode === null) proc.kill('SIGKILL')
+    await endProcess(proc, { graceMs: 5000, asked: true })
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
   return { browser, close }
@@ -111,6 +111,14 @@ export async function newPage(browser, { width = 1280, height = 900, scale = 1, 
       await s('DOM.setFileInputFiles', { nodeId, files })
     },
     async addScript(source) { await s('Runtime.evaluate', { expression: source }) },
+    /** Chrome's counters for this page (Performance.getMetrics): ScriptDuration, TaskDuration … in seconds. */
+    async metrics() {
+      await s('Performance.enable')
+      const { metrics } = await s('Performance.getMetrics')
+      return Object.fromEntries(metrics.map(m => [m.name, m.value]))
+    },
+    /** Runs `source` in every new document of this page before its own scripts (e.g. a React DevTools hook). */
+    async onNewDocument(source) { await s('Page.addScriptToEvaluateOnNewDocument', { source }) },
     async screenshot(file, { full = false } = {}) {
       let clip
       if (full) {

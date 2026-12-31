@@ -38,11 +38,43 @@ test('a learned key is never hinted again', () => {
   assert.equal(readState(s).per.archive?.used, LIMITS.learned);
 });
 
+test("a card's number key counts on AZERTY too, where the 1 key types &", () => {
+  const s = mem();
+  for (let i = 0; i < LIMITS.learned; i++) onKey(s, key('&', { code: 'Digit1' }));
+  assert.equal(onMouse(s, 'option', 0), false);
+});
+
 test('keys with a modifier do not count for a plain-key hint', () => {
   const s = mem();
   onKey(s, key('e', { metaKey: true }));
   const st = readState(s);
   assert.equal(st.per.archive, undefined);
+});
+
+test('a shifted letter is another action, not the hint key', () => {
+  const s = mem();
+  for (let i = 0; i < LIMITS.learned; i++) {
+    onKey(s, key('A', { shiftKey: true }));
+    onKey(s, key('E', { shiftKey: true }));
+    onKey(s, key('X', { shiftKey: true }));
+  }
+  const st = readState(s);
+  assert.equal(st.per.quote, undefined);
+  assert.equal(st.per.archive, undefined);
+  assert.equal(st.per.stop, undefined);
+  assert.equal(onMouse(s, 'quote', 0), true);
+});
+
+test('a shifted arrow or a modified ? is another action, not the hint key', () => {
+  const s = mem();
+  for (let i = 0; i < LIMITS.learned; i++) {
+    onKey(s, key('ArrowRight', { shiftKey: true }));
+    onKey(s, key('?', { metaKey: true }));
+  }
+  const st = readState(s);
+  assert.equal(st.per.next, undefined);
+  assert.equal(st.per.help, undefined);
+  assert.equal(onMouse(s, 'next', 0), true);
 });
 
 test('off on this device: no hints', () => {
@@ -64,7 +96,7 @@ test('broken storage never throws', () => {
 test('every hint has its buttons in the UI', async () => {
   const fs = await import('node:fs');
   const read = (f: string) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
-  const all = ['App.tsx', 'AccountRow.tsx', 'Chat.tsx', 'Dock.tsx', 'Toast.tsx', 'Voice.tsx'].map(read).join('\n');
+  const all = ['App.tsx', 'SideChrome.tsx', 'AccountRow.tsx', 'Chat.tsx', 'Dock.tsx', 'Toast.tsx', 'Voice.tsx'].map(read).join('\n');
   const used = [...all.matchAll(/data-hint=(?:"(\w+)"|\{[^}]*"(\w+)"[^}]*\})/g)].map((m) => m[1] ?? m[2]);
   for (const id of Object.keys(HINTS)) assert.ok(used.includes(id), `no button with data-hint="${id}"`);
   for (const id of used) assert.ok(isHintId(id), `unknown data-hint "${id}"`);

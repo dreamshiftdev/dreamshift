@@ -5,7 +5,7 @@ package dev.taskdesk.mobile
  * page (Profile, Sessions, To-dos (Import to-dos inside it), Notifications, Voice, App, Keybindings, AI providers, Memory, Connectors, GitHub, Passwords and keys (Keys inside it), Agent
  * browser, Messenger apps, Webhooks, Your computer, Environments, Maintenance, AI cost, Team) their group
  * titles and row labels in order. web/settings.cases.json
- * is the spec (the same Settings on web, iPhone and Android; web/settingstree.ts and ios/Taskdesk/SettingsTree.swift keep
+ * is the spec (the same Settings on web, iPhone and Android; web/settingstree.ts and ios/Dreamshift/SettingsTree.swift keep
  * their own list); SettingsTreeTest checks this one against the spec's "android" entries. The screens read their headers
  * and labels from here (ui/SettingsScreen.kt walks `groups` and `sectionsIn`, the pages take `Profile.NAME`, …), so a
  * change in the spec fails the test until the app follows. Labels are English tr() keys, translated where they show.
@@ -56,7 +56,8 @@ object SettingsTree {
     )
 
     /** Page ids of sections that were split or merged by domain (deep links, notifications, saved pages): the page that
-     *  has their rows now (Network's blocks are on Environments). Kept until 2027-06-30 (the web's MOVED in web/App.tsx). */
+     *  has their rows now (Network's blocks are on Environments). Kept as long as the web's MOVED in web/App.tsx. */
+    // COMPAT-UNTIL 2027-07-01: old section ids in links of older servers, notifications and saved pages
     val moved = mapOf("general" to "places", "features" to "app", "phone" to "places", "network" to "places")
 
     fun section(id: String): Section = sections.first { it.id == (moved[id] ?: id) }
@@ -305,6 +306,8 @@ object SettingsTree {
         const val COMPUTER_USE = "Computer use"
         const val IMPORT = "Import from your computer"
         const val CLOSING = "Closing your computer? Move its chats here first"
+        const val KEEP_AWAKE = "Keep awake"
+        const val KEEP_AWAKE_ROW = "Keep the computer awake while chats work"
         const val SECURITY = "Security"
         const val RUN_WITHOUT_ASKING = "Run on my computer without asking"
         const val APPROVE_FIRST = "Approve commands first"
@@ -315,6 +318,7 @@ object SettingsTree {
         const val HISTORY = "Command history"
         val groups = listOf(
             Group("", listOf(COMPUTER_USE, IMPORT, CLOSING)),
+            Group(KEEP_AWAKE, listOf(KEEP_AWAKE_ROW)),
             Group(SECURITY, listOf(RUN_WITHOUT_ASKING, APPROVE_FIRST, APPROVAL_LASTS)),
             Group(ASKS, emptyList()),
             Group(ACCESS_NOW, emptyList()),

@@ -50,6 +50,7 @@ data class VaultAccount(val id: String, val provider: String, val email: String,
 @Serializable
 data class VaultCall(val at: Double = 0.0, val tool: String? = null, val path: String? = null, val status: JsonElement? = null) {
     val name: String get() = tool ?: path ?: "?"
+    // COMPAT-UNTIL 2027-07-12: older servers that send an HTTP status number
     /** Lenient: an older server sends an HTTP status number. */
     val state: String get() {
         val s = status as? JsonPrimitive ?: return "ok"
@@ -150,13 +151,16 @@ data class MacPage(
         val since: Double? = null,
         /** Its display name (`label` on the wire): the only name shown. */
         @SerialName("label") val displayName: String? = null,
+        /** Its Dreamshift version, while it is online (Settings › Maintenance › Your computers). */
+        val version: String? = null,
     ) {
+        @Serializable data class Awake(val on: Boolean = true, val ready: Boolean = true)
         /** `update`: the step of an update of its own install that runs there (server/computerupdate.ts); `available`: a
          *  newer version of its channel is out (null: it cannot say). */
-        @Serializable data class Info(val caps: List<String>? = null, val channel: String? = null, val update: dev.taskdesk.mobile.UpdateFeed? = null, val available: Boolean? = null, val cpuPct: Double? = null)
+        @Serializable data class Info(val caps: List<String>? = null, val channel: String? = null, val update: dev.taskdesk.mobile.UpdateFeed? = null, val available: Boolean? = null, val cpuPct: Double? = null, val awake: Awake? = null)
         val label: String get() = dev.taskdesk.mobile.ComputerName.label(displayName, host, hostName, name)
-        /** Update settings › Your computers: only a connected computer whose Dreamshift knows the call. */
-        val canSwitchChannel: Boolean get() = online == true && info?.caps?.contains("update-channel") == true
+        /** Your computer › Keep awake: only a connected computer whose Dreamshift knows the call. */
+        val canSwitchAwake: Boolean get() = online == true && info?.caps?.contains("awake") == true
         /** Your computers › Update now: a connected computer whose Dreamshift updates itself from here. */
         val canUpdate: Boolean get() = online == true && info?.caps?.contains("update-now") == true
     }
@@ -264,7 +268,7 @@ data class LoginGrant(
 @Serializable data class LoginVaultInfo(val slug: String, val name: String, val account: String? = null, val tier: String = "", val manager: String? = null, val items: Int? = null, val indexedAt: Double? = null, val sealedTo: String? = null)
 @Serializable data class LoginKeyInfo(val publicKey: String, val code: String = "")
 /** A computer set up for passwords: `platform` mac, windows or linux and `presence` touchid, hello or dialog (how it asks,
- *  [ComputerCheck]). Older servers send neither: a Mac with Touch ID. */
+ *  [ComputerCheck]). Older servers send neither: a Mac with Touch ID. COMPAT-UNTIL 2027-07-12: older servers without platform and presence */
 @Serializable data class LoginMacInfo(val publicKey: String, val host: String = "", val label: String? = null, val code: String = "", val platform: String? = null, val presence: String? = null)
 
 /** How a computer approves, for the texts (ios ComputerCheck): Touch ID on a Mac, Windows Hello or the desktop app's
@@ -295,6 +299,7 @@ data class LoginsPage(
     val minutes: Int = 120,
     val key: LoginKeyInfo? = null,
     val mac: LoginMacInfo? = null,
+    // COMPAT-UNTIL 2027-07-12: older servers that send only `mac`
     /** Every computer set up for passwords (several Macs, PCs, Linux desktops); older servers send only `mac`. */
     val computers: List<LoginMacInfo>? = null,
     val macToAdd: LoginMacToAdd? = null,
@@ -304,6 +309,9 @@ data class LoginsPage(
     /** This phone's keep copy of each Dreamshift vault the linked computer has none of yet: sealed to the computer here,
      *  so both devices show and open the same vaults (server/pwstore.ts macKeepNeeds). */
     val macKeep: Map<String, Sealed?>? = null,
+    /** The approvals whose opened connector sign-in this phone keeps for a refresh later (server connseal.ts
+     *  mintHolds): MintHolder drops everything else it holds. null from a server before it sent the list. */
+    val hold: List<String>? = null,
     val vaults: List<LoginVaultInfo> = emptyList(),
     val grants: List<LoginGrant> = emptyList(),
     val fills: List<LoginFill>? = null,

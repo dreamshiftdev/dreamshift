@@ -8,6 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { BIN, CACHE_DIR, CONFIG_DIR, HOME, KIT, tryRun } from './util.mjs'
+import { writeFileAtomic } from './writeatomic.cjs'
 
 const OLD = 'claude-kit'
 const OLD_ENV = 'CLAUDE_KIT_'
@@ -34,6 +35,7 @@ const MAC = process.platform === 'darwin'
  *  then); a later start with the Keychain moves them only while something of the old layout is left (needsMigration). */
 const KEYCHAIN = MAC && process.env.TASKDESK_KIT_SECRETS !== 'file'
 /** The old names keep working until this day (a few releases); then `ensureCompat` takes them away again. */
+// COMPAT-UNTIL 2027-07-01: the old claude-kit names (config link, command shim) for people's own scripts
 export const COMPAT_UNTIL = '2027-06-30'
 const SHIM_MARK = 'taskdesk-compat-shim'
 
@@ -49,7 +51,10 @@ const exists = p => {
 /** ~/.config/claude-kit as our compat link to today's folder (not an old folder of its own). */
 const isCompatDir = (p = OLD_DIR) => {
   try {
-    return fs.lstatSync(p).isSymbolicLink() && path.resolve(path.dirname(p), fs.readlinkSync(p)) === path.resolve(CONFIG_DIR)
+    if (!fs.lstatSync(p).isSymbolicLink()) return false
+    if (path.resolve(path.dirname(p), fs.readlinkSync(p)) === path.resolve(CONFIG_DIR)) return true
+    // After the Dreamshift move it points at ~/.config/taskdesk, itself a link to ~/.config/dreamshift: same folder.
+    return fs.realpathSync(p) === fs.realpathSync(CONFIG_DIR)
   } catch {
     return false
   }
@@ -69,7 +74,7 @@ export function shimText(bin = BIN, until = COMPAT_UNTIL) {
   const q = `'${bin.replace(/'/g, `'\\''`)}'`
   return `#!/bin/sh
 # ${SHIM_MARK}: the command is called taskdesk now (renamed from ${OLD}). This shim keeps old scripts working
-# until ${until}; after that Taskdesk removes it. Change your scripts to call taskdesk.
+# until ${until}; after that Dreamshift removes it. Change your scripts to call taskdesk.
 d=$(dirname "$0")
 if [ -x "$d/taskdesk" ]; then exec "$d/taskdesk" "$@"; fi
 if command -v taskdesk >/dev/null 2>&1; then exec taskdesk "$@"; fi
@@ -96,11 +101,15 @@ export function ensureCompat(now = new Date(), until = COMPAT_UNTIL) {
     }
     return done
   }
+  // The shim only where the old command could be in someone's scripts: an install that puts the command on the PATH
+  // (install.sh's ~/.local/bin/taskdesk, as every claude-kit install had) or an old folder not moved yet. A desktop app
+  // install has neither, never had claude-kit, and its shim would only run a command it does not have (#5760).
+  const oldCommand = exists(path.join(HOME, '.local', 'bin', 'taskdesk')) || (exists(OLD_DIR) && !isCompatDir())
   if (!exists(OLD_DIR) && exists(CONFIG_DIR)) {
     fs.symlinkSync(CONFIG_DIR, OLD_DIR)
     done.push(`${OLD_DIR} → ${CONFIG_DIR} (old name kept as a link until ${until})`)
   }
-  if (!exists(OLD_BIN)) {
+  if (oldCommand && !exists(OLD_BIN)) {
     fs.mkdirSync(path.dirname(OLD_BIN), { recursive: true })
     fs.writeFileSync(OLD_BIN, shimText(), { mode: 0o755 })
     done.push(`${OLD_BIN} runs taskdesk (old name kept until ${until})`)
@@ -150,10 +159,7 @@ function rewriteFile(file, kitDir, command = false) {
   }
   const next = command ? text.split(OLD).join('taskdesk') : rewriteText(text, kitDir)
   if (next === text) return false
-  const mode = fs.statSync(file).mode & 0o777
-  const tmp = `${file}.taskdesk.tmp`
-  fs.writeFileSync(tmp, next, { mode })
-  fs.renameSync(tmp, file)
+  writeFileAtomic(file, next)
   return true
 }
 
@@ -208,8 +214,7 @@ function migrateStores(done) {
     }
     const next = renameStore(all)
     if (JSON.stringify(next) === JSON.stringify(all)) continue
-    fs.writeFileSync(`${file}.taskdesk.tmp`, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
-    fs.renameSync(`${file}.taskdesk.tmp`, file)
+    writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
     done.push(`${f}: key services renamed`)
   }
   const checks = path.join(CONFIG_DIR, 'secret-checks.json')

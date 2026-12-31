@@ -35,7 +35,7 @@ export type RunAsMode = 'claude' | 'agy' | 'codex' | 'pty' | 'dev' | 'kit' | 'gi
  *  wrapper's --account). */
 /** `engine`: the agent in an incognito box (mode incognito; the wrapper's --engine, wrapperHasIncognitoEngines): claude
  *  (default), agy, codex or acp-<id>; `account` there only with agy. */
-export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string; relay?: boolean; tmp?: string | null; account?: string; sharedFrom?: string; engine?: IncognitoEngine };
+export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string; relay?: boolean; tmp?: string | null; account?: string; sharedFrom?: string; noCopy?: boolean; engine?: IncognitoEngine };
 /** An agent an incognito box can run. */
 export type IncognitoEngine = 'claude' | 'agy' | 'codex' | `acp-${string}`;
 /** An account id the wrapper takes (`--account`). */
@@ -102,12 +102,20 @@ function wrapperKnows(file: string, mark: string): boolean {
   }
 }
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before --tmp
 /** The wrapper on this server knows `--tmp` (an older one refuses it: then every unit keeps a fresh private /tmp). */
 export const wrapperHasTaskTmp = (file = wrapperPath()) => wrapperKnows(file, '--tmp)');
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before --no-copy
+/** The wrapper on this server removes an old copy of a shared Codex sign-in on brokered starts (`--no-copy`,
+ *  codextokens.ts); an older one does not know the flag, so the token broker stays off there. */
+export const wrapperHasCodexNoCopy = (file = wrapperPath()) => wrapperKnows(file, '--no-copy)');
+
+// COMPAT-UNTIL 2027-07-06: root wrappers before --env TZ
 /** The wrapper on this server takes `--env TZ` (#2864; an older one refuses the key: then sessions keep its zone). */
 export const wrapperHasTz = (file = wrapperPath()) => wrapperKnows(file, 'valid_tz');
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before --env BASH_ENV
 /** The wrapper on this server takes `--env BASH_ENV` with the kit's heavy-env (an older one refuses the key). */
 export const wrapperHasHeavyEnv = (file = wrapperPath()) => wrapperKnows(file, 'kit/bin/heavy-env');
 /** The one BASH_ENV the wrapper passes (same path as heavy.ts HEAVY_ENV; the wrapper checks it too). */
@@ -132,6 +140,7 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   const accountOk = ['codex', 'agy', 'pty'].includes(mode) || (mode === 'incognito' && engine === 'agy');
   if (opts.account !== undefined && (!accountOk || !(ACCOUNT_ID.test(opts.account) || (mode === 'codex' && SHARED_CODEX_HOME.test(opts.account))))) throw new Error(`runAs: bad account ${opts.account} for mode ${mode}`);
   if (opts.sharedFrom !== undefined && (!(mode === 'codex' || mode === 'agy' || mode.startsWith('acp-')) || !USER.test(opts.sharedFrom))) throw new Error(`runAs: bad sharedFrom ${opts.sharedFrom} for mode ${mode}`);
+  if (opts.noCopy && (mode !== 'codex' || !opts.account?.startsWith('shared-') || !!opts.sharedFrom)) throw new Error('runAs: noCopy needs a shared Codex account without sharedFrom');
   const envArgs: string[] = [];
   for (const [k, v] of Object.entries(opts.env ?? {})) {
     if (SECRET_KEY.has(k) || SECRET_LIKE.test(k)) throw new Error(`runAs: ${k} is a secret: pass it in opts.secrets`);
@@ -157,6 +166,7 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   if (tmp && wrapperHasTaskTmp()) args.push('--tmp', tmp);
   if (opts.account) args.push('--account', opts.account);
   if (opts.sharedFrom) args.push('--shared-from', opts.sharedFrom);
+  if (opts.noCopy) args.push('--no-copy');
   args.push('--', ...argv);
   return { file: sudoPath(), args, unit, stdinPrefix: lines.join('') };
 }
@@ -261,6 +271,7 @@ export function unitActive(unit: string): Promise<boolean> {
   });
 }
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before the incognito modes
 /** The wrapper on this server knows the incognito modes (an older one refuses them). */
 export function wrapperHasIncognito(file = wrapperPath()): boolean {
   try {
@@ -270,6 +281,7 @@ export function wrapperHasIncognito(file = wrapperPath()): boolean {
   }
 }
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before --engine in the incognito box
 /** The wrapper's incognito box runs other agents too (`--engine`; an older one only Claude Code). */
 export function wrapperHasIncognitoEngines(file = wrapperPath()): boolean {
   try {
@@ -279,6 +291,7 @@ export function wrapperHasIncognitoEngines(file = wrapperPath()): boolean {
   }
 }
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before Codex and agy under the relay
 /** The wrapper also runs Codex and agy under the relay (an older one has --relay only for mode claude). */
 /** The wrapper also runs ACP agents (modes acp-*) under the relay: their turns outlive a restart of the service. */
 export function wrapperHasAcpRelay(file = wrapperPath(), relay = relayPath()): boolean {
@@ -297,6 +310,7 @@ export function wrapperHasEngineRelay(file = wrapperPath(), relay = relayPath())
   }
 }
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before agent API keys
 /** The wrapper takes an agent's own API key as a secret in the modes agy and acp-* (an older one refuses it, and the
  *  agent would not start at all): only then does a shared server offer and pass agent keys. */
 export function wrapperHasAgentKeys(file = wrapperPath()): boolean {
@@ -307,6 +321,7 @@ export function wrapperHasAgentKeys(file = wrapperPath()): boolean {
   }
 }
 
+// COMPAT-UNTIL 2027-07-06: root wrappers before --account
 /** The wrapper runs another sign-in of Codex or Antigravity (`--account`; an older one refuses the option). */
 export function wrapperHasAccounts(file = wrapperPath()): boolean {
   try {

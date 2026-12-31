@@ -15,13 +15,15 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import dreamshiftPaths from './dreamshift-paths.cjs'
+import { writeFileAtomic } from './writeatomic.cjs'
 
 /** The /usr/bin stubs Dreamshift or the kit calls on its own (at start or in the background). Only git today: none of
  *  Apple's other stubs (python3, make, clang, xcrun) runs at start; agents that call those do so in a task. */
 export const SHIMMED = ['git']
 
-/** Where the wrappers go: <data>/bin-shims (TASKDESK_DATA, else ~/.taskdesk). */
-export const shimDir = (dataDir = process.env.TASKDESK_DATA || path.join(os.homedir(), '.taskdesk')) => path.join(dataDir, 'bin-shims')
+/** Where the wrappers go: <data>/bin-shims (TASKDESK_DATA, else ~/.dreamshift or ~/.taskdesk). */
+export const shimDir = (dataDir = process.env.TASKDESK_DATA || dreamshiftPaths.homeDataDir(os.homedir())) => path.join(dataDir, 'bin-shims')
 
 /** The one line the wrapper prints while the tools are missing. */
 export const missingLine = name => `${name} is not available yet: Apple's Command Line Tools are not installed (Dreamshift's setup can install them)`
@@ -67,11 +69,8 @@ export function writeShims(dir, names = SHIMMED) {
     try {
       have = fs.readFileSync(file, 'utf8')
     } catch {}
-    if (have !== want) {
-      fs.writeFileSync(`${file}.tmp`, want, { mode: 0o755 })
-      fs.renameSync(`${file}.tmp`, file)
-    }
-    fs.chmodSync(file, 0o755)
+    if (have !== want) writeFileAtomic(file, want, { mode: 0o755 })
+    else fs.chmodSync(file, 0o755)
   }
 }
 

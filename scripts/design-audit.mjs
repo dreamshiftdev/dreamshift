@@ -31,6 +31,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { endProcess } from '../kit/lib/endprocess.cjs'
 import { launch, newPage } from './headless.mjs'
 import { comparePng } from './pngdiff.mjs'
 
@@ -279,7 +280,7 @@ export function seedDemoTasks(data, now = Date.now()) {
 const freePort = () => new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)) }) })
 
 /** A throwaway Dreamshift on the built UI. Returns { url, stop }. */
-export async function startTaskdesk() {
+export async function startDreamshift() {
   if (!fs.existsSync(path.join(ROOT, 'dist/index.html'))) throw new Error('No built UI: run pnpm build first.')
   const port = await freePort()
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-audit-'))
@@ -307,10 +308,7 @@ export async function startTaskdesk() {
   await call('/api/settings', { name: 'Alex' })
   await call('/api/onboarding', { action: 'finish', then: 'none' })
   const stop = async () => {
-    const gone = new Promise(r => (proc.exitCode !== null ? r() : proc.once('exit', r)))
-    proc.kill('SIGTERM')
-    await Promise.race([gone, new Promise(r => setTimeout(r, 5000))])
-    if (proc.exitCode === null) proc.kill('SIGKILL')
+    await endProcess(proc, { graceMs: 5000 })
     fs.rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
   return { url, stop, log: () => log }
@@ -320,7 +318,7 @@ export async function startTaskdesk() {
 export async function runAudit({ only = null, shots = null } = {}) {
   const axe = fs.readFileSync(path.join(ROOT, 'node_modules/axe-core/axe.min.js'), 'utf8')
   const names = tokenNames()
-  const td = await startTaskdesk()
+  const td = await startDreamshift()
   const { browser, close } = await launch()
   const findings = [], files = []
   try {

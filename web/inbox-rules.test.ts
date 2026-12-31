@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answeredMessage, avatarHue, channelLogo, firstMessages, focusDm, foldThread, initials, isSlackDm, mailReplyFields, readable, type ShownMessage } from "./inbox-rules.ts";
+import { readFileSync } from "node:fs";
+import { answeredMessage, avatarHue, channelLogo, firstMessages, focusDm, foldThread, initials, isSlackDm, mailReplyFields, previewText, readable, type ShownMessage } from "./inbox-rules.ts";
 
 test("channelLogo: brand logos, mail by connector or address", () => {
   assert.equal(channelLogo("slack"), "slack");
@@ -16,6 +17,13 @@ test("initials and a steady colour", () => {
   assert.equal(initials("Jane Weber"), "JW");
   assert.equal(initials("support@example.com"), "SU");
   assert.equal(initials("Search Console Team <no-reply@example.com>"), "ST");
+  // An astral letter (here Deseret) stays whole, in one word and as a first letter.
+  assert.equal(initials("A\u{10400}lex"), "A\u{10400}");
+  assert.equal(initials("\u{10400}va Weber"), "\u{10400}W");
+  // A vowel sign, an invisible joiner or a separate accent never splits a word.
+  assert.equal(initials("प्रिया शर्मा"), "पश");
+  assert.equal(initials("అనిల్ రాజ్\u200cకుమార్"), "అర");
+  assert.equal(initials("Jane Mu\u0308ller"), "JM");
   assert.equal(initials(""), "?");
   assert.equal(avatarHue("Mara"), avatarHue("mara"));
 });
@@ -32,14 +40,14 @@ test("a blur save only marks the submitted reply clean", () => {
   assert.equal(replyAfterSave(saved, sent, "First"), saved);
 });
 
-import { cheapModelOf } from "./inbox-rules.ts";
-test("cheapModelOf: Sonnet on Claude, a small model elsewhere", () => {
-  assert.equal(cheapModelOf("claude", []), "sonnet");
-  assert.equal(cheapModelOf("openrouter", ["a/b"], "qwen/cheap"), "qwen/cheap");
-  assert.equal(cheapModelOf("codex", ["gpt-6", "gpt-6-mini"]), "gpt-6-mini");
-  assert.equal(cheapModelOf("antigravity", ["gemini-3-pro", "gemini-3-flash"]), "gemini-3-flash");
-  assert.equal(cheapModelOf("ollama", ["llama"]), "llama");
-  assert.equal(cheapModelOf("ollama", []), null);
+import { draftModelOf } from "./inbox-rules.ts";
+test("draftModelOf: Sonnet on Claude, a small model elsewhere", () => {
+  assert.equal(draftModelOf("claude", []), "sonnet");
+  assert.equal(draftModelOf("openrouter", ["a/b"], "qwen/cheap"), "qwen/cheap");
+  assert.equal(draftModelOf("codex", ["gpt-6", "gpt-6-mini"]), "gpt-6-mini");
+  assert.equal(draftModelOf("antigravity", ["gemini-3-pro", "gemini-3-flash"]), "gemini-3-flash");
+  assert.equal(draftModelOf("ollama", ["llama"]), "llama");
+  assert.equal(draftModelOf("ollama", []), null);
 });
 
 test("slackReplyTarget: always a thread reply, under the newest message from someone else", async () => {
@@ -69,22 +77,21 @@ test("a mail reply sends the id of the message To came from, and stays with it w
   assert.equal(answeredMessage([ann, bob])?.id, "b", "no message named: the newest from someone else");
 });
 
-test("readable: mail text without entities, invisible filler or blank runs", () => {
-  assert.equal(readable("Hallo &#x1F44B;, &zwnj;&zwnj; es gibt &amp; mehr"), "Hallo 👋, es gibt & mehr");
-  assert.equal(readable("  Hi \n \u00a0\u200c\u00a0\u200c\n\n\n\n   Ende  "), "Hi\n\nEnde");
-  assert.equal(readable("&bogus; stays"), "&bogus; stays");
-  // Emoji sequences and Persian words keep their joiners; a lone surrogate reference stays as written.
-  assert.equal(readable("👨&zwj;👩 family"), "👨\u200d👩 family");
-  assert.equal(readable("می‌خواهم"), "می‌خواهم");
-  assert.equal(readable("a &#xD800; b"), "a &#xD800; b");
-  assert.equal(
-    readable("&constructor; &toString; &valueOf; &hasOwnProperty; &isPrototypeOf; &__proto__;"),
-    "&constructor; &toString; &valueOf; &hasOwnProperty; &isPrototypeOf; &__proto__;",
-  );
-  assert.equal(
-    readable("A&NBSP;&AMP;&NBSP;&LT;B&GT;&NBSP;&QUOT;C&QUOT;&NBSP;&APOS;D&APOS;&ZWNJ;&ZWJ;&SHY;&Amp;"),
-    "A & <B> \"C\" 'D'&",
-  );
+test("previewText: one line, Slack's emoji names as emoji, never half a name at the end", () => {
+  const emoji = { tada: "🎉" };
+  assert.equal(previewText("Shipped :tada:\n thanks &amp; bye", emoji), "Shipped 🎉 thanks & bye");
+  assert.equal(previewText("Mail with :tada:"), "Mail with :tada:", "only Slack writes emoji by name");
+  assert.equal(previewText("Meet at 10:30:45 :nope:", emoji), "Meet at 10:30:45 :nope:");
+  assert.equal(previewText("ab :tada: cd", emoji, 6), "ab 🎉 ");
+});
+
+test("readable and previewText: every case of mailtext.cases.json (the iPhone's MailTextTests and Android's MailTextTest run them too)", () => {
+  const { cases } = JSON.parse(readFileSync(new URL("./mailtext.cases.json", import.meta.url), "utf8")) as { cases: { name: string; text: string; readable: string; preview?: string }[] };
+  assert.ok(cases.length >= 20);
+  for (const c of cases) {
+    assert.equal(readable(c.text), c.readable, c.name);
+    if (c.preview !== undefined) assert.equal(previewText(c.text), c.preview, c.name);
+  }
 });
 
 test("foldThread: the newest and the unanswered messages open, older ones one line, a long run folded", () => {
@@ -97,6 +104,12 @@ test("foldThread: the newest and the unanswered messages open, older ones one li
   assert.deepEqual(kinds(foldThread(long, false, new Set(), true)), ["line:m1", "line:m2", "line:m3", "line:m4", "line:m5", "open:m6", "open:m7"], "N more: lines");
   assert.deepEqual(kinds(foldThread([m("m1"), m("m2", true), m("m3", true)], false)), ["line:m1", "line:m2", "open:m3"]);
   assert.equal(foldThread(long, true).every((x) => x.kind === "open"), true, "chats show every message");
+});
+
+test("foldThread: a mail that came in before my reply went out stays open", () => {
+  const m = (at: number, fromMe = false, upTo?: number): ShownMessage => ({ id: `m${at}`, from: fromMe ? "Me" : "Ann", fromMe, at, text: "", depth: 0, upTo });
+  const open = foldThread([m(1), m(2), m(3), m(4), m(5, true, 3)], false).flatMap((x) => (x.kind === "open" ? [x.m.id] : []));
+  assert.deepEqual(open, ["m4", "m5"]);
 });
 
 test("focusDm: a Slack DM opens on the newest message from the other side, the rest folded above it", () => {

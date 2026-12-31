@@ -13,6 +13,8 @@ import path from 'node:path';
 import { siteHost } from './browserproxy.ts';
 import { bareHost, type Cookie } from './sitefilter.ts';
 import { setAside } from './setaside.ts';
+import { homeData } from './datahome.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 /** The default list: each entry covers the host and all its subdomains. A server adds its own product's admin
  *  (for example app.example.com) to the list in its data file (POST /api/browser/sensitive, admins). */
@@ -74,7 +76,7 @@ export function sensitiveSiteOfUrl(url: string, sites: string[]): string | null 
 export type SensitiveConf = { sites: string[] };
 
 export function sensitiveFile(env: NodeJS.ProcessEnv = process.env): string {
-  return path.join(env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'browser', 'sensitive-sites.json');
+  return path.join(env.TASKDESK_DATA ?? homeData(), 'browser', 'sensitive-sites.json');
 }
 
 /** The list (the default when the file has none). Always on for every profile; an old `on` map in the file is ignored. */
@@ -86,7 +88,7 @@ export function loadSensitive(env: NodeJS.ProcessEnv = process.env): SensitiveCo
   } catch (e) {
     // Only a missing file is the default list; one that does not read is kept aside (setaside.ts), so the next save
     // does not write the defaults over the person's own sites.
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(sensitiveFile(env), e);
+    setAside(sensitiveFile(env), e);
     return { sites: [...DEFAULT_SENSITIVE] };
   }
 }
@@ -110,10 +112,7 @@ export function saveSensitive(change: { sites?: string[] }, env: NodeJS.ProcessE
     conf.sites = sites;
   }
   const file = sensitiveFile(env);
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(conf, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify(conf, null, 2), { mode: 0o600, dirMode: 0o700 });
   return conf;
 }
 

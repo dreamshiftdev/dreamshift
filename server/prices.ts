@@ -5,12 +5,13 @@
 // A built-in table for the Claude models is the fallback while no list was fetched. Pure parts tested in
 // prices.test.ts.
 import fs from 'node:fs';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import path from 'node:path';
 
 /** $ per million tokens: new input, output, cache read, cache write (5 min), cache write (1 h). */
 export type Price = { i: number; o: number; cr: number; cw: number; c1: number };
-/** A model's price, and a higher one from `min` prompt tokens on (OpenRouter's `overrides`). */
-export type ModelPrice = Price & { over?: Price & { min: number } };
+/** A model's price, and the next one from `min` prompt tokens on (OpenRouter's `overrides`), which may have a next one too. */
+export type ModelPrice = Price & { over?: ModelPrice & { min: number } };
 export type PriceList = { fetched: number; source: string; models: Record<string, ModelPrice> };
 
 export const SOURCE = 'https://openrouter.ai/api/v1/models';
@@ -21,16 +22,16 @@ const p = (i: number, o: number, cr: number, cw: number, c1: number): Price => (
 const BUILTIN: [RegExp, Price][] = [
   [/fable-5-2|mythos-5-2/, p(8, 40, 0.2, 10, 16)],
   [/fable|mythos/, p(10, 50, 1, 12.5, 20)],
-  [/opus-5-5/, p(4, 20, 0.2, 5, 8)],
+  [/opus-5-[56]/, p(4, 20, 0.2, 5, 8)],
   [/opus/, p(5, 25, 0.5, 6.25, 10)],
-  [/sonnet-5-5/, p(2, 10, 0.1, 2.5, 4)],
+  [/sonnet-5-[56]/, p(2, 10, 0.1, 2.5, 4)],
   [/sonnet-5/, p(2, 10, 0.2, 2.5, 4)],
   [/sonnet/, p(3, 15, 0.3, 3.75, 6)],
   [/haiku-5-5/, p(0.1, 0.5, 0.01, 0.125, 0.2)],
   [/haiku/, p(1, 5, 0.1, 1.25, 2)],
 ];
 
-export const isClaude = (m: string) => /claude|^(opus|sonnet|haiku|fable|mythos)\b/.test(m);
+export const isClaude = (m: string) => /claude|^(opus|sonnet|haiku|fable|mythos)\b/i.test(m.trim());
 
 type OrPricing = { prompt?: string; completion?: string; input_cache_read?: string; input_cache_write?: string; input_cache_write_1h?: string; overrides?: (OrPricing & { min_prompt_tokens?: number })[] };
 
@@ -52,15 +53,19 @@ export function parseOpenRouter(body: unknown, now = Date.now()): PriceList {
     if (!m?.id || !m.pricing || m.id.includes(':')) continue;
     const base = fromOr(m.pricing);
     if (base.i <= 0 && base.o <= 0) continue;
-    const ov = m.pricing.overrides?.find((x) => typeof x.min_prompt_tokens === 'number');
-    models[m.id.replace(/^~/, '')] = ov ? { ...base, over: { ...fromOr({ ...m.pricing, ...ov }), min: ov.min_prompt_tokens! } } : base;
+    // From the highest threshold down, so each price holds the next one.
+    let over: ModelPrice['over'];
+    for (const ov of (m.pricing.overrides ?? []).filter((x) => typeof x.min_prompt_tokens === 'number').sort((a, b) => b.min_prompt_tokens! - a.min_prompt_tokens!))
+      over = { ...fromOr({ ...m.pricing, ...ov }), min: ov.min_prompt_tokens!, ...(over ? { over } : {}) };
+    models[m.id.replace(/^~/, '')] = over ? { ...base, over } : base;
   }
   return { fetched: now, source: SOURCE, models };
 }
 
 /**
  * The names a row's model may have in the list: `claude-opus-5-5` → `anthropic/claude-opus-5.5`; a dated id
- * (`claude-haiku-4-5-20251001`) without its date; an OpenRouter id as it is, also without a `:variant`.
+ * (`claude-haiku-4-5-20251001`, `gpt-5.5-2026-04-23`: servers answer with it when asked for `gpt-5.5`) without its
+ * date; an OpenRouter id as it is, also without a `:variant`.
  */
 export function candidates(model: string): string[] {
   const m = model.trim().toLowerCase().replace(/\[1m\]$/, '');
@@ -73,8 +78,14 @@ export function candidates(model: string): string[] {
     const dotted = undated.replace(/-(\d+)-(\d+)$/, '-$1.$2');
     for (const x of [dotted, undated]) add(`anthropic/${x.startsWith('claude-') ? x : `claude-${x}`}`);
   }
+  if (!isClaude(bare)) add(bare.replace(/-\d{4}-?\d{2}-?\d{2}$/, ''));
   return out;
 }
+
+/** OpenRouter's `:free` ids are models of their own that cost nothing. The other variants (`:nitro`, `:floor`) only
+ *  choose where the same model runs, so those take the plain id's price. */
+const FREE: ModelPrice = p(0, 0, 0, 0, 0);
+const isFree = (model: string) => /:free$/i.test(model.trim());
 
 /** The price of a model: from the list, else (Claude only) the built-in table; null when nobody lists it. */
 export function priceIn(list: PriceList | null, model: string): ModelPrice | null {
@@ -92,22 +103,26 @@ const NO_LIST = {};
 const lookups = new WeakMap<object, Map<string, ModelPrice | null>>();
 
 function lookup(list: PriceList | null, model: string): ModelPrice | null {
-  for (const c of candidates(model)) {
+  if (isFree(model)) return FREE;
+  const names = candidates(model);
+  for (const c of names) {
     const hit = list?.models[c];
     if (hit) return hit;
   }
-  if (!isClaude(model)) {
+  // The model's own name, as candidates makes it (no [1m], no :variant).
+  const bare = names[0];
+  if (!isClaude(bare)) {
     // An OpenRouter id the list names under its vendor only (`kimi-k3.1-pro` for `moonshotai/kimi-k3.1-pro`).
-    const tail = model.toLowerCase().replace(/:[\w-]+$/, '');
-    const key = list && !tail.includes('/') ? Object.keys(list.models).find((k) => k.endsWith(`/${tail}`)) : undefined;
+    const keys = list && !bare.includes('/') ? Object.keys(list.models) : [];
+    const key = names.map((n) => keys.find((k) => k.endsWith(`/${n}`))).find(Boolean);
     return key ? list!.models[key] : null;
   }
-  return BUILTIN.find(([re]) => re.test(model))?.[1] ?? null;
+  return BUILTIN.find(([re]) => re.test(bare))?.[1] ?? null;
 }
 
-/** The price that applies to one call: the long-prompt price once the prompt reaches its threshold. */
+/** The price that applies to one call: the long-prompt price with the highest threshold the prompt reaches. */
 export function priceFor(mp: ModelPrice, promptTokens: number): Price {
-  return mp.over && promptTokens >= mp.over.min ? mp.over : mp;
+  return mp.over && promptTokens >= mp.over.min ? priceFor(mp.over, promptTokens) : mp;
 }
 
 // ---- the list on disk and its refresh ----
@@ -144,12 +159,7 @@ export async function refreshPrices(fetcher: typeof fetch = fetch): Promise<void
       const list = parseOpenRouter(await r.json());
       if (Object.keys(list.models).length < 20) throw new Error('too few models');
       cached = list;
-      if (dataDir) {
-        fs.mkdirSync(path.dirname(fileOf(dataDir)), { recursive: true });
-        const tmp = `${fileOf(dataDir)}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(list));
-        fs.renameSync(tmp, fileOf(dataDir));
-      }
+      if (dataDir) writeFileAtomic(fileOf(dataDir), JSON.stringify(list));
     } catch (e) {
       console.error(`[prices] could not fetch the price list: ${(e as Error).message}`);
     } finally {

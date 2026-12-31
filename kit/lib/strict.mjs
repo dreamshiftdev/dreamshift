@@ -6,7 +6,7 @@
 // The names come from `claude mcp list`, which no longer shows a denied server, so the list only grows:
 // names seen once stay denied, also after switching to an account that lacks them.
 import path from 'node:path'
-import { CONFIG_DIR, HOME, readClaudeSettings, readJson, tryRun, writeJson } from './util.mjs'
+import { CONFIG_DIR, HOME, readJson, readJsonForWrite, tryRun, writeJson } from './util.mjs'
 
 const SETTINGS = path.join(HOME, '.claude', 'settings.json')
 const SEEN = path.join(CONFIG_DIR, 'strict-denied.json')
@@ -31,15 +31,19 @@ const keep = url => {
   }
 }
 
-/** Applies a strict mode to ~/.claude/settings.json: false | 'keep-anthropic' | 'all'. Returns a summary. */
-export function applyStrict(mode, { refresh = true } = {}) {
-  const s = readClaudeSettings(SETTINGS)
+/**
+ * Applies a strict mode to ~/.claude/settings.json: false | 'keep-anthropic' | 'all'. Returns a summary.
+ * chosen: the person picked the mode in this run (--strict, --strict=all, --no-strict). Only then does
+ * ENABLE_CLAUDEAI_MCP_SERVERS go: a plain setup, also the one of every update, keeps one set by hand.
+ */
+export function applyStrict(mode, { refresh = true, chosen = false } = {}) {
+  const s = readJsonForWrite(SETTINGS)
   const seen = readJson(SEEN, { names: [], kept: [] })
   const ours = new Set(seen.names)
   // Remove our entries first; anything else in deniedMcpServers is the user's own and stays.
   const others = (s.deniedMcpServers ?? []).filter(e => !(e.serverName && ours.has(e.serverName)))
   s.env ??= {}
-  delete s.env.ENABLE_CLAUDEAI_MCP_SERVERS
+  if (chosen) delete s.env.ENABLE_CLAUDEAI_MCP_SERVERS
 
   let summary
   if (mode === 'all') {
@@ -58,7 +62,7 @@ export function applyStrict(mode, { refresh = true } = {}) {
     others.push(...seen.names.map(serverName => ({ serverName })))
     summary = `${seen.names.length} claude.ai connectors off, kept: ${seen.kept.join(', ') || 'none'}`
   } else {
-    summary = 'claude.ai connectors on'
+    summary = s.env.ENABLE_CLAUDEAI_MCP_SERVERS === 'false' ? 'claude.ai connectors off by ENABLE_CLAUDEAI_MCP_SERVERS in settings.json, kept' : 'claude.ai connectors on'
   }
   if (others.length) s.deniedMcpServers = others
   else delete s.deniedMcpServers

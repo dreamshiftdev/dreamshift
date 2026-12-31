@@ -18,7 +18,7 @@
 #
 # For tests only (TASKDESK_PEOPLE_TEST=1: not root, other places): TASKDESK_PEOPLE_STATE, TASKDESK_PEOPLE_JSON,
 # TASKDESK_PEOPLE_ADD, TASKDESK_PEOPLE_GATEWAY, TASKDESK_PEOPLE_MESH, TASKDESK_PEOPLE_ENV, TASKDESK_PEOPLE_REMOVE,
-# TASKDESK_PEOPLE_ALLOW, TASKDESK_PEOPLE_HOME.
+# TASKDESK_PEOPLE_ALLOW, TASKDESK_PEOPLE_HOME, TASKDESK_PEOPLE_ACCOUNTS.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -37,10 +37,11 @@ ENV_FILE="${TASKDESK_PEOPLE_ENV:-/etc/taskdesk/env}"
 REMOVE="${TASKDESK_PEOPLE_REMOVE:-$ROOT/scripts/remove-person.sh}"
 ALLOW="${TASKDESK_PEOPLE_ALLOW:-/etc/taskdesk/people.allow}"
 HOMES="${TASKDESK_PEOPLE_HOME:-/home}"
+ACCOUNTS="${TASKDESK_PEOPLE_ACCOUNTS:-/var/lib/taskdesk-accounts}"
 REQ="$DATA/people/request.json"
 STATUS="$STATE/status.json"
 LOG="$STATE/last.log"
-RESERVED=" company agent all me owner nobody system taskdesk admin "
+RESERVED_IDS="$ROOT/shared/people/reserved-ids.json"
 
 # The service owns $DATA/people: never through a link (a link in its place could point root anywhere).
 { [ ! -L "$DATA" ] && [ -d "$DATA/people" ] && [ ! -L "$DATA/people" ]; } || die "$DATA/people is missing or a link: refused"
@@ -69,17 +70,14 @@ RID=""
 KIND=add
 STEP=""
 status() {
-  local tmp step=""
-  tmp="$(mktemp "$STATE/status.XXXXXX")"
+  local step="" json
   [ "$1" = running ] && step="$STEP"
-  jq -n --arg kind "$KIND" --arg rid "$RID" --arg state "$1" --arg id "$2" --arg name "$3" --arg message "$4" --arg code "${5:-}" --arg step "$step" --argjson at "$(now_ms)" \
+  json="$(jq -n --arg kind "$KIND" --arg rid "$RID" --arg state "$1" --arg id "$2" --arg name "$3" --arg message "$4" --arg code "${5:-}" --arg step "$step" --argjson at "$(now_ms)" \
     '{kind: $kind, rid: $rid, state: $state, id: $id, name: $name, at: $at}
      + (if $step == "" then {} else {step: $step} end)
      + (if $message == "" then {} else {message: $message} end)
-     + (if $code == "" then {} else {code: $code} end)' >"$tmp"
-  chmod 0640 "$tmp"
-  [ -z "$GRP" ] || chgrp "$GRP" "$tmp"
-  mv -f "$tmp" "$STATUS"
+     + (if $code == "" then {} else {code: $code} end)')" || return 1
+  printf '%s\n' "$json" | write_whole "$STATUS" 0640 "${GRP:+:$GRP}"
 }
 ID="" NAME=""
 fail() {
@@ -96,7 +94,6 @@ RID="$(field '.rid | select(type == "string" and test("^[0-9a-f]{8,32}$"))')" ||
 KIND="$(field '(.kind // "add") | select(. == "add" or . == "remove")')" || { KIND=add; fail "the request has no valid kind"; }
 ID="$(field '.id | select(type == "string" and test("^[a-z][a-z0-9-]{0,29}$"))')" || fail "the request has no valid person id"
 NAME="$(field '.name | select(type == "string" and length >= 1 and length <= 40 and (test("[[:cntrl:]]") | not) and (test("^[\\s-]") | not))')" || fail "the request has no valid name"
-case "$RESERVED" in *" $ID "*) fail "the id $ID is reserved" ;; esac
 
 if [ "$KIND" = remove ]; then
   # Removing: the service took the person out of people.json first (server/removeperson.ts), so root never ends the
@@ -114,6 +111,9 @@ if [ "$KIND" = remove ]; then
   ok "$NAME removed ($ID)"
   exit 0
 fi
+# Ids the app never gives a new person (shared/people/reserved-ids.json, also server/addperson.ts); not for a removal,
+# since the first person has one and the allow-list check limits a removal to this server's people.
+jq -e --arg id "$ID" '.never + .app | index($id) == null' "$RESERVED_IDS" >/dev/null || fail "the id $ID is reserved"
 LOGIN="$(field '.login | select(type == "string" and length <= 200 and test("^[^\\s,[:cntrl:]-][^\\s,[:cntrl:]]*@[^\\s,[:cntrl:]]+$"))')" || fail "the request has no valid login"
 ADMIN="$(field '.admin | select(type == "boolean") | tostring')" || fail "the request has no valid admin flag"
 REQ_MESH="$(field '.mesh | select(type == "boolean") | tostring')" || fail "the request has no valid network flag"
@@ -134,8 +134,9 @@ if [ -f "$PEOPLE" ]; then
     fail "$ID is in people.json already"
   fi
 fi
-# A person removed earlier keeps their home as an archive (remove-person.sh): a new person never gets it.
-if { [ -z "$TEST" ] && id "td-$ID" >/dev/null 2>&1; } || [ -e "$HOMES/td-$ID" ]; then fail "td-$ID is left from a person removed earlier: the new person needs another id"; fi
+# A person removed earlier keeps their home as an archive (remove-person.sh): a new person never gets it, nor what
+# stays of theirs when the home is gone (userdel -r): their data folder and their accounts (server/addperson.ts removedIds).
+if { [ -z "$TEST" ] && id "td-$ID" >/dev/null 2>&1; } || [ -e "$HOMES/td-$ID" ] || [ -e "$DATA/people/$ID" ] || [ -e "$ACCOUNTS/td-$ID" ]; then fail "td-$ID is left from a person removed earlier: the new person needs another id"; fi
 
 ARGS=("$ID" --name "$NAME" --no-gateway)
 [ "$ADMIN" = true ] && ARGS+=(--admin)

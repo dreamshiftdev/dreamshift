@@ -1,12 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { localBrowserMoved, localBrowserTabName, mergeSeen, pageToOpen, TAB_NAME_MAX } from './localbrowser.ts';
+import { localBrowserDetail, localBrowserKind, localBrowserMoved, localBrowserTabName, mergeSeen, pageToOpen, TAB_NAME_MAX } from './localbrowser.ts';
 
 test('a Local browser tab is named short, like a browser tab', () => {
   const n = (url: string, label = '') => localBrowserTabName({ url, label });
   assert.equal(n('https://www.google.com/search?q=pizza'), 'Google');
   assert.equal(n('https://mail.google.com/'), 'Google');
   assert.equal(n('https://www.bbc.co.uk/news'), 'Bbc');
+  // Every two-part ending the card links know (siteOf in cardparts.ts), not only co and com.
+  assert.equal(n('https://sede.example.gob.es/tramites'), 'Example');
+  assert.equal(n('https://www.example.or.jp/'), 'Example');
+  assert.equal(n('https://www.example.nhs.uk/'), 'Example');
+  assert.equal(n('https://www.web.de/'), 'Web');
   assert.equal(n('https://example.org/docs'), 'Example');
   assert.equal(n('http://localhost:5173/'), 'localhost:5173');
   assert.equal(n('/preview/abc/report.html', 'report.html'), 'report');
@@ -41,9 +46,42 @@ test('pageToOpen: a page shown once on this device does not open again', () => {
   assert.equal(pageToOpen([{ ...pages[0], at: 200 }], seen.task, 50)?.at, 200);
 });
 
+test('pageToOpen: a page the person opened from a path in the chat never opens by itself', () => {
+  const agent = { url: '/local-browser/t/a.html', at: 100 };
+  const mine = { url: '/local-browser/t/b.md', at: 300, byPerson: true };
+  assert.equal(pageToOpen([mine], undefined, 50), null);
+  assert.equal(pageToOpen([mine, agent], undefined, 50)?.url, agent.url);
+  assert.equal(pageToOpen([mine, agent], 100, 50), null);
+});
+
 test('localBrowserMoved treats a share deep link and its client share origin as the same page', () => {
   const origin = 'http://127.0.0.1:38649';
   assert.equal(localBrowserMoved('taskdesk://netshare/0123456789abcdef', 'http://0123456789abcdef.share.localhost:38649/', origin), '');
   assert.equal(localBrowserMoved('taskdesk://netshare/0123456789abcdef', 'http://0123456789abcdef.share.localhost:38649/#details', origin), '');
   assert.equal(localBrowserMoved('taskdesk://netshare/0123456789abcdef', 'http://0123456789abcdef.share.localhost:38649/settings', origin), 'http://0123456789abcdef.share.localhost:38649/settings');
+});
+
+test('localBrowserMoved treats a task file at its own origin as the same page', () => {
+  const origin = 'http://127.0.0.1:5270';
+  assert.equal(localBrowserMoved('/local-browser/abc/report.html', `${origin}/local-browser/abc/report.html`, origin), '');
+  assert.equal(localBrowserMoved('/local-browser/abc/report.html', `${origin}/local-browser/abc/other.html`, origin), `${origin}/local-browser/abc/other.html`);
+});
+
+test('localBrowserKind and localBrowserDetail classify all share link forms as share', () => {
+  const shareUrls = [
+    'taskdesk://netshare/0123456789abcdef',
+    'dreamshift://netshare/0123456789abcdef/app',
+    'taskdesk://share/0123456789abcdef',
+    'dreamshift://share/0123456789abcdef/app',
+    '/s/0123456789abcdef/',
+    'http://0123456789abcdef.share.localhost:38649/',
+    'https://0123456789abcdef.share.box.example.com/app',
+  ];
+  for (const url of shareUrls) {
+    assert.equal(localBrowserKind(url), 'share', `expected share kind for ${url}`);
+    assert.equal(localBrowserDetail(url), 'Shared page', `expected Shared page detail for ${url}`);
+  }
+  assert.equal(localBrowserKind('/local-browser/abc/report.html'), 'file');
+  assert.equal(localBrowserDetail('/local-browser/abc/report.html'), 'report.html');
+  assert.equal(localBrowserKind('https://example.com/docs'), 'web');
 });

@@ -11,8 +11,14 @@
 // (it names ports and programs only, never a secret).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFileAtomic } from '../../kit/lib/writeatomic.cjs';
+
+/** The server's own Dreamshift network node is a tailscaled (deploy/taskdesk-mesh.service, --port=41642): name it so,
+ *  so a report or an agent never calls it "Tailscale" (Dreamshift does not use Tailscale, TAS-298). Pure. */
+export function listenerName(what, proto, port) {
+  return what === 'tailscaled' && proto === 'udp' && port === 41642 ? 'Dreamshift network (tailscaled)' : what;
+}
 
 /** `ss -H -tulnp` → listening sockets {proto, addr, port, what?}. Pure. */
 export function parseSs(text) {
@@ -29,7 +35,7 @@ export function parseSs(text) {
     if (addr.startsWith('[') && addr.endsWith(']')) addr = addr.slice(1, -1);
     addr = addr.replace(/%.*$/, '');
     const port = Number(m[2]);
-    const what = /users:\(\("([^"]+)"/.exec(line)?.[1];
+    const what = listenerName(/users:\(\("([^"]+)"/.exec(line)?.[1] ?? '', proto, port);
     out.push({ proto, addr: addr || '*', port, ...(what ? { what } : {}) });
   }
   return out;
@@ -143,12 +149,9 @@ function main() {
     fail2ban: sh('systemctl', ['is-active', 'fail2ban']).trim() === 'active',
   };
   const status = statusOf(args, read);
-  fs.mkdirSync(path.dirname(args.out), { recursive: true, mode: 0o755 });
-  const tmp = `${args.out}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(status, null, 2)}\n`, { mode: 0o644 });
-  fs.renameSync(tmp, args.out);
+  writeFileAtomic(args.out, `${JSON.stringify(status, null, 2)}\n`, { mode: 0o644, dirMode: 0o755 });
   const open = status.ports.filter((p) => p.exposure === 'open');
   console.log(`firewall ${status.firewall ? 'on' : 'off'}, updates ${status.updates ? 'on' : 'off'}, fail2ban ${status.fail2ban ? 'on' : 'off'}; open to the internet: ${open.map((p) => `${p.port}/${p.proto}${p.what ? ` (${p.what})` : ''}`).join(', ') || 'nothing'}`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) main();
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main();

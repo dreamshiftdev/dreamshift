@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, claudeCannotRun, defaultKeyName, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { accountOf, antigravityErrorStatus, cannotRunText, catalogExisting, defaultKeyName, dropModelNotice, firstSignedInModels, firstWorking, inferProvider, pickKey, probeAntigravity, refusedModel, takesCap, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { roomOf } from './fallback.ts';
+import { providerLimit } from '../web/vendors.ts';
 
 const claude: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: ['opus', 'sonnet'] };
 const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: ['moonshotai/kimi-k3.1-pro', 'shared/model'] };
@@ -13,7 +15,7 @@ test('every provider hint has its German, Spanish and French text on the web, th
   const tables: [string, Record<string, string>][] = [];
   for (const [lang, mod, name] of [['de', '../web/i18n/de/server.ts', 'DE_SERVER'], ['es', '../web/i18n/es/server.ts', 'ES_SERVER'], ['fr', '../web/i18n/fr/server.ts', 'FR_SERVER']] as const) {
     tables.push([`web ${lang}`, (await import(mod))[name]]);
-    tables.push([`iPhone ${lang}`, JSON.parse(fs.readFileSync(new URL(`../ios/Taskdesk/i18n/i18n-${lang}-server.json`, import.meta.url), 'utf8'))]);
+    tables.push([`iPhone ${lang}`, JSON.parse(fs.readFileSync(new URL(`../ios/Dreamshift/i18n/i18n-${lang}-server.json`, import.meta.url), 'utf8'))]);
     tables.push([`Android ${lang}`, JSON.parse(fs.readFileSync(new URL(`../android/app/src/main/assets/i18n/${lang}-server.json`, import.meta.url), 'utf8'))]);
   }
   for (const [kind, info] of Object.entries(KINDS)) {
@@ -23,9 +25,44 @@ test('every provider hint has its German, Spanish and French text on the web, th
   }
 });
 
+test('the welcome tour\'s short hints of the catalog have German, Spanish and French on the web, the iPhone and Android', async () => {
+  const fs = await import('node:fs');
+  const { providerCatalog } = await import('./providers.ts');
+  const shorts = new Set(providerCatalog().map((e) => e.short).filter((s): s is string => !!s));
+  // Both words for a local model (this computer, this server) and every agent's line, also when this machine is the other one.
+  shorts.add('Free models on this computer.').add('Free models on this server.');
+  const { AGENTS } = await import('./acpagents.ts');
+  for (const a of AGENTS) shorts.add(a.short);
+  for (const [lang, mod, name] of [['de', '../web/i18n/de/server.ts', 'DE_SERVER'], ['es', '../web/i18n/es/server.ts', 'ES_SERVER'], ['fr', '../web/i18n/fr/server.ts', 'FR_SERVER']] as const) {
+    const tables: [string, Record<string, string>][] = [
+      [`web ${lang}`, (await import(mod))[name]],
+      [`iPhone ${lang}`, JSON.parse(fs.readFileSync(new URL(`../ios/Dreamshift/i18n/i18n-${lang}-server.json`, import.meta.url), 'utf8'))],
+      [`Android ${lang}`, JSON.parse(fs.readFileSync(new URL(`../android/app/src/main/assets/i18n/${lang}-server.json`, import.meta.url), 'utf8'))],
+    ];
+    for (const s of shorts) for (const [where, table] of tables) assert.ok(table[s], `no ${where} text for "${s}"`);
+  }
+});
+
+test('the catalog offers an agent to the tour only when it is here or Dreamshift can install it (a pin with its release day)', async () => {
+  const fs = await import('node:fs');
+  const { providerCatalog } = await import('./providers.ts');
+  const pins = JSON.parse(fs.readFileSync(new URL('../deploy/acp-agents.json', import.meta.url), 'utf8')).agents as Record<string, { published?: string | null }>;
+  const agents = providerCatalog().filter((e) => e.kind === 'acp');
+  assert.ok(agents.length > 5);
+  for (const e of agents) {
+    assert.equal(e.installable, !!e.installed || !!pins[e.agent ?? '']?.published, e.agent);
+    assert.ok(e.short, `${e.agent} has a short line`);
+  }
+  const main = providerCatalog().filter((e) => e.kind !== 'acp');
+  for (const e of main) assert.ok(e.short, `${e.kind} has a short line`);
+});
+
 test('a model-only task uses the one provider that offers the model', () => {
   assert.equal(inferProvider('moonshotai/kimi-k3.1-pro', 'claude', providers), 'openrouter');
   assert.equal(inferProvider(' opus ', 'openrouter', providers), 'claude');
+  // The explicit 5.6 ids left the picker (the aliases are 5.6 now) but saved picks still run on Claude.
+  assert.equal(inferProvider('claude-opus-5-6', 'openrouter', providers), 'claude');
+  assert.equal(inferProvider('claude-sonnet-5-6', 'openrouter', providers), 'claude');
 });
 
 test('an unlisted vendor/model id goes to the one OpenRouter provider', () => {
@@ -80,10 +117,18 @@ test('parseCodexRateLimits reads single and multi-bucket Codex rate-limit snapsh
     }),
     [
       { group: 'Codex', window: '5h', pct: 25, resetsAt: 1_796_485_410_000 },
-      { group: 'GPT-5.3 Spark', window: 'day', pct: 100, resetsAt: 1_796_489_000_000 },
+      { group: 'GPT-5.3 Spark', window: 'day', pct: 100, resetsAt: 1_796_489_000_000, oneModel: true },
     ],
   );
   assert.deepEqual(parseCodexRateLimits(null), []);
+});
+
+test('a full ChatGPT plan with an empty meter of one model has no room', () => {
+  const resetsAt = Math.floor(Date.now() / 1000) + 86_400;
+  const week = (usedPercent: number) => ({ primary: { usedPercent, windowDurationMins: 10080, resetsAt } });
+  const usage = parseCodexRateLimits({ rateLimitsByLimitId: { codex: week(100), codex_bengalfox: { limitName: 'GPT-5.3-Codex-Spark', ...week(0) } } });
+  assert.equal(roomOf(usage), 0);
+  assert.deepEqual(providerLimit({ usage }), { resetsAt: resetsAt * 1000 });
 });
 
 test('parseOpenRouterUsage turns resetting spending caps into usage windows and ignores prepaid balances', () => {
@@ -131,6 +176,18 @@ test('custom endpoints: the default key name comes from the host, so another hos
   assert.notEqual(long, defaultKeyName(`https://${'very-long-name.'.repeat(6)}example.org`));
 });
 
+test('a local model address saved with /v1 at its end loses it', async () => {
+  const { addProvider, removeProvider } = await import('./providers.ts');
+  for (const [kind, port] of [['ollama', 11434], ['lmstudio', 1234]] as const) {
+    const p = addProvider({ kind, baseUrl: `http://127.0.0.1:${port}/v1` });
+    try {
+      assert.equal(p.baseUrl, `http://127.0.0.1:${port}`);
+    } finally {
+      await removeProvider(p.id);
+    }
+  }
+});
+
 test('custom endpoints at read time: a key name unless nearby or "No key", /v1 taken off', () => {
   const remote: Provider = { id: 'custom', kind: 'anthropic', name: 'Gateway', baseUrl: 'https://llm.example.com', models: [] };
   assert.equal(withCustomKey(remote).key, 'CUSTOM_LLM_EXAMPLE_COM_API_KEY');
@@ -169,7 +226,7 @@ test("keyCommand: a Windows terminal runs the kit through node (cmd.exe has no s
   const { keyCommand } = await import('./providers.ts');
   const cmd = keyCommand('OPENROUTER_API_KEY');
   assert.ok(cmd.startsWith(`"${process.execPath}" "`), cmd);
-  assert.match(cmd, /bin[\\/]taskdesk" secret set OPENROUTER_API_KEY$/);
+  assert.match(cmd, /bin[\\/]dreamshift" secret set OPENROUTER_API_KEY$/);
   assert.doesNotMatch(cmd, /'/);
 });
 
@@ -183,13 +240,6 @@ test('accountOf: every Codex or Antigravity provider but the first is an account
   assert.equal(accountOf({ id: 'codex-fb', kind: 'codex' }), undefined, 'an id the add call does not make keeps the own sign-in');
 });
 
-test('a model the Claude login cannot run: other providers\' ids, never Claude\'s own names (#1600)', () => {
-  const withGemma = [...providers, { ...local, id: 'ollama-2', models: ['gemma4:e4b', 'qwen-coder'] }];
-  for (const m of ['gemma4:e4b', 'moonshotai/kimi-k3.1-pro', 'qwen-coder']) assert.equal(claudeCannotRun(m, withGemma), true, m);
-  for (const m of [undefined, '', '  ', 'opus', 'sonnet', 'claude-opus-5-5', 'claude-fable-5-2[1m]', 'us.anthropic.claude-sonnet-5-5', 'opus[1m]', 'some-new-name'])
-    assert.equal(claudeCannotRun(m, withGemma), false, String(m));
-});
-
 test('the model Claude Code refused, from either form of its error (#1600)', () => {
   // Older Claude Code exits with this on stderr (the bug report); the SDK puts the stderr tail into its error.
   assert.equal(refusedModel('Claude Code process exited with code 1. stderr: [claude-code:unrecognized_model] {"model":"gemma4:e4b","query_source":"sdk"}'), 'gemma4:e4b');
@@ -199,6 +249,15 @@ test('the model Claude Code refused, from either form of its error (#1600)', () 
   assert.equal(refusedModel("There's an issue with the selected model (llama3.2:3b). It may not exist or you may not have access to it."), 'llama3.2:3b');
   for (const e of [null, undefined, '', 'Claude Code process exited with code 1', 'API Error: 529 overloaded', 'The agent wrote about the selected model in a file.'])
     assert.equal(refusedModel(e), null, String(e));
+});
+
+test("Claude Code's notice for a listed Claude model it does not know yet is not why a turn failed", () => {
+  const exit = 'Claude Code process exited with code 1';
+  const notice = (m: string) => `[claude-code:unrecognized_model] {"model":"${m}","query_source":"sdk"}`;
+  assert.equal(dropModelNotice(`${exit}. stderr: ${notice('claude-opus-5-6')}`), exit);
+  assert.equal(dropModelNotice(`${exit}. stderr: ${notice('claude-opus-5-6')}\nError: EACCES: permission denied`), `${exit}. stderr: Error: EACCES: permission denied`);
+  // A model nobody lists is still a refused one.
+  for (const e of [`${exit}. stderr: ${notice('gemma4:e4b')}`, exit, 'API Error: 529 overloaded']) assert.equal(dropModelNotice(e), e);
 });
 
 test('plain words for a model Claude Code cannot run: which model, why, where to pick another (#1600)', () => {
@@ -280,6 +339,10 @@ test('probeAntigravity runs models before /usage sequentially and skips /usage o
   assert.deepEqual(verify, { ok: false, out: challenge });
 });
 
+test('antigravityErrorStatus cuts a real error line at 160: a whole emoji, never half of one', () => {
+  const out = 'Fetching available models...' + String.fromCharCode(10) + 'x'.repeat(159) + '📅tail';
+  assert.equal(antigravityErrorStatus(out), 'x'.repeat(159));
+});
 test('antigravityErrorStatus only says Not signed in for auth errors or empty output', () => {
   assert.equal(antigravityErrorStatus(''), 'Not signed in: sign in with your Google account');
   assert.equal(antigravityErrorStatus('   \n  '), 'Not signed in: sign in with your Google account');
@@ -388,5 +451,51 @@ test('a provider hint that names the app has its German, Spanish and French text
     // The rename (#4736) changed the keys to Dreamshift but not three hints written as Taskdesk\'s: they showed in English.
     if (!info.hint || !/Dreamshift|Taskdesk/.test(info.hint)) continue;
     for (const [lang, table] of [['de', DE_SERVER], ['es', ES_SERVER], ['fr', FR_SERVER]] as const) assert.ok(table[info.hint], `${kind}: no ${lang} text for "${info.hint}"`);
+  }
+});
+
+test('firstSignedInModels: a signed-out account\'s built-in list only stands when nobody is signed in', async () => {
+  const lists: Record<string, { signedIn: boolean; models: string[] }> = {
+    out: { signedIn: false, models: ['retired-model', 'new-model'] },
+    in: { signedIn: true, models: ['new-model'] },
+  };
+  const read = async (id: string) => lists[id];
+  assert.deepEqual(await firstSignedInModels(['out', 'in'], read), ['new-model']);
+  assert.deepEqual(await firstSignedInModels(['out'], read), ['retired-model', 'new-model']);
+  assert.deepEqual(await firstSignedInModels(['broken', 'out'], async (id) => (id === 'broken' ? Promise.reject(new Error('no answer')) : lists[id])), ['retired-model', 'new-model']);
+});
+
+test('editing or re-adding a provider shows its new pinned models and Automatic tiers at once', async () => {
+  const { addProvider, getProvider, providerModels, removeProvider, tierModelsFor, updateProvider } = await import('./providers.ts');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.startsWith('https://openrouter.ai/api/v1/models')) {
+      return new Response(JSON.stringify({ data: [{ id: 'catalog/one' }, { id: 'catalog/two' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  }) as typeof fetch;
+  const p = addProvider({ kind: 'openrouter', key: 'OPENROUTER_API_KEY', models: ['old/favourite'] });
+  try {
+    const before = (await providerModels(getProvider(p.id))).map((m) => m.id);
+    const tiersBefore = await tierModelsFor(getProvider(p.id), null);
+    assert.ok(before.includes('old/favourite'));
+    assert.equal(tiersBefore.strong, 'old/favourite');
+
+    updateProvider(p.id, { models: ['new/favourite'] });
+    const after = (await providerModels(getProvider(p.id))).map((m) => m.id);
+    const tiersAfter = await tierModelsFor(getProvider(p.id), null);
+    assert.ok(after.includes('new/favourite'), JSON.stringify(after));
+    assert.ok(!after.includes('old/favourite'), JSON.stringify(after));
+    assert.equal(tiersAfter.strong, 'new/favourite');
+
+    await removeProvider(p.id);
+    addProvider({ kind: 'openrouter', key: 'OPENROUTER_API_KEY', models: ['third/favourite'] });
+    const readded = (await providerModels(getProvider('openrouter'))).map((m) => m.id);
+    assert.ok(readded.includes('third/favourite'), JSON.stringify(readded));
+    assert.ok(!readded.includes('new/favourite'), JSON.stringify(readded));
+  } finally {
+    globalThis.fetch = realFetch;
+    if (getProvider(p.id)) await removeProvider(p.id);
   }
 });

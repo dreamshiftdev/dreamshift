@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // design-lint: keeps every screen of Dreamshift on the design system (docs/ui.md).
-// It reads the web UI (web/**/*.tsx, web/styles.css, web/css/*.css, web/index.html), the phone apps (ios/**/*.swift,
-// android/**/*.kt) and the desktop app's own pages (electron/*.cjs, *.html; there only `spinner`) and reports values that bypass the tokens and shared parts:
+// It reads the web UI (web/**/*.tsx, web/styles.css, web/css/*.css, web/index.html; web/**/*.ts only for ime-own-check),
+// the phone apps (ios/**/*.swift, android/**/*.kt) and the desktop app's own pages (electron/*.cjs, *.html; there only `spinner`) and reports values that bypass the tokens and shared parts:
 //
 //   color-raw       a hex, rgb() or hsl() color outside the token files (CSS :root blocks, Theme.swift, Theme.kt)
 //   font-size-raw   a CSS font-size that is not a var(--fs-*) token
@@ -32,7 +32,8 @@
 //                   ProgressView, CircularProgressIndicator or LinearProgressIndicator): waiting is a shimmer
 //                   (web: Skeleton, Shimmer, <Button busy> in web/css/motion.css; iPhone: Loading.swift; Android: Loading.kt)
 //   loading-static  an un-animated loading state: <Suspense> with fallback={null}/false/empty element, or static
-//                   "Loading…" / "Checking…" / "Connecting…" / "Searching…" / "Starting…" text without Shimmer/Skeleton
+//                   "Loading…" / "Checking…" / "Connecting…" / "Searching…" / "Starting…" text (or a bare "…") without
+//                   Shimmer/Skeleton
 //                   (on the phones a Text(tr("Loading…")) without ShimmerText / .shimmer())
 //   skeleton-legacy a legacy hand-rolled shimmer class (.skeleton-rows, .skeleton-lines, .skeleton-line,
 //                   .skeleton-drawer, .skel-line, .skel-bar) instead of <Skeleton> / web/skeletons.tsx
@@ -46,6 +47,13 @@
 //                   or `ToolbarItem`, where iOS 26 already wraps every item in Liquid Glass chrome and a filled style
 //                   draws a button inside a pill; Android: `Button`/`FilledTonalButton`/`ElevatedButton`/`OutlinedButton`
 //                   inside `TopAppBar`/`ColumnPage` `actions`, where `TextButton`/`IconButton` belong)
+//   ink-raw         a hand-made primary (ink) button on the phones: iPhone `.background(Palette.ink, in: RoundedRectangle|Capsule…)`
+//                   outside Theme.swift (use InkButtonStyle in content, a plain ToolbarItem in the navigation bar);
+//                   Android `ButtonDefaults.buttonColors(containerColor = p.ink …)` (a page's add goes into the top bar's
+//                   `actions` as an IconButton/TextButton; Material's own Button already takes the ink as its primary)
+//   ime-own-check   an `isComposing` check in a web key handler (web/**/*.tsx and web/**/*.ts, the only rule the
+//                   .ts files get): guardComposing (web/typing.ts, started in web/main.tsx and web/where.tsx) already
+//                   stops every key of a composition on the window
 //   toggle-hover    a :hover rule on a toggle (.chip-btn, [aria-pressed]) that does not leave the pressed one out
 //                   (:not(.on) / :not([aria-pressed=true])): the hover face must never make an off toggle look on
 //
@@ -79,7 +87,9 @@ export const EXEMPT = {
   'button-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/],
   'control-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/, /^web\/components\/ui\//],
   'part-raw': [/\/Parts\.(swift|kt)$/],
+  'ink-raw': [/\/Theme\.swift$/],
   'part-class': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/DesignGallery\.tsx$/],
+  'ime-own-check': [/^web\/typing\.ts$/],
 }
 
 /** Rules that only count (one finding per CSS rule): left out of --list unless --all. */
@@ -201,7 +211,7 @@ function blockLines(lines, startRe) {
 /** Findings of one file: [{ rule, line, text }]. `file` is the repo-relative path with forward slashes. */
 export function lintText(file, text, defined = null) {
   const ext = path.extname(file)
-  const kind = ext === '.css' ? 'css' : ext === '.swift' ? 'swift' : ext === '.kt' ? 'kt' : ext === '.cjs' || ext === '.html' ? 'page' : 'tsx'
+  const kind = ext === '.css' ? 'css' : ext === '.swift' ? 'swift' : ext === '.kt' ? 'kt' : ext === '.cjs' || ext === '.html' ? 'page' : ext === '.ts' ? 'ts' : 'tsx'
   const raw = text.split('\n')
   const lines = stripComments(text, kind).split('\n')
   const roots = kind === 'css' ? rootLines(lines) : new Set()
@@ -213,6 +223,10 @@ export function lintText(file, text, defined = null) {
   lines.forEach((l, i) => {
     if (defined && (kind === 'css' || kind === 'tsx')) {
       for (const m of l.matchAll(/(?:var\(\s*|[\w\]]-\()(--[\w-]+)/g)) if (!m[1].startsWith('--radix-') && !m[1].startsWith('--tw-') && !defined.has(m[1])) { hit('token-unknown', i); break }
+    }
+    if (kind === 'ts') {
+      if (/\bisComposing\b/.test(l)) hit('ime-own-check', i)
+      return
     }
     if ((kind === 'swift' || kind === 'kt') && /\bText\(\s*"[✓✔✗✕×▾▸◐○⚡✦✨🤖📎→↗]\uFE0F?"/u.test(l)) hit('icon-text', i)
     if (kind === 'css') {
@@ -255,10 +269,13 @@ export function lintText(file, text, defined = null) {
       if (/<Suspense\b/.test(l) && (/fallback=\{\s*(?:null|false|<\s*><\/\s*>)\s*\}/.test(l) || (/fallback=\{\s*<(?:div|span)\b[^>]*\/>\s*\}/.test(l) && !/td-shimmer/.test(l)))) hit('loading-static', i)
       if (/<(p|li|span|div|small|b)\b[^>]*>\s*\{(?:tr|t)\(\s*["'`](?:Loading|Searching|Checking|Connecting|Starting|Fetching)[^"'`]*…["'`]\s*\)\s*\}\s*<\/\1>/.test(l) && !/td-shimmer/.test(l)) hit('loading-static', i)
       if (/<SetRow\b[^>]*label=\{\s*(?:tr|t)\(\s*["'`]Loading[^"'`]*["'`]\s*\)\s*\}/.test(l)) hit('loading-static', i)
+      // A bare "…" as the whole content is a wait too (Settings' Web Push row showed one while it looked the subscription up).
+      if (/<(p|li|span|div|small|b)\b[^>]*>\s*(?:…|\{\s*["'`]…["'`]\s*\})\s*<\/\1>/.test(l) && !/td-shimmer/.test(l)) hit('loading-static', i)
       if (/<Badge\b[^>]*>\s*\{(?:tr|t)\(\s*["'`](?:Checking|Connecting|Loading|Starting)[^"'`]*…["'`]\s*\)\s*\}\s*<\/Badge>/.test(l)) hit('loading-static', i)
       // File pickers, sliders, colour wells and hidden fields have no shadcn part: they may stay native.
       if (/<(?:textarea|select|details)[\s>]/.test(l) || (/<input\b/.test(l) && !/type=["'](?:file|range|color|hidden)["']/.test(l)) || /className=["'`]scrim[\s"'`]/.test(l)) hit('control-raw', i)
       if (/role=["']menu["']/.test(l)) hit('menu-raw', i)
+      if (/\bisComposing\b/.test(l)) hit('ime-own-check', i)
       if (/<kbd[\s>]/.test(l)) hit('kbd-raw', i)
       if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(?:btn|icon-btn)(?=[\s"'`$])/.test(l)) hit('btn-class', i)
       if (/<button\b/.test(l)) {
@@ -282,6 +299,7 @@ export function lintText(file, text, defined = null) {
       if (SWIFT_COLOR.test(l)) hit('color-raw', i)
       if (/\.borderedProminent\b/.test(l)) hit('prominent-raw', i)
       if (swiftToolbar.has(i) && /\.buttonStyle\s*\(/.test(l)) hit('toolbar-button', i)
+      if (/\.background\(\s*Palette\.ink\b(?:\.opacity\([^)]*\))?\s*,\s*in:\s*(?:RoundedRectangle|Capsule)\b/.test(l)) hit('ink-raw', i)
       // Waiting is a shimmer on the phones too (Loading.swift): no indeterminate ProgressView, no plain "Loading…".
       if (/\bProgressView\b(?!\s*\(\s*value\s*:)/.test(l) && !/\bstruct\s+ProgressView\b/.test(l)) hit('spinner', i)
       // A skeleton's VoiceOver name (`.accessibilityLabel(Text(tr("Loading…")))`) is read, not shown: not a static text.
@@ -292,6 +310,7 @@ export function lintText(file, text, defined = null) {
         if (/\.padding\(top\s*=\s*[1-4]\.dp\)/.test(l)) hit('icon-offset', i)
       }
       if (/\bIconButton\(.*?Modifier\.size\([123]\d\.dp\)(?=[^{}]*(?:\)\s*\{|$))/.test(l)) hit('icon-size', i)
+      if (/\bbuttonColors\(\s*containerColor\s*=\s*(?:p|LocalPalette\.current)\.ink\b/.test(l)) hit('ink-raw', i)
       if (/\b(?:FilterChip|AssistChip|SuggestionChip)\(|\.size\((?:[5-9]|10)\.dp\)\.background\([^;]*,\s*CircleShape\)/.test(l)) hit('part-raw', i)
       if (KT_COLOR.test(l)) hit('color-raw', i)
       if (ktTopActions.has(i) && /\b(?:Button|FilledTonalButton|ElevatedButton|OutlinedButton)\s*\(/.test(l)) hit('toolbar-button', i)
@@ -354,7 +373,7 @@ export function isLintedPath(rel) {
   if (parts.length < 2) return false
   for (let i = 1; i < parts.length - 1; i++) if (SKIP_DIRS.has(parts[i])) return false
   const top = parts[0], name = parts[parts.length - 1]
-  if (top === 'web') return /\.(tsx|css)$/.test(name) && !/\.test\./.test(name)
+  if (top === 'web') return /\.(tsx?|css)$/.test(name) && !/\.test\./.test(name) && !name.endsWith('.d.ts')
   if (top === 'ios') return name.endsWith('.swift') && !/Tests?\.swift$/.test(name)
   if (top === 'android') return name.endsWith('.kt') && !/Test\.kt$/.test(name)
   if (top === 'electron') return /\.(cjs|html)$/.test(name) && !/\.test\./.test(name)
@@ -372,7 +391,7 @@ export function listFiles(root = ROOT) {
       else if (test(e.name)) out.push(rel)
     }
   }
-  walk('web', n => /\.(tsx|css)$/.test(n) && !/\.test\./.test(n))
+  walk('web', n => /\.(tsx?|css)$/.test(n) && !/\.test\./.test(n) && !n.endsWith('.d.ts'))
   walk('ios', n => n.endsWith('.swift') && !/Tests?\.swift$/.test(n))
   walk('android', n => n.endsWith('.kt') && !/Test\.kt$/.test(n))
   walk('electron', n => /\.(cjs|html)$/.test(n) && !/\.test\./.test(n))
@@ -461,6 +480,25 @@ export function effectiveBaseline(baseline, baseCounts) {
   return out
 }
 
+/** The base commit's counts under today's file names: a file renamed since the base (git's rename detection, as
+ *  `git diff -M` shows it) keeps its count, so moving a folder is not new drift. `renames` maps old path → new path. */
+export function followRenames(baseCounts, renames) {
+  if (!baseCounts) return baseCounts
+  const out = {}
+  for (const [f, rules] of Object.entries(baseCounts)) out[renames[f] ?? f] = rules
+  return out
+}
+
+/** Files renamed between `ref` and the working tree: old path → new path. */
+export function renamesSince(ref, root = ROOT) {
+  let raw = ''
+  try { raw = execFileSync('git', ['-C', root, 'diff', '--name-status', '-M', '--diff-filter=R', '-z', ref], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }) }
+  catch { return {} }
+  const parts = raw.split('\0'), out = {}
+  for (let i = 0; i + 2 < parts.length; i += 3) if (parts[i].startsWith('R')) out[parts[i + 1]] = parts[i + 2]
+  return out
+}
+
 /** Resolve the git base commit for ratcheting: explicit `--base <ref>`, else merge-base with origin/master, else HEAD. */
 export function resolveBaseRef(argv, root = ROOT) {
   const git = (...args) => {
@@ -514,7 +552,7 @@ function main(argv) {
   const baseRef = resolveBaseRef(argv)
   let baseCounts = null
   if (baseRef) {
-    try { baseCounts = countAllAtRef(baseRef).counts } catch { /* shallow or unreadable base: fall back to baseline file */ }
+    try { baseCounts = followRenames(countAllAtRef(baseRef).counts, renamesSince(baseRef)) } catch { /* shallow or unreadable base: fall back to baseline file */ }
   }
   const cap = effectiveBaseline(baseline, baseCounts)
   const { up } = compare(counts, cap)

@@ -2,7 +2,7 @@
 // columns each shows, the quick add, the simple checklist's sections and the sidebar's count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardLaneIds, cleanWho, peopleLaneName, type Who, dueSections, forPeople, lanesFor, myOpenCount, nextWho, othersShown, quickAddHow, shownFor, visibleGroupIds, mineGroupIds, todoStyleOf, whoShown, WHO } from './issues.ts';
+import { TODO_KEYS, keysReach, boardLaneIds, cleanWho, peopleLaneName, type Who, dueSections, forPeople, groupOpenCount, lanesFor, myOpenCount, nextWho, othersShown, quickAddHow, shownFor, visibleGroupIds, mineGroupIds, todoStyleOf, whoShown, WHO } from './issues.ts';
 
 const items = [
   { status: 'todo', assignee: 'me' },
@@ -203,6 +203,18 @@ test('+ in a section or column sends all its target sets, the group too', () => 
   assert.deepEqual(addBodyFor('Call', { kind: 'lane', lane: 'backlog' }, 'me', 'all'), { ...mine, status: 'backlog', assignee: null });
 });
 
+test('an add field keeps the typed title when the save fails and clears only after it went through', async () => {
+  const { addThenClear } = await import('./issues.ts');
+  let field = 'Call the bank';
+  const clear = () => (field = '');
+  assert.equal(await addThenClear(() => Promise.reject(new Error('503 Service Unavailable')), clear), false);
+  assert.equal(field, 'Call the bank', 'a failed add loses nothing');
+  let saved = false;
+  const save = () => new Promise<void>((r) => setTimeout(() => ((saved = true), r()), 1));
+  assert.equal(await addThenClear(save, () => (assert.ok(saved, 'cleared only after the save'), clear())), true);
+  assert.equal(field, '');
+});
+
 test('done ones go last in a group, last done first', async () => {
   const { doneLast, orderSorter: os } = await import('./issues.ts');
   const xs = [
@@ -224,7 +236,7 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
     names: { titles: string[]; titleOrder: string[]; labels: string[]; labelOrder: string[] };
     defaults: { list: string; board: string; boardHasNone: boolean }; recent: { now: number; cases: { status: string; doneAgoDays: number; shown: boolean }[] };
     lanes: { cases: { who: Who; team: boolean; lanes: string[]; people: string }[] };
-    mineGroups: { now: number; me: string; rows: { group?: string; status: string; assignee: string | null; doneAgoDays: number }[]; cases: { who: Who; team: boolean; simple: boolean; windowDays: number | null; made?: string[]; expect: string[] | null }[] };
+    mineGroups: { now: number; me: string; rows: { group?: string; status: string; assignee: string | null; doneAgoDays: number }[]; open: Record<string, number>; cases: { who: Who; team: boolean; simple: boolean; windowDays: number | null; made?: string[]; expect: string[] | null }[] };
   };
   for (const m of c.moves) assert.deepEqual(dropFields(c.rows[0], m.by, m.from, m.to, m.name), m.expect);
   for (const o of c.ordering) assert.equal([...c.rows].sort(orderSorter<Row>(o.order, o.dir)).map((x) => x.n).join(''), o.expect, `${o.order} ${o.dir}`);
@@ -244,6 +256,7 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
     assert.equal(peopleLaneName(l.who, l.team), l.people, `people's lane ${JSON.stringify(l)}`);
   }
   const mg = c.mineGroups;
+  for (const [id, n] of Object.entries(mg.open)) assert.equal(groupOpenCount(mg.rows, id), n, `open in ${id}`);
   const mgRows = mg.rows.map((r) => ({ ...r, doneAt: mg.now - r.doneAgoDays * 86_400_000, updatedAt: 0 }));
   for (const m of mg.cases) {
     const ids = mineGroupIds(mgRows, m.who, mg.me, m.team, m.simple, mg.now, m.windowDays === null ? Infinity : m.windowDays * 86_400_000, m.made);
@@ -258,6 +271,16 @@ test('a drop into a label column tags the label as it is written ("Bug"), not as
   assert.deepEqual(dropFields(rows[1], 'label', 'bug', 'design', 'design'), { labels: ['design'] }, 'Bug goes, whatever its case');
 });
 
+test('X after a search leaves a selected to-do alone that the search hides', () => {
+  const all = ['bill', 'contract'];
+  const found = ['contract'];
+  assert.equal(keysReach('bill', all, null), true, 'in the list');
+  assert.equal(keysReach('bill', found, null), false, 'hidden by the search');
+  assert.equal(keysReach('bill', found, 'bill'), true, 'hidden in the list, but open in the details pane');
+  assert.equal(keysReach('bill', found, 'contract'), false, 'another one is open');
+  for (const k of ['x', 'Backspace', 'Delete']) assert.ok(TODO_KEYS.includes(k), `${k} does not go on to the chat behind`);
+});
+
 test('Manage tags checks the name the server will save before offering Undo', () => {
   const release = { name: 'Release notes' };
   const other = { name: 'Review' };
@@ -266,4 +289,41 @@ test('Manage tags checks the name the server will save before offering Undo', ()
   assert.equal(duplicateLabel(labels, '  RELEASE   notes ', other), true);
   assert.equal(duplicateLabel(labels, 'release notes', release), false);
   assert.equal(duplicateLabel(labels, 'New tag'), false);
+});
+
+test('waits for: the shared cases (web/issues.cases.json `blockers`, also run by the phone apps)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { blockState, waitsFor, canceledBlockers, makesLoop, blockerChoices, byIdOf } = await import('./issues.ts');
+  type B = { id: string; key: string; status: string; blockedBy?: string[] };
+  const c = (JSON.parse(readFileSync(new URL('./issues.cases.json', import.meta.url), 'utf8')) as {
+    blockers: { rows: B[]; state: Record<string, string>; waitsFor: Record<string, string[]>; canceled: Record<string, string[]>; loops: { id: string; set: string[]; loop: boolean }[]; choices: Record<string, string[]> };
+  }).blockers;
+  const by = byIdOf(c.rows);
+  for (const [id, s] of Object.entries(c.state)) assert.equal(blockState(by.get(id)!, by), s, `state of ${id}`);
+  for (const [id, keys] of Object.entries(c.waitsFor)) assert.deepEqual(waitsFor(by.get(id)!, by), keys, `waits for, ${id}`);
+  for (const [id, keys] of Object.entries(c.canceled)) assert.deepEqual(canceledBlockers(by.get(id)!, by), keys, `won't do, ${id}`);
+  for (const l of c.loops) assert.equal(makesLoop(l.id, l.set, by), l.loop, `loop ${JSON.stringify(l)}`);
+  for (const [id, ids] of Object.entries(c.choices)) assert.deepEqual(blockerChoices(by.get(id)!, c.rows, by).map((x) => x.id), ids, `choices for ${id}`);
+});
+
+test('S cycles a to-do through all six statuses, including Won\'t do, and wraps back to Backlog', async () => {
+  const { ISSUE_STATUSES, nextStatus } = await import('./issues.ts');
+  assert.deepEqual(ISSUE_STATUSES.map(nextStatus), ['todo', 'progress', 'review', 'done', 'canceled', 'backlog']);
+});
+
+test('a group key and label and group names: the shared cases (web/issues.cases.json, also run by the phone apps)', async () => {
+  const { cleanLabel, groupKeyFor, isGroupKey } = await import('./issues.ts');
+  const { cleanGroupName, GROUP_COLORS, nextColor } = await import('./todos.ts');
+  const { readFileSync } = await import('node:fs');
+  const c = JSON.parse(readFileSync(new URL('./issues.cases.json', import.meta.url), 'utf8')) as {
+    groupKeys: { cases: { name: string; taken: string[]; key: string }[] };
+    cleanNames: { cases: { kind: 'label' | 'group'; text: string; name: string | null }[] };
+    groupKeyChecks: { keys: Record<string, boolean> };
+    nextColors: { colors: string[]; cases: { used: string[]; color: string }[] };
+  };
+  for (const k of c.groupKeys.cases) assert.equal(groupKeyFor(k.name, k.taken), k.key, k.name);
+  for (const n of c.cleanNames.cases) assert.equal((n.kind === 'label' ? cleanLabel : cleanGroupName)(n.text), n.name, JSON.stringify(n.text));
+  for (const [k, valid] of Object.entries(c.groupKeyChecks.keys)) assert.equal(isGroupKey(k), valid, k);
+  assert.deepEqual(GROUP_COLORS, c.nextColors.colors);
+  for (const x of c.nextColors.cases) assert.equal(nextColor(x.used), x.color, String(x.used.length));
 });

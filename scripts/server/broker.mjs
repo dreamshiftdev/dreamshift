@@ -20,12 +20,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFileAtomic } from '../../kit/lib/writeatomic.cjs';
 import { readSettings } from './securitysettings.mjs';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 export const ACTIONS = ['upgrade', 'rescan', 'restart-service', 'ignore', 'unignore', 'reboot', 'close-port', 'open-port', 'stop-container', 'start-container'];
-/** Ports Taskdesk itself needs from the internet, and SSH: never closed by the broker (closing them cuts people off). */
+/** Ports Dreamshift itself needs from the internet, and SSH: never closed by the broker (closing them cuts people off). */
 export const KEEP_OPEN = new Set(['tcp/22', 'tcp/443', 'udp/3478', 'udp/41641', 'udp/41642', 'tcp/8444', 'tcp/8443']);
 const PKG = /^[a-z0-9][a-z0-9+.-]{0,100}$/;
 const VERSION = /^[0-9][a-zA-Z0-9.+:~_-]{0,199}$/;
@@ -105,7 +106,7 @@ export function decide(req, ctx) {
 
     case 'restart-service': {
       const unit = String(a.unit ?? '');
-      if (!UNIT.test(unit)) return refuse('only Taskdesk’s own services can be restarted');
+      if (!UNIT.test(unit)) return refuse('only Dreamshift’s own services can be restarted');
       return { ok: true, message: `${unit} restarted`, run: [['systemctl', 'restart', unit]] };
     }
 
@@ -145,7 +146,7 @@ export function decide(req, ctx) {
         if (bot) return refuse('opening a port again is the person’s choice');
         return { ok: true, message: `${key} no longer blocked by Server Security`, run: [['ufw', 'delete', 'deny', `${port}/${proto}`]] };
       }
-      if (KEEP_OPEN.has(key)) return refuse(`${key} is how people reach this server (SSH or the Taskdesk network): never closed by Server Security`);
+      if (KEEP_OPEN.has(key)) return refuse(`${key} is how people reach this server (SSH or the Dreamshift network): never closed by Server Security`);
       const open = (ctx.scan?.ports ?? []).some((p) => p.proto === proto && p.port === port && p.exposure === 'open');
       if (!open) return refuse(`${key} is not open to the internet`);
       let e = null;
@@ -170,7 +171,7 @@ export function decide(req, ctx) {
       }
       if (!c) return refuse('no such running container');
       if (bot) {
-        const e = emergencyFor(ctx, (f) => f.kind === 'image' && f.image === c.image);
+        const e = emergencyFor(ctx, (f) => f.kind === 'image' && f.images?.includes(c.image));
         if (!e) return refuse('the bot stops a container only for a known exploited vulnerability the internet reaches; it belongs to someone, ask them');
         return { ok: true, message: `container ${name} (${owner}) stopped: ${e.kev.join(', ')} (known exploited) in ${c.image}, reachable from the internet`, run: [[...cmd, 'stop', name]], undo: { action: 'start-container', args: { name, owner } }, emergency: { cves: e.kev, finding: e.id } };
       }
@@ -188,12 +189,6 @@ function readJson(file) {
   } catch {
     return null;
   }
-}
-function writeAtomic(file, text, mode) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text, { mode });
-  fs.chmodSync(tmp, mode);
-  fs.renameSync(tmp, file);
 }
 function sh(cmd, args, timeout = 30_000) {
   return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout, env: { ...process.env, LC_ALL: 'C' } });
@@ -253,7 +248,7 @@ export function runAll({ data, state, trustPerson = false }) {
     } else {
       result = handle(req, { data, state, now, trustPerson });
     }
-    writeAtomic(path.join(state, 'results', `${id}.json`), `${JSON.stringify(result)}\n`, 0o644);
+    writeFileAtomic(path.join(state, 'results', `${id}.json`), `${JSON.stringify(result)}\n`, { mode: 0o644 });
     fs.appendFileSync(path.join(state, 'actions.jsonl'), `${JSON.stringify(result)}\n`, { mode: 0o644 });
     console.log(`${result.ok ? 'done' : 'refused'}: ${result.action ?? '?'} ${result.message}`);
   }
@@ -288,13 +283,13 @@ function handle(req, { data, state, now, trustPerson }) {
   if (!d.ok) return { ...base, ok: false, message: d.message };
   try {
     for (const [command, ...args] of d.run ?? []) sh(command, args, 30 * 60_000);
-    if (d.ignore) writeAtomic(ignoresFile, `${JSON.stringify([...ignores.filter((x) => x.id !== d.ignore.id && x.until > now), d.ignore])}\n`, 0o644);
-    if (d.unignore) writeAtomic(ignoresFile, `${JSON.stringify(ignores.filter((x) => x.id !== d.unignore))}\n`, 0o644);
+    if (d.ignore) writeFileAtomic(ignoresFile, `${JSON.stringify([...ignores.filter((x) => x.id !== d.ignore.id && x.until > now), d.ignore])}\n`, { mode: 0o644 });
+    if (d.unignore) writeFileAtomic(ignoresFile, `${JSON.stringify(ignores.filter((x) => x.id !== d.unignore))}\n`, { mode: 0o644 });
   } catch (e) {
     const err = String(e?.stderr || e?.message || e).slice(-1500);
     return { ...base, ok: false, message: `${d.message}: failed: ${err}`, ...(d.emergency ? { emergency: d.emergency } : {}) };
   }
-  // After an upgrade: the delay's pins again, then a new scan; and whether Taskdesk itself still runs.
+  // After an upgrade: the delay's pins again, then a new scan; and whether Dreamshift itself still runs.
   if (d.after === 'delay') {
     try {
       sh('systemctl', ['start', '--no-block', 'taskdesk-security-scan.service']);
@@ -332,4 +327,4 @@ function main() {
   runAll({ data: args.data, state: args.state || process.env.TASKDESK_SECURITY_DIR || '/var/lib/taskdesk-security', trustPerson: process.env.TASKDESK_SECURITY_TRUST_PERSON === '1' });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) main();
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main();

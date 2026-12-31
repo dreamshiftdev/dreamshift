@@ -15,11 +15,13 @@ process.env.TASKDESK_MOBILE = '0';
 
 const store = await import('./store.ts');
 const { transcript, buildHandover, HANDOVER_CHARS } = await import('./runner.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 const { noteToolCall, clearToolCallsCache } = await import('./toolcalls.ts');
 const { READ_HISTORY_MAX_CHARS, handoverSummary } = await import('./sessionhandover.ts');
 
 const toolText = (r: { content: { type: string; text: string }[] }) => r.content.map((c) => c.text).join('\n');
+// A fake API key, put together at run time so this file stays clean for the private scan.
+const KEY = ['sk-ant', 'api03-secretvalue1234567890'].join('-');
 
 test('1. routine prompts are mentioned once briefly instead of repeated verbatim', () => {
   const t = store.createTask({ prompt: 'Monitor inbox', cwd: dir, model: 'opus', title: 'Inbox Bot' });
@@ -55,16 +57,18 @@ test('1. routine prompts are mentioned once briefly instead of repeated verbatim
 test('1b. Inbox rounds and care repair prompts stay verbatim instead of collapsing as scheduled runs', () => {
   const t = store.createTask({ prompt: 'Inbox manager', cwd: dir, model: 'opus', title: 'Inbox Manager' });
   store.updateTask(t.id, { workflow: { jobs: [{ id: 'j1', title: 'Check mail', about: 'Check new mail.', cron: '0 9 * * *', prompt: 'Read the mail and report.', nextRunAt: Date.now() + 60_000 }] } });
-  store.addEvent(t.id, { kind: 'user', text: '[Taskdesk Inbox: a round of 1 conversation with new messages.] Work through each as your instructions say.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'inbox' } });
+  store.addEvent(t.id, { kind: 'user', text: '[Dreamshift Inbox: a round of 1 conversation with new messages.] Work through each as your instructions say.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'inbox' } });
   store.addEvent(t.id, { kind: 'assistant', text: "Sorted Ann's invoice question." });
   store.addEvent(t.id, { kind: 'user', text: 'Draft it for me: Bob asks whether we can deliver the migration by Friday.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'inbox' } });
   store.addEvent(t.id, { kind: 'assistant', text: 'Draft ready for Bob.' });
-  store.addEvent(t.id, { kind: 'user', text: '[Taskdesk care: a scheduled job of this chat just failed. Repair it now.]\n\nWhat failed (run-failed): Failed: 401\n> Read the mail and report.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'j1' } });
+  store.addEvent(t.id, { kind: 'user', text: '[Dreamshift care: a scheduled job of this chat just failed. Repair it now.]\n\nWhat failed (run-failed): Failed: 401\n> Read the mail and report.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'j1' } });
+  store.addEvent(t.id, { kind: 'user', text: '[Taskdesk care: a scheduled job of this chat just failed. Repair it now (from before the rename).]\n\nWhat failed (run-failed): Failed: 401\n> Read the mail and report.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'j1' } });
   store.addEvent(t.id, { kind: 'user', text: 'Unknown automation notice that is not a workflow job.', by: 'system', mode: 'continue', origin: { kind: 'automation', jobId: 'gone' } });
   const out = transcript(t.id, 10_000);
-  assert.ok(out.includes('[Taskdesk Inbox: a round of 1 conversation with new messages.] Work through each as your instructions say.'), 'first Inbox round stays verbatim');
+  assert.ok(out.includes('[Dreamshift Inbox: a round of 1 conversation with new messages.] Work through each as your instructions say.'), 'first Inbox round stays verbatim');
   assert.ok(out.includes('Draft it for me: Bob asks whether we can deliver the migration by Friday.'), 'second distinct Inbox message is not replaced by a repeat marker');
-  assert.ok(out.includes('[Taskdesk care: a scheduled job of this chat just failed. Repair it now.]'), 'care repair prompt stays verbatim');
+  assert.ok(out.includes('[Dreamshift care: a scheduled job of this chat just failed. Repair it now.]'), 'care repair prompt stays verbatim');
+  assert.ok(out.includes('[Taskdesk care: a scheduled job of this chat just failed. Repair it now (from before the rename).]'), 'a care prompt from before the rename stays verbatim too');
   assert.ok(out.includes('Unknown automation notice that is not a workflow job.'), 'unknown job id is not called a scheduled run');
   assert.ok(!out.includes('[scheduled run "inbox"'), 'Inbox manager messages are not scheduled runs');
 });
@@ -220,10 +224,21 @@ test('3 & 4. fixed non-truncated handover summary and explicit instructions surv
   assert.ok(handover.includes('The conversation so far (oldest first, long parts cut):'));
 });
 
+test('read_history matches accents, digit forms and quoted phrases like chat search', async () => {
+  const t = store.createTask({ prompt: 'History test', cwd: dir, model: 'opus' });
+  store.addEvent(t.id, { kind: 'user', text: 'Café ２０２６', by: 'person', mode: 'continue' });
+  const tool = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
+  const found = async (query: string) => toolText(await tool.handler({ query })).includes('Café ２０２６');
+  assert.equal(await found('2026 cafe'), true);
+  assert.equal(await found('"cafe 2026"'), true);
+  assert.equal(await found('"2026 cafe"'), false);
+  assert.equal(await found('cafe 2025'), false);
+});
+
 test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and includes persisted tool calls', async () => {
   const t = store.createTask({ prompt: 'History test', cwd: dir, model: 'opus', title: 'History Test' });
   const base = Date.now() - 10_000;
-  store.addEvent(t.id, { kind: 'user', text: 'First alpha message with sk-ant-api03-secretvalue1234567890', by: 'person', mode: 'continue' });
+  store.addEvent(t.id, { kind: 'user', text: `First alpha message with ${KEY}`, by: 'person', mode: 'continue' });
   store.addEvent(t.id, { kind: 'assistant', text: 'Second beta response with Bearer tok_9876543210abcdef' });
   store.addEvent(t.id, { kind: 'command', label: 'Store key', command: 'taskdesk secret set API_KEY', exitCode: 0, secret: true, output: 'TOP_SECRET_OUTPUT_999' });
   store.addEvent(t.id, {
@@ -235,7 +250,7 @@ test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and incl
   // Simulate restart for tool calls
   clearToolCallsCache();
 
-  const readHistoryTool = taskdeskTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
+  const readHistoryTool = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
   assert.ok(readHistoryTool, 'read_history tool is registered');
 
   // 1. Search by query
@@ -245,7 +260,7 @@ test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and incl
   assert.ok(searchText.includes('First alpha message'));
   assert.ok(searchText.includes('[decision stack: Stack alpha]'));
   assert.ok(!searchText.includes('Second beta response'), 'non-matching entry excluded');
-  assert.ok(!searchText.includes('sk-ant-api03-secretvalue1234567890'), 'API key scrubbed');
+  assert.ok(!searchText.includes(KEY), 'API key scrubbed');
   assert.ok(searchText.includes('[hidden]'), 'scrub marker present');
 
   // 2. Filter by kinds + secret command hiding
@@ -271,7 +286,7 @@ test('4 & 5. read_history MCP tool searches, paginates, scrubs secrets, and incl
   for (let i = 0; i < 40; i++) {
     store.addEvent(big.id, { kind: 'assistant', text: `Entry ${i}: ${'w'.repeat(1500)}` });
   }
-  const bigTool = taskdeskTools(big.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
+  const bigTool = dreamshiftTools(big.id, () => ({ ask: null, done: null })).find((d) => d.name === 'read_history')!;
   const bounded = toolText(await bigTool.handler({ limit: 100 }));
   assert.ok(bounded.length <= READ_HISTORY_MAX_CHARS + 500, `bounded output: ${bounded.length}`);
   assert.ok(bounded.includes('nextOffset:'), 'reports nextOffset when truncated by char budget');

@@ -2,16 +2,19 @@
 //   - "upload": a picture the person chose in Settings › Profile (the app makes it small first).
 //   - none: the apps draw the initial in the person's colour (the default).
 // Files in <data>/avatars/: <id>.img (the picture) and index.json (a version per person for the apps' cache).
-// Single-user Dreamshift never uses this. A sign-in account's picture (an older version kept one, `has: 'sso'`) no
+// Alone, the one person's picture is kept as OWNER_AVATAR. A sign-in account's picture (an older version kept one, `has: 'sso'`) no
 // longer shows.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 export const AVATAR_DIR = path.join(DATA_DIR, 'avatars');
 const INDEX = path.join(AVATAR_DIR, 'index.json');
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+/** The id of the one person when Dreamshift runs alone (no people list): the picture of Settings › Profile. */
+export const OWNER_AVATAR = 'owner';
 /** The largest picture kept (an upload is made 256 px by the app). */
 export const MAX_BYTES = 1024 * 1024;
 /** Where the apps load a picture: outside /api/, since an <img> cannot send the x-taskdesk header (index.ts). */
@@ -38,10 +41,7 @@ function readIndex(): Index {
   }
 }
 function writeIndex(ix: Index) {
-  fs.mkdirSync(AVATAR_DIR, { recursive: true, mode: 0o700 });
-  const tmp = `${INDEX}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(ix, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, INDEX);
+  writeFileAtomic(INDEX, JSON.stringify(ix, null, 2), { mode: 0o600, dirMode: 0o700 });
 }
 const fileOf = (id: string) => path.join(AVATAR_DIR, `${id}.img`);
 
@@ -96,10 +96,7 @@ export function avatarState(id: string): { mode: AvatarMode; url?: string } {
 function store(id: string, data: Buffer, type: string) {
   const ix = readIndex();
   const prev = ix[id];
-  fs.mkdirSync(AVATAR_DIR, { recursive: true, mode: 0o700 });
-  const tmp = `${fileOf(id)}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, data, { mode: 0o600 });
-  fs.renameSync(tmp, fileOf(id));
+  writeFileAtomic(fileOf(id), data, { mode: 0o600, dirMode: 0o700 });
   // The version also carries a hash of the picture, so a lost index.json never reuses an address a browser cached.
   const h = createHash('sha256').update(data).digest('hex').slice(0, 8);
   ix[id] = { type, has: 'upload', h, v: (prev?.v ?? 0) + 1 };

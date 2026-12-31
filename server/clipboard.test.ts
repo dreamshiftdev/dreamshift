@@ -15,7 +15,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const clip = await import('./clipboard.ts');
 const store = await import('./store.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { dreamshiftTools } = await import('./tools.ts');
 const { saveSettings } = await import('./settings.ts');
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
@@ -48,6 +48,8 @@ test('clipProblem: text only, a size limit, never a vault secret or something th
   assert.equal(clip.clipProblem('Call me at 4829 13', ['482913'], none), null);
   assert.match(clip.clipProblem('ghp_abcdefghijklmnopqrstuvwxyz0123456789', [], secretIn) ?? '', /GitHub token/); // private-scan: allow fake token for the secret check
   assert.match(clip.clipProblem('-----BEGIN OPENSSH PRIVATE KEY-----\nabc', [], secretIn) ?? '', /private key/); // private-scan: allow fake key header for the secret check
+  assert.match(clip.clipProblem(['sk', 'Ab3_Cd4-Ef5_Gh6-Ij7_Kl'].join('-'), [], secretIn) ?? '', /API key/, 'a LiteLLM proxy key: sk- and 22 characters');
+  assert.equal(clip.clipProblem('pip install sk-learn-style-estimators-everywhere', [], secretIn), null, 'prose with sk- and no digit');
 });
 
 test('maskClip never shows the text: short text nothing, longer text its first four characters', () => {
@@ -63,6 +65,8 @@ test('clipRow says where the text went and, once copied, on which device', () =>
   assert.match(clip.clipRow({ ...base, target: { kind: 'window', client: 'a', device: 'web' } }), /Copy waits in your browser/);
   assert.match(clip.clipRow({ ...base, target: { kind: 'phone' } }), /sent to your phone/);
   assert.match(clip.clipRow({ ...base, target: { kind: 'push' } }), /notification/);
+  // A long note is cut at 80 without half an emoji.
+  assert.match(clip.clipRow({ ...base, note: `${'n'.repeat(79)}📅tail`, target: { kind: 'push' } }), new RegExp(`${'n'.repeat(79)}: `));
   assert.equal(clip.clipRow({ ...base, target: { kind: 'push' }, copied: { at: 1, on: 'android' } }), 'Copied to your clipboard on the Android phone: Reply to Anna: Hell… (31 characters)');
 });
 
@@ -87,7 +91,7 @@ test('one person never gets another person\'s clips', () => {
   assert.equal(clip.pendingClip('alice')?.id, c.id);
 });
 
-const toolOf = (taskId: string) => taskdeskTools(taskId, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'clipboard_set')!;
+const toolOf = (taskId: string) => dreamshiftTools(taskId, () => ({ ask: null, done: null }) as never).find((t) => t.name === 'clipboard_set')!;
 const live: Record<string, unknown>[] = [];
 store.onChange((m) => {
   if ((m as { type?: string }).type === 'clipboard') live.push(m as Record<string, unknown>);

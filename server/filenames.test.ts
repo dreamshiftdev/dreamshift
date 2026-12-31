@@ -22,6 +22,11 @@ test('folders, slashes, control and invisible direction characters never reach t
   assert.equal(safeFileName('tab\there.txt', 'file'), 'tab_here.txt');
 });
 
+test('the same name on every system: a colon is no drive and a backslash no folder', () => {
+  assert.equal(safeFileName('c:report.pdf', 'file'), 'c_report.pdf');
+  assert.equal(safeFileName('a\\b.txt', 'file'), 'a_b.txt');
+});
+
 test('brackets only where asked for (browser downloads)', () => {
   assert.equal(safeFileName('report (2).pdf', 'file'), 'report _2_.pdf');
   assert.equal(safeFileName('report (2).pdf', 'download', { parens: true }), 'report (2).pdf');
@@ -40,4 +45,16 @@ test('nothing left, or only dots: the fallback', () => {
   assert.equal(safeFileName('/', 'download', { parens: true }), 'download');
   assert.equal(safeFileName('..', 'download', { parens: true }), 'download');
   assert.equal(safeFileName('.', 'file'), 'file');
+});
+
+test('a name cut from the front never starts with a mark whose letter was cut away', () => {
+  // Arabic harakat, Hebrew niqqud and Tamil vowel signs are marks of the letter before them, and NFC leaves them
+  // apart. The byte cut can land between the two, and the name then starts with a mark that no letter carries.
+  const mark = /^\p{M}/u;
+  for (const name of ['مُحَمَّد'.repeat(8), 'שָׁלוֹם'.repeat(9), 'தமிழ்'.repeat(9)]) {
+    const out = safeFileName(`${name}.pdf`, 'file');
+    assert.ok(Buffer.byteLength(out) <= 120, `${JSON.stringify(out.slice(0, 6))} is over 120 bytes`);
+    assert.ok(out.endsWith('.pdf'), `${JSON.stringify(out.slice(-6))} lost the extension`);
+    assert.equal(mark.test(out), false, `the saved name starts with a combining mark: ${JSON.stringify(out.slice(0, 3))}`);
+  }
 });

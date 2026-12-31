@@ -4,7 +4,7 @@
 // field, a one-time code, the app terminal, or a key field that goes to the key store). The status line follows the
 // provider's live status. Opened from Settings › AI providers (A), the model picker's + and ⌘K "Add a provider…".
 // Installing an agent is never done from here: an admin gets the exact pinned install command to run.
-import { ariaKeys } from './keys.ts';
+import { ariaKeys, numberKey } from './keys.ts';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, logoKey, type CatalogEntry, type LoginMethod, type ProviderCatalog, type ProviderKind, type ProviderStatus, type ProviderStub } from './api.ts';
 import { KIND_INFO } from './dialogs.tsx';
@@ -17,7 +17,7 @@ import { reserveLoginTab } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
 import { CopyBtn } from './Chat.tsx';
 import { keyAway } from './surface.tsx';
-import { isTyping, inOverlay } from './typing.ts';
+import { isTyping, inOverlay, escUsed, ownEnter } from './typing.ts';
 import { serverText, useT } from './i18n.ts';
 import { refreshModels } from './Models.tsx';
 import { StepNumber, Badge, Button, Card, Chip, Dialog, Highlight, Icon, Kbd, Notice, SearchEmpty, SearchField, Segmented, Shimmer, SkeletonRows } from './ui.tsx';
@@ -71,7 +71,7 @@ export type ProviderWizardResult = { provider?: ProviderStatus; checking?: boole
 type Known = ProviderStatus | ProviderStub;
 const statusOf = (k: Known): ProviderStatus | null => ('ready' in k ? k : null);
 
-export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { initialKind?: ProviderKind; existing?: Known[]; onClose: (result?: ProviderWizardResult) => void; onAdded?: (p: ProviderStatus) => void }) {
+export function ProviderWizard({ initialKind, initialAgent, existing, onClose, onAdded }: { initialKind?: ProviderKind; /** With `initialKind` 'acp': the agent to open on (the welcome tour's picks). */ initialAgent?: string; existing?: Known[]; onClose: (result?: ProviderWizardResult) => void; onAdded?: (p: ProviderStatus) => void }) {
   const tr = useT();
   const uid = useId();
   const [catalog, setCatalog] = useState<ProviderCatalog | null>(null);
@@ -107,7 +107,7 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
       const list: Known[] = c.existing.map((x) => existing?.find((p) => p.id === x.id) ?? x);
       setCatalog(c);
       setProviders(list);
-      const start = initialKind ? c.entries.find((e) => e.kind === initialKind) : undefined;
+      const start = initialKind ? c.entries.find((e) => e.kind === initialKind && (!initialAgent || e.agent === initialAgent)) : undefined;
       if (start) choose(start, list);
     });
     return () => {
@@ -204,19 +204,21 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
   // Keys: ↵ next, esc back, / search, M show more, 1–9 pick, ↑↓ move; the sign-in step has its own (SignInStep).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(boxRef.current) || inOverlay(e) || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (keyAway(boxRef.current) || inOverlay(e) || ownEnter(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const inField = isTyping(e);
+      const n = numberKey(e);
       if (e.key === 'Escape') {
         // In the sign-in step a field or the terminal keeps its own Esc.
         if (inField && step === 'signin') return;
         if (e.target === searchRef.current) return;
+        escUsed(e);
         void back();
       } else if (step === 'signin') return;
       else if (e.key === 'Enter' && !e.shiftKey) void forward();
       else if (inField && !(step === 'provider' && (e.key === 'ArrowDown' || e.key === 'ArrowUp'))) return;
       else if (step === 'provider' && e.key === '/') searchRef.current?.focus();
       else if (step === 'provider' && (e.key === 'm' || e.key === 'M') && !query) setMore((m) => !m);
-      else if (step === 'provider' && /^[1-9]$/.test(e.key) && shown[Number(e.key) - 1]) choose(shown[Number(e.key) - 1]);
+      else if (step === 'provider' && n && shown[n - 1]) choose(shown[n - 1]);
       else if (step === 'provider' && (e.key === 'ArrowDown' || e.key === 'ArrowRight')) setActive((i) => Math.min(shown.length - 1, i + 1));
       else if (step === 'provider' && (e.key === 'ArrowUp' || e.key === 'ArrowLeft')) setActive((i) => Math.max(0, i - 1));
       else return;
@@ -256,7 +258,7 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
           />
           <div className="wiz-grid" role="radiogroup" aria-label={tr('Provider')}>
             {shown.map((e, i) => (
-              <Card key={entryKey(e)} size="sm" selected={i === active} className="wiz-card" role="radio" aria-checked={i === active} onMouseEnter={() => setActive(i)} onClick={() => choose(e)} aria-keyshortcuts={ariaKeys(i < 9 && i + 1)}>
+              <Card key={entryKey(e)} size="sm" selected={i === active} className="wiz-card" role="radio" aria-checked={i === active} onClick={() => choose(e)} aria-keyshortcuts={ariaKeys(i < 9 && i + 1)}>
                 <span className="wiz-card-top">
                   <Logo kind={logoKey({ kind: e.kind, agent: e.agent })} size={18} />
                   <span className="wiz-card-name"><Highlight text={tr(e.label)} query={query} /></span>
@@ -273,7 +275,7 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
           </div>
           {!shown.length && <SearchEmpty query={query} things={tr('providers or agents')} onClear={() => setQuery('')} />}
           {!query && moreCount(catalog.entries) > 0 && (
-            <Chip size="sm" on={more} className="wiz-more" onClick={() => setMore((m) => !m)} data-tip={tr('More coding agents (ACP) · M')} aria-keyshortcuts={ariaKeys("M")}>
+            <Chip size="sm" on={more} className="wiz-more" onClick={() => setMore((m) => !m)} data-tip={tr('More agents (ACP) · M')} aria-keyshortcuts={ariaKeys("M")}>
               {more ? tr('Show fewer') : tr('Show more ({n})', { n: moreCount(catalog.entries) })} <Kbd hint>M</Kbd>
             </Chip>
           )}
@@ -422,7 +424,8 @@ function SignInStep({
     const seq = ++checkSeq.current;
     inFlight.current = true;
     if (force) setChecking(true);
-    api.providerStatus(id).then((p) => {
+    // Check again (force) asks for a fresh check, not the agent's status kept for minutes (#5803).
+    api.providerStatus(id, force).then((p) => {
       if (seq !== checkSeq.current) return;
       setStatus(p);
       if (!claude) onProv(p);
@@ -536,8 +539,9 @@ function SignInStep({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(bodyRef.current) || inOverlay(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (keyAway(bodyRef.current) || inOverlay(e) || ownEnter(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const inField = isTyping(e);
+      const n = numberKey(e);
       if (e.key === 'Enter' && !e.shiftKey) {
         if (inField && m?.kind === 'key') void saveKey();
         else if (inField) return;
@@ -545,8 +549,9 @@ function SignInStep({
         else if (m && m.kind !== 'key' && !login && !term && !orUrl) void start();
         else return;
       } else if (inField) return;
-      else if (/^[1-9]$/.test(e.key) && methods[Number(e.key) - 1]) pick(methods[Number(e.key) - 1].id);
+      else if (n && methods[n - 1]) pick(methods[n - 1].id);
       else if ((e.key === 'd' || e.key === 'D') && docs) window.open(docs, '_blank', 'noopener');
+      else if ((e.key === 'p' || e.key === 'P') && entry.training) window.open(entry.training.url, '_blank', 'noopener');
       else if (e.key === 'r' || e.key === 'R') check(true);
       else if ((e.key === 't' || e.key === 'T') && login) setShowTerm((s) => !s);
       else return;
@@ -576,7 +581,8 @@ function SignInStep({
           </div>
           {ready && !verifying && <Badge tone="ok">{tr('Ready')}</Badge>}
         </div>
-        <Notice className="wiz-status" tone={status && !ready && !verifying ? 'warn' : 'neutral'}
+        {/* Ready: the badge says so; the status line and Check again only show while it is not ready yet. */}
+        {(!ready || verifying) && <Notice className="wiz-status" tone={status && !ready && !verifying ? 'warn' : 'neutral'}
           action={
             <Button variant="ghost" kbd="R" busy={checking} onClick={() => check(true)} tip={tr('Check the status again · R')}><Icon name="refresh" />{tr('Check again')}</Button>
           }>
@@ -587,7 +593,7 @@ function SignInStep({
           ) : (
             <Shimmer>{tr('Checking…')}</Shimmer>
           )}
-        </Notice>
+        </Notice>}
 
         {/* Claude adds an account each time (several accounts take turns at their limits), also when one is ready. */}
         {claude && ready && catalog.admin !== false && <p className="tm-note">{tr('Claude is ready. Add another Claude account here: chats move to the next account when one reaches its limit.')}</p>}
@@ -635,7 +641,7 @@ function SignInStep({
               </div>
             ) : login ? (
               <>
-                <TourSignIn provider={login.provider} spec={login.spec} tab={login.tab} terminal={showTerm} cancel={cancelLogin} onConnected={onConnected} onHideTerminal={() => setShowTerm(false)} onRetry={() => void start()} />
+                <TourSignIn provider={login.provider} providerId={id ?? undefined} spec={login.spec} tab={login.tab} terminal={showTerm} cancel={cancelLogin} onConnected={onConnected} onHideTerminal={() => setShowTerm(false)} onRetry={() => void start()} />
                 <Button size="sm" variant="ghost" kbd="T" onClick={() => setShowTerm((s) => !s)}>{showTerm ? tr('Hide the terminal') : tr('Show the terminal')}</Button>
               </>
             ) : term ? (
@@ -645,7 +651,6 @@ function SignInStep({
                 <Button variant="primary" kbd="↵" busy={busy} onClick={() => void start()}>
                   {lp || m.kind === 'browser' ? tr('Sign in') : tr('Open the terminal')}
                 </Button>
-                {m.command && !lp && <span className="tm-note">{tr('Runs: {cmd}', { cmd: m.command })}</span>}
               </div>
             )}
             {m.link && m.kind === 'key' && linkHost(m.link) && (
@@ -656,6 +661,13 @@ function SignInStep({
           </>
         )}
         {note && <Notice tone="neutral" inline>{serverText(note)}</Notice>}
+        {entry.turnedOff && <p className="tm-note wiz-off">{serverText(entry.turnedOff)}</p>}
+        {entry.training && (
+          <p className="tm-note wiz-training">
+            {serverText(entry.training.note)}{' '}
+            <a className="wiz-link" href={entry.training.url} target="_blank" rel="noreferrer" data-tip={tr('Open the privacy settings · P')} aria-keyshortcuts={ariaKeys('P')}>{tr('Privacy settings')} <Kbd hint>P</Kbd></a>
+          </p>
+        )}
       </div>
       <div className="dialog-bar">
         <Button variant="ghost" kbd="esc" onClick={onBack}>{tr('Back')}</Button>

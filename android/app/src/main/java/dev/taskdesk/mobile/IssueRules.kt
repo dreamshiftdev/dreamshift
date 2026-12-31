@@ -3,7 +3,7 @@ package dev.taskdesk.mobile
 import dev.taskdesk.mobile.api.Issue
 
 /**
- * The To-dos tab's rules (web/issues.ts, the web's To-dos page web/Issues.tsx, ios/Taskdesk/Issues.swift): statuses,
+ * The To-dos tab's rules (web/issues.ts, the web's To-dos page web/Issues.tsx, ios/Dreamshift/Issues.swift): statuses,
  * the board's lanes, the list's order, the filters, the search and the simple checklist's sections. To-dos are things
  * people do: what agents do (each task's own issue) never shows (`forPeople`). Pure, tested in IssueRulesTest.
  */
@@ -16,11 +16,95 @@ object IssueRules {
     /** The board's Done lane shows the issues done in the last 14 days, unless "Show older". */
     const val RECENT_MS = 14 * 86_400_000.0
 
+    /** A new to-do's page closes only once the add went through (web/issues.ts addThenClear): `error` is the add's
+     *  answer, null once added; a failed add keeps the page open with the typed title and its error. True when added. */
+    fun addThenClose(error: String?, close: () -> Unit): Boolean {
+        if (error != null) return false
+        close()
+        return true
+    }
+
+    /** A new group's key from its name (web/issues.ts groupKeyFor, the "groupKeys" cases of web/issues.cases.json):
+     *  initials of several words, else the first letters, a letter first, made unique against `taken` with a digit. */
+    fun groupKeyFor(name: String, taken: List<String>): String {
+        val words = CatalogRules.asciiLower(name).replace(Regex("[^a-z0-9 ]"), " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        var base = (if (words.size > 1) words.joinToString("") { it.take(1) }.take(4) else (words.firstOrNull() ?: "g").take(3)).uppercase()
+        if (base.firstOrNull() !in 'A'..'Z') base = "G$base".take(4)
+        if (base == "I") base = "IS"
+        var k = base
+        var n = 2
+        while (k in taken) k = "$base${n++}"
+        return k
+    }
+
+    /** A label's name (`max` 30, web/issues.ts cleanLabel) or a group's (40, web/todos.ts cleanGroupName): one line,
+     *  spaces folded, trimmed, never half an emoji; null when nothing is left (the "cleanNames" cases). */
+    fun cleanName(v: String?, max: Int): String? {
+        val s = v?.replace(SPACES, " ")?.trim(' ') ?: return null
+        val cut = if (s.length <= max) s else s.take(if (max > 0 && s[max - 1].isHighSurrogate()) max - 1 else max)
+        return cut.ifEmpty { null }
+    }
+
+    /** The spaces of JavaScript's `\s` (JsSpace), which the web's rule folds. */
+    private val SPACES = Regex("[${JsSpace.CLASS}]+")
+
+    /** A group's key as a person may type it (web/issues.ts isGroupKey): 1 to 6 capital letters or digits, a letter first. */
+    fun isGroupKey(k: String) = Regex("[A-Z][A-Z0-9]{0,5}").matches(k)
+
+    /** The colours a group or tag can have (web/todos.ts GROUP_COLORS), and a new one's: the first not in use (nextColor). */
+    val GROUP_COLORS = listOf("#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#db2777", "#65a30d") // i18n-ignore: colours
+    fun nextColor(used: List<String>): String = GROUP_COLORS.firstOrNull { it !in used } ?: GROUP_COLORS[used.size % GROUP_COLORS.size]
+
     /** A status's name in the app's language. */
     fun name(status: String) = NAMES[status]?.let { tr(it) } ?: status.replaceFirstChar { it.uppercase() }
     /** A priority's name in the app's language. */
     fun priorityName(p: Int) = tr(PRIORITIES.getOrElse(p) { PRIORITIES[0] })
     fun closed(i: Issue) = i.status == "done" || i.status == "canceled"
+
+    // Waits for (web/issues.ts blockState, waitsFor, canceledBlockers, makesLoop, blockerChoices; web/issues.cases.json
+    // `blockers`, also run by the web and the iPhone).
+    enum class BlockState { FREE, WAITING, READY, CANCELED }
+    private fun isClosed(s: String) = s == "done" || s == "canceled"
+    /** Its blockers that are still there (a deleted one no longer blocks). */
+    private fun blockers(i: Issue, by: Map<String, Issue>) = i.blockedBy.orEmpty().mapNotNull { by[it] }
+    fun byId(all: List<Issue>): Map<String, Issue> = all.associateBy { it.id }
+    fun blockState(i: Issue, by: Map<String, Issue>): BlockState {
+        val bs = blockers(i, by)
+        return when {
+            bs.isEmpty() -> BlockState.FREE
+            bs.any { !isClosed(it.status) } -> BlockState.WAITING
+            bs.any { it.status == "canceled" } -> BlockState.CANCELED
+            else -> BlockState.READY
+        }
+    }
+    /** The keys it still waits for ("Waits for TAS-9"). */
+    fun waitsFor(i: Issue, by: Map<String, Issue>) = blockers(i, by).filter { !isClosed(it.status) }.map { it.key }
+    /** The keys of its blockers that are Won't do. */
+    fun canceledBlockers(i: Issue, by: Map<String, Issue>) = blockers(i, by).filter { it.status == "canceled" }.map { it.key }
+    /** Would `id` blocked by `set` make a loop (itself, or a blocker that waits for it, however far)? */
+    fun makesLoop(id: String, set: List<String>, by: Map<String, Issue>): Boolean {
+        val seen = mutableSetOf<String>()
+        val stack = ArrayDeque(set)
+        while (stack.isNotEmpty()) {
+            val b = stack.removeLast()
+            if (b == id) return true
+            if (!seen.add(b)) continue
+            stack.addAll(by[b]?.blockedBy.orEmpty())
+        }
+        return false
+    }
+    /** What the picker offers: another open to-do, not yet a blocker, that makes no loop. */
+    fun blockerChoices(i: Issue, all: List<Issue>, by: Map<String, Issue>) =
+        all.filter { it.id != i.id && !isClosed(it.status) && it.id !in i.blockedBy.orEmpty() && !makesLoop(i.id, listOf(it.id), by) }
+    /** The row's chip: "Waits for TAS-9", or "TAS-9 won't be done" (second: off); null when it waits for nothing. */
+    fun waitLabel(i: Issue, by: Map<String, Issue>): Pair<String, Boolean>? {
+        if (closed(i) || i.blockedBy.isNullOrEmpty()) return null
+        return when (blockState(i, by)) {
+            BlockState.WAITING -> tr("Waits for {keys}", "keys" to waitsFor(i, by).joinToString(", ")) to false
+            BlockState.CANCELED -> tr("{keys} won't be done", "keys" to canceledBlockers(i, by).joinToString(", ")) to true
+            else -> null
+        }
+    }
 
     /** The board's lanes; the phone shows one at a time (segments Todo · I do it · Done; `boardLanes`). No agents' lane. */
     enum class Lane(private val en: String) {
@@ -240,6 +324,9 @@ object IssueRules {
     /** Whether a to-do shows on the To-dos tab at all: never the issues agents do (web/issues.ts forPeople). */
     fun forPeople(i: Issue) = i.assignee != "agent"
 
+    /** How many open to-dos a group shows, without the issues agents do (web/issues.ts groupOpenCount). */
+    fun groupOpenCount(items: List<Issue>, id: String) = items.count { it.group == id && forPeople(it) && !closed(it) }
+
     /** The filter, the same words as the task lists (web/issues.ts WHO): Mine (the default: what I do myself) or
      *  Everyone (the whole team's list with what nobody does yet). Shown only with several people (`whoShown`). */
     enum class Who(private val en: String) {
@@ -307,11 +394,24 @@ object IssueRules {
         })
     }
 
+    /** A refresh while the editor is open must not turn someone else's changes into local edits. */
+    fun changedFields(opened: Map<String, Any?>, current: Issue, fields: Map<String, Any?>): Map<String, Any?> {
+        val previous = previousFields(current, fields.keys)
+        return fields.filter { (key, value) -> opened[key] != value && previous[key] != value }
+    }
+
+    /** The agent already gets the current notes. Only a local edit is an extra instruction. */
+    fun handOffNote(opened: Map<String, Any?>, current: Issue, notes: String): String? {
+        val draft = notes.trim()
+        return notes.takeIf { draft.isNotEmpty() && draft != (opened["notes"] as? String)?.trim() && draft != current.notes.orEmpty().trim() }
+    }
+
     /** Only undo fields that changed. Clearing a due date also removes its reminders. */
     fun previousFields(i: Issue, keys: Set<String>): Map<String, Any?> = mapOf(
         "title" to i.text, "notes" to i.notes.orEmpty(), "priority" to i.priority, "labels" to i.labels,
         "group" to i.group, "assignee" to i.assignee, "status" to i.status, "order" to i.order,
         "due" to i.due, "remind" to i.remind.orEmpty(),
+        "blockedBy" to i.blockedBy.orEmpty(), "agentWhenReady" to (i.agentWhenReady == true),
     ).filterKeys { it in keys || (it == "remind" && "due" in keys) }
 
     /** What shows: the who filter, the group chip (null: all) and the search. */

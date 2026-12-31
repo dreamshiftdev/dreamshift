@@ -1,11 +1,12 @@
 // Small helpers shared by the taskdesk commands.
 import { execFileSync, spawnSync } from 'node:child_process'
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spellLetters } from './letters.mjs'
+import { asciiFold } from './letters.mjs'
+import dreamshiftPaths from './dreamshift-paths.cjs'
+import { writeFileAtomic } from './writeatomic.cjs'
 
 export const HOME = os.homedir()
 /**
@@ -13,7 +14,7 @@ export const HOME = os.homedir()
  * every start, so the app points this link at its mount each time (electron/localservice.cjs `linkService`). What the
  * kit writes into other programs' settings goes through it. No other install has the link.
  */
-const SERVICE_LINK = path.join(HOME, '.local', 'share', 'taskdesk', 'service')
+const SERVICE_LINK = path.join(dreamshiftPaths.shareDir(HOME), 'service')
 export const KIT = (() => {
   const real = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const linked = path.join(SERVICE_LINK, 'kit')
@@ -23,8 +24,9 @@ export const KIT = (() => {
   } catch {}
   return real
 })()
-export const CONFIG_DIR = process.env.TASKDESK_KIT_HOME ?? path.join(HOME, '.config', 'taskdesk')
-export const CACHE_DIR = path.join(HOME, '.cache', 'taskdesk')
+// ~/.config/dreamshift once the folder moved (kit/lib/dreamshift-paths.cjs), until then ~/.config/taskdesk. Same for the cache.
+export const CONFIG_DIR = process.env.TASKDESK_KIT_HOME ?? dreamshiftPaths.configDir(HOME)
+export const CACHE_DIR = dreamshiftPaths.cacheDir(HOME)
 /** The command (old name kit/bin/taskdesk, still run by settings written before: cliname.mjs). */
 export const BIN = path.join(KIT, 'bin', 'dreamshift')
 /** The old command name, a shim to BIN until CLI_COMPAT_UNTIL. */
@@ -53,11 +55,11 @@ export function readJson(file, fallback) {
 }
 
 /**
- * ~/.claude/settings.json for a caller that writes it back. The file is the person's own, often edited by hand: no file
- * or an empty one is {}, but one that does not parse throws (code BAD_SETTINGS), so it is never written over. Callers
- * that only look use readJson.
+ * A JSON file for a caller that writes it back (~/.claude/settings.json, config.json: people edit them by hand). No file
+ * or an empty one is {}; one that does not parse throws (code BAD_JSON), so it is never written over. Callers that only
+ * look use readJson.
  */
-export function readClaudeSettings(file) {
+export function readJsonForWrite(file) {
   let text
   try {
     text = fs.readFileSync(file, 'utf8')
@@ -71,23 +73,14 @@ export function readClaudeSettings(file) {
   } catch (err) {
     // Only the place: the parser's own message can quote the file, which may hold keys (env).
     const at = err.message.match(/line \d+ column \d+/)?.[0]
-    throw Object.assign(new Error(`${file.replace(HOME, '~')} is not valid JSON${at ? ` (${at})` : ''}, so Taskdesk left it as it is. Correct the file, then run: taskdesk setup`), { code: 'BAD_SETTINGS' })
+    const shown = file.startsWith(`${HOME}/`) ? `~${file.slice(HOME.length)}` : file
+    throw Object.assign(new Error(`${shown} is not valid JSON${at ? ` (${at})` : ''}, so Dreamshift left it as it is. Correct the file, then run: dreamshift setup`), { code: 'BAD_JSON' })
   }
 }
 
-/** Writes atomically (temp file + rename), mode 600 unless told otherwise. */
+/** JSON written whole (writeatomic.cjs), mode 600 unless told otherwise. */
 export function writeJson(file, data, { indent = 2, mode = 0o600 } = {}) {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
-  try {
-    fs.writeFileSync(tmp, `${JSON.stringify(data, null, indent)}\n`, { mode })
-    fs.renameSync(tmp, file)
-  } catch (err) {
-    try {
-      fs.rmSync(tmp, { force: true })
-    } catch {}
-    throw err
-  }
+  writeFileAtomic(file, `${JSON.stringify(data, null, indent)}\n`, { mode })
 }
 
 export function run(cmd, args, opts = {}) {
@@ -110,11 +103,8 @@ export function has(cmd) {
 }
 
 export const slug = s =>
-  spellLetters(s)
+  asciiFold(s)
     .toLowerCase()
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
 
@@ -127,5 +117,8 @@ export function fail(msg, code = 1) {
 export function fill(value, lookup) {
   return value.replace(/\$\{([A-Za-z0-9_]+)\}/g, (_, n) => (n === 'HOME' ? HOME : n === 'TASKDESK_KIT_HOME' ? CONFIG_DIR : lookup(n)))
 }
+
+/** A path from a connector's environment with ${HOME} and ${TASKDESK_KIT_HOME} (the config folder `dir`) filled in. */
+export const expandKitPath = (v, dir = CONFIG_DIR) => String(v ?? '').replaceAll('${HOME}', HOME).replaceAll('${TASKDESK_KIT_HOME}', dir)
 
 export const placeholders = value => [...String(value).matchAll(/\$\{([A-Za-z0-9_]+)\}/g)].map(m => m[1]).filter(n => n !== 'HOME' && n !== 'TASKDESK_KIT_HOME')

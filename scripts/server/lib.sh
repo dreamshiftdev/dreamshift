@@ -11,6 +11,10 @@ export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_SUSPEND=1
 DRY_RUN="${DRY_RUN:-0}"
 CHANGED=0
+# The last part of a pipe runs in this shell, not in a subshell, so `producer | write_file FILE` sets CHANGED for its
+# caller (without it the caller kept the CHANGED of the write before). Scripts run without job control, where bash
+# honours it. A `... | while read` loop at the end of a pipe therefore also sets its variables here.
+shopt -s lastpipe
 
 ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 info() { printf '  · %s\n' "$*"; }
@@ -42,13 +46,11 @@ need_root() {
 # FILE (NAME=value lines, never sourced), so a later run without it (finishing the setup over SSH) uses the same one;
 # without it the value comes from FILE, else DEFAULT. A dry run reads but writes nothing.
 keep_setting() {
-  local file="$1" name="$2" def="$3" val="${!2:-}" tmp
+  local file="$1" name="$2" def="$3" val="${!2:-}"
   if [ -n "$val" ]; then
     if ! dry && [ "$(sed -n "s/^$name=//p" "$file" 2>/dev/null | tail -1)" != "$val" ]; then
       mkdir -p "$(dirname "$file")"
-      tmp="$(mktemp "$file.XXXXXX")"
-      { grep -v "^$name=" "$file" 2>/dev/null || true; printf '%s=%s\n' "$name" "$val"; } >"$tmp"
-      chmod 0644 "$tmp" && mv "$tmp" "$file"
+      { grep -v "^$name=" "$file" 2>/dev/null || true; printf '%s=%s\n' "$name" "$val"; } | write_whole "$file" 0644
     fi
   elif [ -r "$file" ]; then
     val="$(sed -n "s/^$name=//p" "$file" | tail -1)"
@@ -109,10 +111,12 @@ _imds_public_v4() {
   return 2
 }
 
-# metadata_public_v4 [BASE_URL]: asks cloud instance metadata (AWS IMDSv2, Google Cloud, Azure) for a 1:1 NAT public
-# IPv4 using short timeouts. Stops immediately on TCP/timeout failures so non-cloud hosts do not wait across probes.
+# metadata_public_v4 [BASE_URL [ECHO_URL]]: asks cloud instance metadata (AWS IMDSv2, Google Cloud, Azure) for a
+# 1:1 NAT public IPv4 using short timeouts. Stops immediately on TCP/timeout failures so non-cloud hosts do not wait
+# across probes. On Oracle Cloud (OCI IMDSv2 /opc/v2/instance/), where metadata confirms a 1:1 NAT cloud VM but omits
+# the public IPv4, falls back to a short IPv4 echo lookup validated with is_public_v4.
 metadata_public_v4() {
-  local base="${1:-http://169.254.169.254}" token="" rc=0
+  local base="${1:-http://169.254.169.254}" echo_url="${2:-https://checkip.amazonaws.com}" token="" oci="" ip="" rc=0
   have curl || return 1
 
   # AWS EC2 (IMDSv2): request a short-lived session token first, then read public-ipv4.
@@ -136,24 +140,40 @@ metadata_public_v4() {
   [ "$rc" -eq 2 ] && return 1
 
   # Microsoft Azure
+  rc=0
   _imds_public_v4 "Metadata: true" \
-    "$base/metadata/instance/network/interface/0/ipv4/ipAddress/0/publicIpAddress?api-version=2021-02-01&format=text" \
-    && return 0
+    "$base/metadata/instance/network/interface/0/ipv4/ipAddress/0/publicIpAddress?api-version=2021-02-01&format=text" || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  [ "$rc" -eq 2 ] && return 1
+
+  # Oracle Cloud Infrastructure (IMDSv2): /opc/v2/instance/ confirms a cloud VM behind 1:1 NAT,
+  # but OCI metadata omits the public IPv4. Only then fall back to an IPv4 echo lookup.
+  rc=0
+  oci="$(curl -fsS --connect-timeout 1 --max-time 2 \
+    -H "Authorization: Bearer Oracle" \
+    "$base/opc/v2/instance/" 2>/dev/null)" || rc=$?
+  if [ "$rc" -eq 0 ] && [[ $oci == *'"availabilityDomain"'* || $oci == *'"compartmentId"'* ]]; then
+    ip="$(curl -4fsS --connect-timeout 2 --max-time 3 "$echo_url" 2>/dev/null || true)"
+    if is_public_v4 "$ip"; then
+      printf '%s\n' "$(printf '%s' "$ip" | tr -d '\r\n')"
+      return 0
+    fi
+  fi
   return 1
 }
 
-# mesh_addresses [IMDS_BASE]: prints "<public_ip>|<bind_ip>". A public route source uses that address for both; a
-# private route source whose cloud metadata yields a public IPv4 (1:1 NAT) binds 0.0.0.0 because the public IP is not
-# on a local interface; otherwise prints "|0.0.0.0" and returns 1.
+# mesh_addresses [IMDS_BASE [ECHO_URL]]: prints "<public_ip>|<bind_ip>". A public route source uses that address for
+# both; a private route source whose cloud metadata yields a public IPv4 (1:1 NAT) binds 0.0.0.0 because the public IP
+# is not on a local interface; otherwise prints "|0.0.0.0" and returns 1.
 mesh_addresses() {
-  local base="${1:-http://169.254.169.254}" src="" ip=""
+  local base="${1:-http://169.254.169.254}" echo_url="${2:-}" src="" ip=""
   src="$(route_src_v4 || true)"
   if is_public_v4 "$src"; then
     printf '%s|%s\n' "$src" "$src"
     return 0
   fi
   if [ -n "$src" ] || [ "$base" != "http://169.254.169.254" ]; then
-    if ip="$(metadata_public_v4 "$base")"; then
+    if ip="$(metadata_public_v4 "$base" ${echo_url:+"$echo_url"})"; then
       printf '%s|%s\n' "$ip" "0.0.0.0"
       return 0
     fi
@@ -300,14 +320,94 @@ le_fallback() {
   le_other_name "$host" "$ip"
 }
 
+# ufw_shadow_rules [TARGETS]: prints catch-all iptables INPUT rules targeting TARGETS (default: REJECT|DROP) that sit
+# ahead of ufw-before-input and therefore shadow ufw. Returns 0 if at least one is found, 1 otherwise.
+ufw_shadow_rules() {
+  local targets="${1:-REJECT|DROP}" re="" rules="" line="" found=1
+  re="^-A INPUT -j (${targets})( --reject-with [a-z0-9-]+)?$"
+  have iptables || return 1
+  rules="$(iptables -S INPUT 2>/dev/null)" || return 1
+  grep -qxF -- '-A INPUT -j ufw-before-input' <<<"$rules" || return 1
+  while IFS= read -r line; do
+    [ "$line" = '-A INPUT -j ufw-before-input' ] && break
+    if [[ $line =~ $re ]]; then
+      printf '%s\n' "$line"
+      found=0
+    fi
+  done <<<"$rules"
+  return "$found"
+}
+
+# ufw_clear_shadow_reject: removes catch-all iptables INPUT REJECT rules sitting ahead of ufw-before-input (e.g.
+# Oracle Cloud Ubuntu's stock /etc/iptables/rules.v4 rule) so ufw's allow rules actually take effect (#5123).
+ufw_clear_shadow_reject() {
+  local shadow="" line=""
+  local -a args=()
+  shadow="$(ufw_shadow_rules REJECT || true)"
+  [ -n "$shadow" ] || return 0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    read -r -a args <<<"${line#-A }"
+    run iptables -D "${args[@]}"
+    ok "iptables: removed catch-all INPUT rule ahead of ufw ($line)"
+  done <<<"$shadow"
+}
+
 # run CMD...: runs it, or prints it in a dry run.
 run() {
   if dry; then printf '    would run: %s\n' "$*"; return 0; fi
   "$@"
 }
 
+# write_whole FILE MODE [OWNER] < content: replaces FILE whole, the shell side of writeFileAtomic
+# (kit/lib/writeatomic.cjs), the one way these scripts write a file a reader may look at meanwhile (the service, the
+# app, a timer). The content goes into a temp file of its own beside FILE (the same folder, so the rename never crosses
+# a file system), gets OWNER (user, user:group or :group, or --reference=FILE) and MODE before it is filled, is flushed
+# to disk and renamed over FILE, and the folder is flushed too. A reader sees the old or the new content, never a
+# cut-off file. A failure (or an INT, TERM or HUP while it writes) removes the temp file and leaves FILE as it was; it
+# returns 1. Root writes into folders other users own, so no step follows a link: the temp file is made new (noclobber
+# opens it O_EXCL, never a file or link someone put at its name) and kept open, owner and mode go to the open file
+# (/proc/self/fd/3), not to whatever has its name by then, and the rename (mv -T) replaces a link at FILE, also one to
+# a folder, instead of moving the file into it. Linux only (GNU mv, /proc), as every script that sources this file. The
+# flush is an fsync of the one file and its folder (sync FILE), not sync -f, which would flush the whole file system.
+# It writes also in a dry run: the caller decides.
+write_whole() {
+  local file="$1" mode="$2" own="${3:-}"
+  if [ -z "$file" ] || [ -z "$mode" ]; then warn "write_whole FILE MODE [OWNER]" >&2; return 1; fi
+  # OWNER is one argument for chown: an owner, or the one option it may be. Anything else with a dash is refused.
+  case "$own" in --reference=?*) ;; -*) warn "write_whole: not an owner: $own" >&2; return 1 ;; esac
+  (
+    # A stop while the temp file is made waits until it has its name, so it is removed too.
+    stop=""
+    trap 'stop=129' HUP
+    trap 'stop=130' INT
+    trap 'stop=143' TERM
+    umask 077
+    tmp="$(mktemp -u "$(dirname -- "$file")/.$(basename -- "$file").XXXXXX")" || exit 1
+    { set -C; exec 3>"$tmp"; } 2>/dev/null || exit 1
+    trap 'rm -f -- "$tmp"' EXIT
+    [ -z "$stop" ] || exit "$stop"
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    fd=/proc/self/fd/3
+    [ -f "$fd" ] || exit 1
+    case "$own" in
+      '') ;;
+      -*) chown "$own" -- "$fd" || exit 1 ;;
+      *) chown -- "$own" "$fd" || exit 1 ;;
+    esac
+    chmod -- "$mode" "$fd" && cat >&3 || exit 1
+    sync -- "$fd" 2>/dev/null || true
+    exec 3>&-
+    mv -fT -- "$tmp" "$file" || exit 1
+    sync -- "$(dirname -- "$file")" 2>/dev/null || true
+  )
+}
+
 # write_file DEST [MODE] [OWNER:GROUP] < content. Writes only when the content changed (CHANGED=1), else CHANGED=0.
-# A dry run prints the difference instead.
+# A dry run prints the difference instead. The content may also come through a pipe: lastpipe (above) runs write_file
+# in the caller's shell there too, so CHANGED reaches the caller.
 write_file() {
   local dest="$1" mode="${2:-0644}" own="${3:-root:root}" tmp
   tmp="$(mktemp)"
@@ -325,7 +425,8 @@ write_file() {
       sed 's/^/      /' "$tmp"
     fi
   else
-    install -D -m "$mode" -o "${own%%:*}" -g "${own##*:}" "$tmp" "$dest"
+    mkdir -p "$(dirname "$dest")"
+    write_whole "$dest" "$mode" "$own" <"$tmp"
     CHANGED=1
   fi
   rm -f "$tmp"
@@ -337,16 +438,10 @@ install_copy() { local src="$1"; shift; write_file "$@" <"$src"; }
 
 # set_env FILE KEY VALUE: one line KEY=VALUE in an env file (root 0600). Never prints the value. Returns 1 if unchanged.
 set_env() {
-  local file="$1" key="$2" value="$3" tmp
+  local file="$1" key="$2" value="$3"
   grep -qxF "$key=$value" "$file" 2>/dev/null && return 1
   if dry; then printf '    would set %s in %s\n' "$key" "$file"; return 0; fi
-  tmp="$(mktemp)"
-  chmod 600 "$tmp"
-  grep -v "^$key=" "$file" >"$tmp" 2>/dev/null || true
-  printf '%s=%s\n' "$key" "$value" >>"$tmp"
-  cat "$tmp" >"$file"
-  rm -f "$tmp"
-  chmod 600 "$file"
+  { grep -v "^$key=" "$file" 2>/dev/null || true; printf '%s=%s\n' "$key" "$value"; } | write_whole "$file" 0600
 }
 
 # apt-get update that survives a package mirror in the middle of a sync (apt-update.sh next to this file).

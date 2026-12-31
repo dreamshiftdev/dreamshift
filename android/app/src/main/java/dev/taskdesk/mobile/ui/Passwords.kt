@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
 import dev.taskdesk.mobile.autofill.TaskdeskCredentials
 import dev.taskdesk.mobile.SearchMatch
+import dev.taskdesk.mobile.plural
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.vault.Passwords
 import dev.taskdesk.mobile.vault.PwEdit
@@ -75,11 +76,19 @@ internal fun vaultLevelTip(l: String): String = when (l) {
 
 /** What a vault holds, in one line. */
 internal fun counts(v: PwVault): String = listOfNotNull(
-    if (v.logins == 1) tr("1 login") else tr("{n} logins", "n" to v.logins),
-    v.cards.takeIf { it > 0 }?.let { if (it == 1) tr("1 card") else tr("{n} cards", "n" to it) },
-    v.passkeys.takeIf { it > 0 }?.let { tr("{n} passkeys", "n" to it) },
-    v.notes.takeIf { it > 0 }?.let { if (it == 1) tr("1 note") else tr("{n} notes", "n" to it) },
+    loginCount(v.logins).takeUnless { v.onlyKeys },
+    v.secrets.takeIf { it > 0 }?.let { keyCount(it) },
+    v.cards.takeIf { it > 0 }?.let { cardCount(it) },
+    v.passkeys.takeIf { it > 0 }?.let { passkeyCount(it) },
+    v.notes.takeIf { it > 0 }?.let { noteCount(it) },
 ).joinToString(" · ")
+
+/** "1 login", "3 logins": a vault often holds one of a kind (the web's `countOf`, iOS `PasswordSettings`). */
+internal fun loginCount(n: Int) = plural("1 login", "{n} logins", n)
+internal fun cardCount(n: Int) = plural("1 card", "{n} cards", n)
+internal fun passkeyCount(n: Int) = plural("1 passkey", "{n} passkeys", n)
+internal fun noteCount(n: Int) = plural("1 note", "{n} notes", n)
+internal fun keyCount(n: Int) = plural("1 key or connector sign-in", "{n} keys or connector sign-ins", n)
 
 /**
  * Settings › Passwords and keys: the person's Dreamshift vaults (docs/passwords.md). A tap opens one (its own page),
@@ -95,10 +104,12 @@ internal fun LazyListScope.passwordsSection(list: PwList?, onOpen: (String) -> U
             // (the words on a long press); the whole row opens it. Text under the name only when it is not on this phone.
             CellRow(v.name, Modifier.clickable { onOpen(v.slug) }.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                 sub = if (v.keep == null) tr("not on this phone") else v.from?.error, bad = v.keep == null || v.from?.error != null) {
-                NumCell(v.logins.takeIf { it > 0 }?.toString(), tr("{n} logins", "n" to v.logins), LineIcons.Key)
-                NumCell(v.cards.takeIf { it > 0 }?.toString(), tr("{n} cards", "n" to v.cards), LineIcons.Card)
-                NumCell(v.passkeys.takeIf { it > 0 }?.toString(), tr("{n} passkeys", "n" to v.passkeys), LineIcons.Passkey)
-                NumCell(v.notes.takeIf { it > 0 }?.toString(), tr("{n} notes", "n" to v.notes), LineIcons.Note)
+                // A vault with only keys for programs shows how many, never as an empty one.
+                if (v.onlyKeys) NumCell(v.secrets.toString(), keyCount(v.secrets), LineIcons.Key)
+                else NumCell(v.logins.takeIf { it > 0 }?.toString(), loginCount(v.logins), LineIcons.Key)
+                NumCell(v.cards.takeIf { it > 0 }?.toString(), cardCount(v.cards), LineIcons.Card)
+                NumCell(v.passkeys.takeIf { it > 0 }?.toString(), passkeyCount(v.passkeys), LineIcons.Passkey)
+                NumCell(v.notes.takeIf { it > 0 }?.toString(), noteCount(v.notes), LineIcons.Note)
                 val f = v.from
                 if (f?.sync == true) IconCell(if (f.error != null) tr("Kept in sync with {name} · the last copy failed", "name" to f.vault) else tr("Kept in sync with {name}", "name" to f.vault),
                     if (f.error != null) LineIcons.Warn else LineIcons.Refresh, if (f.error != null) CellTone.BAD else CellTone.NONE)
@@ -190,7 +201,11 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
         item { NoteRow(note) }
         item {
             Panel {
-                Text(PwLevel.label(v.level), fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // The level's icon from the vault list's column, so the list reads.
+                    Icon(LineIcons.level(v.level), null, Modifier.size(16.dp), tint = p.inkMuted)
+                    Text(PwLevel.label(v.level), fontWeight = FontWeight.SemiBold)
+                }
                 Text(PwLevel.about(v.level), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                 Text(counts(v) + (v.from?.let { f -> " · " + (if (f.sync) tr("copied from a connected vault, kept in sync") else tr("copied from a connected vault")) } ?: ""), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -210,12 +225,14 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
                     OutlinedButton(onClick = { renaming = v.name }, enabled = busy == null) {
                         Text(tr("Rename"), modifier = Modifier.busy(busy == "pwrename:" + slug))
                     }
-                    OutlinedButton(onClick = { dropVault = true }, enabled = busy == null) {
+                    // Not while it holds keys: this page does not list them, and the server refuses it (deleteVault).
+                    if (v.secrets == 0) OutlinedButton(onClick = { dropVault = true }, enabled = busy == null) {
                         Text(tr("Delete vault"), color = p.danger, modifier = Modifier.busy(busy == "pwdropvault:" + slug))
                     }
                 }
+                if (v.secrets > 0) Text(tr("To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                 if (v.level == "free" && suggestions.isNotEmpty()) {
-                    Text(tr("{n} items look like banking, shopping or cards.", "n" to suggestions.size), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                    Text(plural("1 item looks like banking, shopping or cards.", "{n} items look like banking, shopping or cards.", suggestions.size), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                     OutlinedButton(onClick = { splitting = true }, enabled = busy == null) { Text(tr("Move to a protected vault…")) }
                 }
                 if (inArchive.isNotEmpty() || archive) TextButton(onClick = { archive = !archive; query = "" }) {
@@ -228,7 +245,8 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
         }
         if (hits.isEmpty()) item {
             if (query.isNotBlank()) SearchEmpty(query, tr("passwords"), { query = "" })
-            else Foot(if (archive) tr("The archive is empty.") else tr("Nothing in this vault yet."))
+            else if (archive) Foot(tr("The archive is empty."))
+            else if (v.secrets == 0) Foot(tr("Nothing in this vault yet."))
         }
         hits.forEach { i ->
             item(key = "pwi-" + i.id) {
@@ -373,8 +391,13 @@ private fun ItemEditor(vm: VaultModel, v: PwVault, item: PwItem?, busy: Boolean,
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (item == null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf("login" to tr("Login"), "card" to tr("Card"), "note" to tr("Note")).forEach { (k, label) ->
-                        Row(Modifier.clickable { kind = k }, verticalAlignment = Alignment.CenterVertically) { RadioButton(kind == k, { kind = k }); Text(label) }
+                    // The kinds with the icons of the vault list's count columns (key, card, note).
+                    listOf(Triple("login", tr("Login"), LineIcons.Key), Triple("card", tr("Card"), LineIcons.Card), Triple("note", tr("Note"), LineIcons.Note)).forEach { (k, label, icon) ->
+                        Row(Modifier.clickable { kind = k }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(kind == k, { kind = k })
+                            Icon(icon, null, Modifier.padding(end = 4.dp).size(16.dp), tint = p.inkMuted)
+                            Text(label)
+                        }
                     }
                 }
                 OutlinedTextField(title, { title = it }, label = { Text(tr("Title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -409,7 +432,7 @@ private fun ItemEditor(vm: VaultModel, v: PwVault, item: PwItem?, busy: Boolean,
                 if (secrets) OutlinedTextField(notes, { notes = it }, label = { Text(tr("Notes")) }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 else Text(tr("Saved and sealed. Open the vault to see them."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                 OutlinedTextField(folder, { folder = it }, label = { Text(tr("Folder (optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                item?.versions?.takeIf { it > 0 }?.let { n -> Text(if (n == 1) tr("1 earlier version kept in Dreamshift.") else tr("{n} earlier versions kept in Dreamshift.", "n" to n), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+                item?.versions?.takeIf { it > 0 }?.let { n -> Text(plural("1 earlier version kept in Dreamshift.", "{n} earlier versions kept in Dreamshift.", n), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
             }
         },
         confirmButton = {
@@ -472,7 +495,7 @@ internal fun SplitDialog(vm: VaultModel, from: String, fromName: String, suggest
         title = { Text(tr("Protect banking, shopping and cards?")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(tr("These {n} items are in {vault} (agents fill without asking). Uncheck any you want to keep there, then move the rest in one step.", "n" to suggestions.size, "vault" to fromName), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                Text(plural("This item is in {vault} (agents fill without asking). Uncheck it to keep it there, or move it in one step.", "These {n} items are in {vault} (agents fill without asking). Uncheck any you want to keep there, then move the rest in one step.", suggestions.size, "vault" to fromName), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { picked = suggestions.map { it.id }.toSet() }) { Text(tr("Select all")) }
                     TextButton(onClick = { picked = emptySet() }) { Text(tr("Select none")) }
@@ -499,7 +522,9 @@ internal fun SplitDialog(vm: VaultModel, from: String, fromName: String, suggest
                     OutlinedTextField(newName, { newName = it }, singleLine = true, label = { Text(tr("Vault name")) }, modifier = Modifier.fillMaxWidth())
                     listOf("approval", "never").forEach { l ->
                         Row(Modifier.fillMaxWidth().clickable { newLevel = l }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(newLevel == l, { newLevel = l }); Text(PwLevel.label(l))
+                            RadioButton(newLevel == l, { newLevel = l })
+                            Icon(LineIcons.level(l), null, Modifier.padding(end = 6.dp).size(16.dp), tint = p.inkMuted)
+                            Text(PwLevel.label(l))
                         }
                     }
                 }
@@ -508,7 +533,7 @@ internal fun SplitDialog(vm: VaultModel, from: String, fromName: String, suggest
         confirmButton = {
             TextButton(enabled = busy == null && picked.isNotEmpty() && (dest != null || newName.isNotBlank()), onClick = {
                 vm.moveMany(from, suggestions.map { it.id }.filter { it in picked }, dest, newName, newLevel) { ok -> if (ok) onDone(true) }
-            }) { Text(tr("Move {n} items", "n" to picked.size), modifier = Modifier.busy(busy == "pwmovemany:" + from)) }
+            }) { Text(plural("Move 1 item", "Move {n} items", picked.size), modifier = Modifier.busy(busy == "pwmovemany:" + from)) }
         },
         dismissButton = { TextButton(onClick = { onDone(false) }) { Text(tr("Not now")) } },
     )
@@ -621,7 +646,10 @@ private fun LevelDialog(v: PwVault, current: String, onDismiss: () -> Unit, onPi
                     Row(Modifier.fillMaxWidth().clickable { pick = l }.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
                         RadioButton(pick == l, { pick = l })
                         Column(Modifier.padding(top = 10.dp)) {
-                            Text(PwLevel.label(l), fontWeight = FontWeight.SemiBold)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(LineIcons.level(l), null, Modifier.size(16.dp), tint = p.inkMuted)
+                                Text(PwLevel.label(l), fontWeight = FontWeight.SemiBold)
+                            }
                             Text(PwLevel.about(l), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                         }
                     }
