@@ -49,3 +49,44 @@ test('sync skips a dangling session symlink instead of crashing with ENOENT', ()
     fs.rmSync(link, { force: true })
   }
 })
+
+const session = (acct, name, text, ageMs) => {
+  const f = path.join(S, acct, 'org1', name)
+  fs.mkdirSync(path.dirname(f), { recursive: true })
+  fs.writeFileSync(f, text)
+  const at = new Date(Date.now() - ageMs)
+  fs.utimesSync(f, at, at)
+  return f
+}
+const readSession = (acct, name) => fs.readFileSync(path.join(S, acct, 'org1', name), 'utf8')
+
+test('a session copy that fails halfway (a full disk) leaves no part of it to spread on the next run', () => {
+  const good = JSON.stringify({ sessionId: 'half', title: 'Important session', messages: Array(50).fill('hello') })
+  session('cutA', 'local_half.json', good, 60_000)
+  fs.mkdirSync(path.join(S, 'cutB', 'org1'), { recursive: true })
+  const write = fs.writeFileSync
+  fs.writeFileSync = (file, data, o) => {
+    if (!String(file).includes(path.join('cutB', 'org1', 'local_half.json'))) return write(file, data, o)
+    fs.writeFileSync = write
+    write(file, String(data).slice(0, 40), o)
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+  }
+  try {
+    assert.throws(() => sync({ apply: true, quiet: true }), /ENOSPC/)
+  } finally {
+    fs.writeFileSync = write
+  }
+  // The disk has room again: the next run copies the whole session, and the original stays as it was.
+  sync({ apply: true, quiet: true })
+  assert.equal(readSession('cutA', 'local_half.json'), good)
+  assert.equal(readSession('cutB', 'local_half.json'), good)
+  assert.deepEqual(fs.readdirSync(path.join(S, 'cutB', 'org1')).filter(n => n.endsWith('.tmp')), [])
+})
+
+test('a newest session copy that is not whole JSON does not replace the good copies', () => {
+  const good = JSON.stringify({ sessionId: 'torn', title: 'Kept' })
+  session('tornA', 'local_torn.json', good, 3_600_000)
+  session('tornB', 'local_torn.json', good.slice(0, 20), 1000)
+  sync({ apply: true, quiet: true })
+  assert.equal(readSession('tornA', 'local_torn.json'), good)
+})
