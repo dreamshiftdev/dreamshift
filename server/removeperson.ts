@@ -23,7 +23,7 @@ import { removePersonDevices } from './mesh.ts';
 import { dropMobileToken } from './mobile.ts';
 import { forgetPhones } from './push.ts';
 import { forgetBrowsers } from './webpush.ts';
-import { dropPerson, getPerson, isMultiplayer, onPeopleRead } from './people.ts';
+import { dropPerson, getPerson, isMultiplayer, nobodyListed, onPeopleRead } from './people.ts';
 import { getTask, listTasks, updateTask, type Task } from './store.ts';
 import { queuedRepairs, setRepair } from './care.ts';
 import { stop } from './runner.ts';
@@ -70,7 +70,7 @@ function leaveGone(t: Task, now: number): void {
  *  at the start (someone taken out by hand) and whenever people.json is read again while the service runs. Only
  *  chats that still hold something are written. Returns how many chats left. */
 export function leaveGoneOwners(now = Date.now()): number {
-  if (!isMultiplayer()) return 0;
+  if (!isMultiplayer() || nobodyListed()) return 0;
   let n = 0;
   for (const t of listTasks()) {
     if (!t.owner || getPerson(t.owner)) continue;

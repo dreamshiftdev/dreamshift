@@ -130,6 +130,9 @@ const current = () => (state ??= load());
 /** Multiplayer is on when people.json exists (even when it is broken: then nobody can sign in). */
 export const isMultiplayer = (): boolean => current().multiplayer;
 export const listPeople = (): Person[] => [...current().people];
+/** A shared server whose people.json names nobody valid (a typo, not readable): that says nothing about who left, so
+ *  every chat stays as it is and none goes on by itself until the file is fixed and the service restarted. */
+export const nobodyListed = (): boolean => isMultiplayer() && current().people.length === 0;
 export const getPerson = (id: PersonId): Person | undefined => current().byId.get(id);
 /** A phone's or browser's person may still get notifications: on a shared server only someone in people.json (a person
  *  removed there gets none, push.ts, webpush.ts). One without a person (saved before accounts) gets none until it signs in. */
