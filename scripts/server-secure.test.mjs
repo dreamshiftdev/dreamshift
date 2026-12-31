@@ -43,7 +43,7 @@ test('parseSs reads protocol, address, port and program; brackets and %interface
   assert.deepEqual(s[7], { proto: 'udp', addr: 'fe80::1', port: 546 });
 });
 
-test('parseUfw: active, ALLOW rules from anywhere, ranges, interfaces; DENY ignored', () => {
+test('parseUfw: active, ALLOW rules from anywhere, ranges, interfaces; DENY is not an allow', () => {
   const u = parseUfw(UFW);
   assert.equal(u.active, true);
   assert.deepEqual(u.allow, [
@@ -81,6 +81,32 @@ test('audit: the tailnet rule listed first does not hide a public rule (ufw list
   assert.equal(rows.find((r) => r.port === 443).exposure, 'open');
   assert.equal(rows.find((r) => r.port === 6379).exposure, 'private');
   assert.equal(audit([{ proto: 'tcp', addr: '::ffff:127.0.0.1', port: 9 }], first)[0].exposure, 'private');
+});
+
+test('audit: a DENY listed above the ALLOW of the same port closes it (the broker inserts it at the top)', () => {
+  const sock = [{ proto: 'tcp', addr: '0.0.0.0', port: 8080 }];
+  const head = 'Status: active\n\n';
+  const deny = parseUfw(head + '8080/tcp                   DENY IN     Anywhere\n8080/tcp                   ALLOW IN    Anywhere\n');
+  assert.equal(audit(sock, deny)[0].exposure, 'blocked');
+  const allow = parseUfw(head + '8080/tcp                   ALLOW IN    Anywhere\n8080/tcp                   DENY IN     Anywhere\n');
+  assert.equal(audit(sock, allow)[0].exposure, 'open');
+});
+
+test('audit: a LIMIT rule leaves the port open, it only limits the rate', () => {
+  const u = parseUfw('Status: active\n\n22/tcp                     LIMIT IN    Anywhere\n');
+  assert.equal(audit([{ proto: 'tcp', addr: '0.0.0.0', port: 22 }], u)[0].exposure, 'open');
+});
+
+test('audit: a comma-separated port list covers every port in it', () => {
+  const u = parseUfw('Status: active\n\n80,443/tcp                 ALLOW IN    Anywhere\n');
+  const rows = audit(
+    [
+      { proto: 'tcp', addr: '0.0.0.0', port: 80 },
+      { proto: 'tcp', addr: '0.0.0.0', port: 443 },
+    ],
+    u,
+  );
+  assert.deepEqual(rows.map((r) => `${r.port}/${r.proto} ${r.exposure}`), ['80/tcp open', '443/tcp open']);
 });
 
 test('status file: what secure.sh writes is what the service reads', () => {

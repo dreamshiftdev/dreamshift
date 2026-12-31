@@ -46,22 +46,36 @@ export function parseUfw(text) {
   const lines = String(text || '').split('\n');
   const active = lines.some((l) => /^Status:\s*active\b/.test(l));
   const allow = [];
+  const rules = []; // every rule that applies from anywhere, in the order ufw lists it: the first that fits a port wins
   for (const raw of lines) {
     const line = raw.replace(/\s+#.*$/, '').trim();
-    const m = /^(.+?)\s{2,}(ALLOW(?: IN)?)\s{2,}(.+)$/.exec(line);
+    const m = /^(.+?)\s{2,}(ALLOW|LIMIT|DENY|REJECT)(?: IN)?\s{2,}(.+)$/.exec(line);
     if (!m) continue;
+    // A LIMIT rule lets the port through at a limited rate, so it is as open as an ALLOW one.
+    const action = /^(?:DENY|REJECT)/.test(m[2]) ? 'deny' : 'allow';
     const to = m[1].replace(/\s*\(v6\)$/, '').trim();
     if (!/^Anywhere/.test(m[3].trim())) continue;
     const iface = / on (\S+)/.exec(to)?.[1] ?? null;
     const target = to.replace(/ on \S+/, '').trim();
     if (target === 'Anywhere') {
-      allow.push({ proto: null, from: 1, to: 65535, iface });
+      rules.push({ action, proto: null, from: 1, to: 65535, iface });
+      if (action === 'allow') allow.push({ proto: null, from: 1, to: 65535, iface });
       continue;
     }
-    const p = /^(\d+)(?::(\d+))?(?:\/(tcp|udp))?$/.exec(target);
-    if (p) allow.push({ proto: p[3] ?? null, from: Number(p[1]), to: Number(p[2] ?? p[1]), iface });
+    // One rule may name a list of ports ("80,443/tcp") and a range ("60000:61000/udp").
+    const p = /^([\d,:]+)(?:\/(tcp|udp))?$/.exec(target);
+    if (!p) continue;
+    for (const part of p[1].split(',')) {
+      const [a, b] = part.split(':');
+      const from = Number(a);
+      const end = Number(b ?? a);
+      if (!Number.isInteger(from) || !Number.isInteger(end) || from > end) continue;
+      const rule = { action, proto: p[2] ?? null, from, to: end, iface };
+      rules.push(rule);
+      if (action === 'allow') allow.push({ proto: rule.proto, from, to: end, iface });
+    }
   }
-  return { active, allow };
+  return { active, allow, rules };
 }
 
 const isLoopback = (a) => /^(::ffff:)?127\./.test(a) || a === '::1' || a === 'localhost';
@@ -82,9 +96,12 @@ export function audit(sockets, ufw) {
     else if (!ufw.active) exposure = 'open';
     else {
       // A rule for every interface wins over one for a single interface ("Anywhere on tailscale0", which every
-      // Tailscale server has and which would else make every port look private).
-      const fits = ufw.allow.filter((r) => (r.proto === null || r.proto === s.proto) && s.port >= r.from && s.port <= r.to);
-      exposure = fits.some((r) => !r.iface) ? 'open' : fits.length ? 'private' : 'blocked';
+      // Tailscale server has and which would else make every port look private), and among those the first one
+      // ufw lists decides: a DENY the broker put in front of an ALLOW closes the port again.
+      const fits = (ufw.rules ?? ufw.allow.map((r) => ({ ...r, action: 'allow' })))
+        .filter((r) => (r.proto === null || r.proto === s.proto) && s.port >= r.from && s.port <= r.to);
+      const decided = fits.find((r) => !r.iface);
+      exposure = decided ? (decided.action === 'deny' ? 'blocked' : 'open') : fits.some((r) => r.action !== 'deny') ? 'private' : 'blocked';
     }
     const key = `${s.proto}/${s.port}/${exposure}/${s.what ?? ''}`;
     if (seen.has(key)) continue; // the same port on 0.0.0.0 and [::]
