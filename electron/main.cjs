@@ -1630,13 +1630,16 @@ async function joinServer(code) {
     console.log(`[mesh] joined ${mesh.serverName(j.target)}`);
     if (own) forgetSetup(); // a server set up without SSH: done once this computer is in
   } catch (err) {
-    node?.stop();
-    // A join that did not work leaves the old node's folder as it was; its own fresh folder goes (once the helper ended).
-    if (state) setTimeout(() => {
+    if (node) {
+      node.stop();
+      await endProcess(node.child, { graceMs: 5000, asked: true });
+    }
+    // A join that did not work leaves the old node's folder as it was; its own fresh folder goes before a retry can start.
+    if (state) {
       try {
         mesh.removeDir(mesh.joinDir(state));
       } catch {}
-    }, 4000).unref?.();
+    }
     return fail(err);
   }
   // The smoke test (CI) checks the join on its own and starts the app again itself.

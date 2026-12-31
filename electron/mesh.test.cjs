@@ -315,6 +315,16 @@ test('a join comes up in a fresh folder; only a join that worked replaces the ol
   fs.rmSync(userData, { recursive: true, force: true });
 });
 
+test('a failed join waits for its helper and removes the .join folder before fail() resets joining (#8784)', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  const start = src.indexOf('async function joinServer(');
+  const block = src.slice(start, src.indexOf('async function load()', start));
+  const caught = block.slice(block.lastIndexOf('} catch (err) {'));
+  assert.doesNotMatch(caught, /setTimeout\(/, 'cleanup must not outlive joinServer via a timer');
+  assert.match(caught, /await endProcess\(node\.child,\s*\{\s*graceMs:\s*5000,\s*asked:\s*true\s*\}\)/);
+  assert.match(caught, /mesh\.removeDir\(mesh\.joinDir\(state\)\)[\s\S]*return fail\(err\)/);
+});
+
 test('logout: the old node leaves the network, best effort (#1112)', async () => {
   assert.deepEqual(m.logoutArgs({ control: 'https://c', state: '/s', hostname: 'pc' }), ['--control', 'https://c', '--state', '/s', '--hostname', 'pc', '--logout']);
   const ok = fakeSpawn((c) => c.emit('exit', 0));
