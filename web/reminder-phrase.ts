@@ -202,7 +202,8 @@ function hourAfterPart(clock: NonNullable<ReturnType<typeof readClock>>, partHou
 
 /** Recognize the words without consulting today's date, the system clock or a time zone. */
 export function readReminder(text: string): Reminder | null {
-  // "＋２ｈ", "９：３０", "１７．３０" from a Chinese or Japanese keyboard read like their ASCII form (textin.ts).
+  // "＋２ｈ", "９：３０", "１７．３０" from a Chinese or Japanese keyboard and "١٧:٣٠", "۱۷:۳۰", "١٥" from an
+  // Arabic or Persian one read like their ASCII form (textin.ts).
   let s = plainInput(text).trim();
   if (!s) return null;
   if (s.startsWith('+')) {

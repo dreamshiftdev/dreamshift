@@ -2,12 +2,24 @@ import Foundation
 
 /// Typed text as the app reads it (web/textin.ts, the same rule and cases: web/textin.cases.json, TextInTests). A
 /// Chinese, Japanese or Korean keyboard types full-width signs, its own list comma and full stop (、。) and the long
-/// vowel mark ー on the minus key. What the person wrote is kept and shown as typed; only a copy is made plain where the
-/// app understands text (a command, a number, a trigger).
+/// vowel mark ー on the minus key; Arabic and Persian keyboards type their own digits (٠–٩, ۰–۹). What the person wrote
+/// is kept and shown as typed; only a copy is made plain where the app understands text (a command, a number, a trigger).
 enum TextIn {
-    /// The ASCII form for parsing only: NFKC, then 、 as ",", 。 as "." and ー between two ASCII signs as "-".
+    /// The ASCII form for parsing only: NFKC, then Arabic-Indic and Persian digits as ASCII digits (٠–٩, ۰–۹ as 0–9),
+    /// 、 as ",", 。 as "." and ー between two ASCII signs as "-".
     static func plain(_ s: String) -> String {
-        s.precomposedStringWithCompatibilityMapping
+        let folded = s.precomposedStringWithCompatibilityMapping
+        var out = String.UnicodeScalarView()
+        for u in folded.unicodeScalars {
+            if (0x0660...0x0669).contains(u.value), let d = UnicodeScalar(u.value - 0x0660 + 0x30) {
+                out.append(d)
+            } else if (0x06F0...0x06F9).contains(u.value), let d = UnicodeScalar(u.value - 0x06F0 + 0x30) {
+                out.append(d)
+            } else {
+                out.append(u)
+            }
+        }
+        return String(out)
             .replacingOccurrences(of: "、", with: ",")
             .replacingOccurrences(of: "。", with: ".")
             .replacingOccurrences(of: "(?<=[!-~])ー(?=[!-~])", with: "-", options: .regularExpression)

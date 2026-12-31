@@ -21,14 +21,16 @@ Japanese one, the long vowel mark `ー` on the minus key.
 
 **Rule: text is never rewritten.** What the person typed is stored, sent and shown as typed. Only a copy is made plain
 where the app *understands* text, with `plainInput` (`web/textin.ts`; the server imports the same file; iPhone
-`TextIn.plain`, Android `TextIn.plain`): Unicode NFKC, then `、`→`,`, `。`→`.` and `ー` between two ASCII signs →`-`.
+`TextIn.plain`, Android `TextIn.plain`): Unicode NFKC, then Arabic-Indic (`٠–٩`, U+0660–0669) and Persian (`۰–۹`,
+U+06F0–06F9) digits →`0–9`, `、`→`,`, `。`→`.` and `ー` between two ASCII signs →`-`.
 Use Unicode classes and this one function, never a list of one script's signs in a regex.
 
 Where it runs today (the parse inputs):
 
 - Messenger picks (`picks` in `server/channels.ts`: `１、３。` picks 1 and 3), messenger commands (`deliver`'s
   `COMMANDS`, Slack's and Discord's `asCommand`: `／ｓｔｏｐ`, `ｓｔｏｐ`) and messenger link codes (`claimCode`).
-- Reminders (`readReminder` in `web/reminder-phrase.ts`, web and server: `＋２ｈ`, `９：３０`, `１７．３０`).
+- Reminders (`readReminder` in `web/reminder-phrase.ts`, web and server: `＋２ｈ`, `９：３０`, `１７．３０`, `١٧:٣٠`,
+  `۱۷:۳۰`, `in ١٥ minutes`, also mixed digits). `suggestWhen` makes its copy plain the same way, so the rows match.
 - Typed slash commands (`parseSlash` in `web/slash.ts`: only the name is made plain, the arguments stay as typed).
   The copy that goes to Claude Code gets its name in ASCII (`commandText`: `Chat.tsx` send, `agentWords` in
   `server/runner.ts`, `compactRequest` in `server/codexcontext.ts`); the chat still shows what was typed.

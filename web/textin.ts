@@ -1,23 +1,34 @@
 // Typed text as the app reads it (.claude/rules/cjk-input.md). A Chinese, Japanese or Korean
 // keyboard (IME) types full-width signs (１２３ ，；：／＠！？ and the ideographic space), its own list comma and full stop
-// (、。) and, on the Japanese one, the long vowel mark ー on the minus key. What the person wrote is kept and shown as
-// typed; only a copy is made plain where the app understands text: a time, a command, a code, a number, a pick.
+// (、。) and, on the Japanese one, the long vowel mark ー on the minus key. Arabic and Persian keyboards type their own
+// digits (٠–٩, ۰–۹). What the person wrote is kept and shown as typed; only a copy is made plain where the app
+// understands text: a time, a command, a code, a number, a pick.
 //
 // The same rule runs on the server (it imports this file), the iPhone (TextIn.swift) and Android (TextIn.kt), all
 // three over web/textin.cases.json. Change them together.
 
+/** The ASCII digit for an Arabic-Indic (U+0660–0669) or Persian (U+06F0–06F9) digit; anything else stays as it is. */
+const asciiDigit = (c: string): string => {
+  const code = c.charCodeAt(0);
+  if (code >= 0x0660 && code <= 0x0669) return String.fromCharCode(code - 0x0660 + 0x30);
+  if (code >= 0x06f0 && code <= 0x06f9) return String.fromCharCode(code - 0x06f0 + 0x30);
+  return c;
+};
+
 /** The ASCII form of what was typed, for parsing only: Unicode NFKC (full-width letters, digits and signs, half-width
- *  katakana, the ideographic space), then what NFKC leaves: the list comma 、 as ",", the full stop 。 as "." and the
- *  long vowel mark ー between two ASCII signs as "-" (a code typed as ABCDーEFGH). Never store or show the result. */
+ *  katakana, the ideographic space), then what NFKC leaves: Arabic-Indic and Persian digits as ASCII digits (٠–٩, ۰–۹
+ *  as 0–9), the list comma 、 as ",", the full stop 。 as "." and the long vowel mark ー between two ASCII signs as "-"
+ *  (a code typed as ABCDーEFGH). Never store or show the result. */
 export function plainInput(s: string): string {
   return s
     .normalize("NFKC")
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, asciiDigit)
     .replace(/、/g, ",")
     .replace(/。/g, ".")
     .replace(/(?<=[!-~])ー(?=[!-~])/g, "-");
 }
 
-/** A number typed in a field (a port, minutes, a cap, an amount): "80", "８０", " 12.5 ", "１２．５"; null when it is no
+/** A number typed in a field (a port, minutes, a cap, an amount): "80", "８０", "٨٠", " 12.5 ", "۱۲．۵"; null when it is no
  *  plain decimal number. A comma is no decimal sign here (it would be a thousands separator in English). */
 export function parseNumber(s: string): number | null {
   const t = plainInput(s).trim();

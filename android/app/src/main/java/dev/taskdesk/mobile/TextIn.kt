@@ -5,16 +5,27 @@ import java.text.Normalizer
 /**
  * Typed text as the app reads it (web/textin.ts, the same rule and cases: web/textin.cases.json, TextInTest). A
  * Chinese, Japanese or Korean keyboard types full-width signs, its own list comma and full stop (、。) and the long
- * vowel mark ー on the minus key. What the person wrote is kept and shown as typed; only a copy is made plain where the
- * app understands text (a code, a command, a number, a trigger).
+ * vowel mark ー on the minus key; Arabic and Persian keyboards type their own digits (٠–٩, ۰–۹). What the person wrote
+ * is kept and shown as typed; only a copy is made plain where the app understands text (a code, a command, a number, a
+ * trigger).
  */
 object TextIn {
     private val LONG_VOWEL_DASH = Regex("(?<=[!-~])ー(?=[!-~])")
     private val NUMBER = Regex("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)$")
 
-    /** The ASCII form for parsing only: NFKC, then 、 as ",", 。 as "." and ー between two ASCII signs as "-". */
+    /** The ASCII digit for an Arabic-Indic (U+0660–0669) or Persian (U+06F0–06F9) digit; anything else stays. */
+    private fun asciiDigit(c: Char): Char = when (c.code) {
+        in 0x0660..0x0669 -> ('0'.code + c.code - 0x0660).toChar()
+        in 0x06F0..0x06F9 -> ('0'.code + c.code - 0x06F0).toChar()
+        else -> c
+    }
+
+    /** The ASCII form for parsing only: NFKC, then Arabic-Indic and Persian digits as ASCII digits (٠–٩, ۰–۹ as 0–9),
+     *  、 as ",", 。 as "." and ー between two ASCII signs as "-". */
     fun plain(s: String): String =
         Normalizer.normalize(s, Normalizer.Form.NFKC)
+            .map(::asciiDigit)
+            .joinToString("")
             .replace('、', ',')
             .replace('。', '.')
             .replace(LONG_VOWEL_DASH, "-")

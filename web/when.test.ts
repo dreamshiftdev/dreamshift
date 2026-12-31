@@ -35,6 +35,33 @@ test('as a Chinese or Japanese keyboard types it: full-width digits, signs and t
   assert.deepEqual(suggestWhen('tomorrow ３：３０', NOW), suggestWhen('tomorrow 3:30', NOW));
 });
 
+test('Arabic-Indic and Persian digits read like ASCII digits (textin.ts)', () => {
+  const same = (typed: string, ascii: string) => {
+    assert.equal(parseWhen(typed, NOW), parseWhen(ascii, NOW), typed);
+    assert.equal(remindAtOf(typed, NOW), remindAtOf(ascii, NOW), typed);
+    assert.deepEqual(suggestWhen(typed, NOW), suggestWhen(ascii, NOW), typed);
+  };
+  // Times on the clock (with and without am, pm, a weekday or a date), durations and their short forms, decimal
+  // hours, the card shorthand and an offset ISO time, in both digit sets and mixed.
+  for (const ascii of ['17:30', '3pm', '3 p.m.', 'fri 3', '2 days 9am', 'in 15 minutes', '15 minutes', '2h 30m', '1,5 Stunden', '1.5 hours', '+2h', '24.12. 15', '2026-12-24T09:00Z']) {
+    same(ascii.replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d))), ascii);
+    same(ascii.replace(/[0-9]/g, (d) => String.fromCharCode(0x06f0 + Number(d))), ascii);
+  }
+  same('1٥ minutes', '15 minutes');
+  same('۱٥ minutes', '15 minutes');
+  // The time zone and AM/PM rules do not change: the same instant as the ASCII time in the same zone.
+  const berlin = { timeZone: 'Europe/Berlin' };
+  assert.equal(remindAtOf('١٧:٣٠', NOW, berlin), remindAtOf('17:30', NOW, berlin));
+  assert.equal(remindAtOf('٣pm', NOW), parseWhen('3pm', NOW));
+  // Invalid times stay invalid in both digit sets.
+  for (const bad of ['25:00', '17:60']) assert.equal(parseWhen(bad, NOW), null, bad);
+  for (const bad of ['٢٥:٠٠', '١٧:٦٠', '۲۵:۰۰', '۱۷:۶۰']) {
+    assert.equal(parseWhen(bad, NOW), null, bad);
+    assert.equal(remindAtOf(bad, NOW), null, bad);
+    assert.deepEqual(suggestWhen(bad, NOW), [], bad);
+  }
+});
+
 test('hours and minutes together, and half hours', () => {
   for (const s of ['1h 30m', 'in 1h30m', '1 hour 30 minutes', '1 hour and 30 minutes', '1 std 30 min', 'an hour and a half', 'in an hour and a half'])
     assert.equal(parseWhen(s, NOW), NOW + 1.5 * H, s);
