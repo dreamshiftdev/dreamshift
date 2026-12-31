@@ -51,7 +51,8 @@ and its caps, so the UI hides what the engine cannot do.
   answer with `thinking`, `tool_calls`, `done_reason`, `prompt_eval_count` and `prompt_eval_cached_count` becomes the
   same answer). One-shot questions use the same num_ctx, so Ollama never loads the model again for them. Calls to Ollama
   go through `patientFetch` (node:http, no 5-minute header and body timeouts of Node's fetch: Ollama sends its headers
-  only with the first token, after the load and the whole prompt, which takes longer on a slow computer), and an Ollama
+  only with the first token, after the load and the whole prompt, which takes longer on a slow computer), as do LM Studio
+  and custom endpoints at a nearby address (`loopEndpoint`, #9114), and an Ollama
   5xx is not asked again (#5784): the turn ends at once with an error row in Ollama's words, "Ollama answered 500: …",
   plus what to do (`loopHttpText`, failure kind `request`: no retries, no move, no bug report offer). A bare JSON error
   line in an SSE stream (Ollama's OpenAI endpoint after the stream began) is that call's error.

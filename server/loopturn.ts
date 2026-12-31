@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { KINDS, type Provider } from './providers.ts';
-import { chatUrl } from './agentloop.ts';
+import { KINDS, nearAddress, type Provider } from './providers.ts';
+import { chatUrl, patientFetch } from './agentloop.ts';
 import { dayOf } from '../web/inboxcalendar.ts';
 import { importRefs, importTarget } from '../kit/lib/claudeimports.mjs';
 import { homeData } from './datahome.ts';
@@ -22,13 +22,14 @@ export function loopFunctionName(server: string, tool: string): string {
 }
 
 /** Address and headers of a provider for the loop. OpenRouter and local servers take a bearer key; a custom
- *  (Anthropic-style) endpoint gets the key as x-api-key too. */
-export function loopEndpoint(p: Provider, key: string | null): { baseUrl: string; apiKey: string | null; headers: Record<string, string> } {
+ *  (Anthropic-style) endpoint gets the key as x-api-key too. A model server nearby (LM Studio, a custom endpoint on the
+ *  person's network) can need more than 5 minutes for its first token, so it is asked with patientFetch (#9114). */
+export function loopEndpoint(p: Provider, key: string | null): { baseUrl: string; apiKey: string | null; headers: Record<string, string>; fetch?: typeof fetch } {
   const baseUrl = (p.baseUrl ?? KINDS[p.kind].baseUrl ?? '').replace(/\/+$/, '');
   const headers: Record<string, string> = {};
   if (p.kind === 'openrouter') Object.assign(headers, { 'HTTP-Referer': 'https://dreamshift.dev', 'X-Title': 'Dreamshift' });
   if (p.kind === 'anthropic' && key) headers['x-api-key'] = key;
-  return { baseUrl, apiKey: key, headers };
+  return { baseUrl, apiKey: key, headers, ...(nearAddress(baseUrl) ? { fetch: patientFetch } : {}) };
 }
 
 /** The context Dreamshift asks Ollama for (`options.num_ctx` on its native chat API, agentloop.ts `ollamaContext`): its

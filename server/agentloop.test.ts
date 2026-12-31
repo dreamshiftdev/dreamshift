@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { chatUrl, complete, loadSession, patientFetch, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_LOOP_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 import { REPO_FILE_MAX } from './safefile.ts';
@@ -86,6 +86,14 @@ test('endpoints: bearer key; a custom endpoint also gets x-api-key', () => {
   const custom = loopEndpoint({ id: 'custom', kind: 'anthropic', name: 'Gateway', baseUrl: 'https://gw.example.com/', models: [] }, 'k2');
   assert.equal(custom.baseUrl, 'https://gw.example.com');
   assert.equal(custom.headers['x-api-key'], 'k2');
+});
+
+test('endpoints: a model server nearby is asked without the 5-minute limit of fetch, a remote one as before (#9114)', () => {
+  const fetchOf = (kind: 'lmstudio' | 'anthropic' | 'openrouter', baseUrl?: string) => loopEndpoint({ id: 'x', kind, name: 'X', baseUrl, models: [] }, null).fetch;
+  assert.equal(fetchOf('lmstudio'), patientFetch);
+  assert.equal(fetchOf('anthropic', 'http://192.168.1.20:8000'), patientFetch);
+  assert.equal(fetchOf('anthropic', 'https://gw.example.com'), undefined);
+  assert.equal(fetchOf('openrouter'), undefined);
 });
 
 test('a turn with tool calls: writes a file, streams text, reports usage, saves the session', async () => {
