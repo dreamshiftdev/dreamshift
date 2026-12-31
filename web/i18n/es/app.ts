@@ -2,6 +2,7 @@
 export const ES_APP: Record<string, string> = {
   "Appearance": "Aspecto",
   "Light, dark, or the look of your system; this device": "Claro, oscuro o el aspecto de tu sistema; este dispositivo",
+  "Could not load the model list.": "No se pudo cargar la lista de modelos.",
   "An earlier chat didn’t start.": "No se pudo iniciar un chat anterior.",
   "Reopen New chat to recover the saved draft.": "Vuelve a abrir Nuevo chat para recuperar el borrador guardado.",
   "Send or clear this draft, then reopen New chat to recover the previous one.": "Envía o borra este borrador y vuelve a abrir Nuevo chat para recuperar el anterior.",

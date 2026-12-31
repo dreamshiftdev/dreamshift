@@ -1,16 +1,16 @@
 import { Camera } from "./Camera.tsx";
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
-import { type Draft, type startFiles, AUTO_FOLDER, NEW_DRAFT_FILES, backDraft, canMoveDraft, draftPlace, keptId, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
+import { type Draft, type DraftSelection, type startFiles, AUTO_FOLDER, NEW_DRAFT_FILES, backDraft, canMoveDraft, draftPlace, keptId, openDraft, draftModel, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
 import { RefChips, useAttachments } from './Attach.tsx';
 import { dropRef, goneRefs, plainRefs, promptFirstLine } from './imagerefs.ts';
 import { clipDots } from '../shared/text/clip.ts';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isViewOnly, onViewOnly, VIEW_ONLY, type GitInfo, type RouteMode, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
+import { api, isViewOnly, onViewOnly, VIEW_ONLY, type GitInfo, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
-import { AUTO_PICK, isAutoPick, providerCan, syncDefaultModel, useModels, type Pick } from './Models.tsx';
+import { AUTO_PICK, isAutoPick, providerCan, refreshModels, syncDefaultModel, useModels } from './Models.tsx';
 import { ModelPicker, optionsOf } from './ModelPicker.tsx';
-import { triggerDetail, validTraits, type Traits } from './modeloptions.ts';
+import { triggerDetail, validTraits } from './modeloptions.ts';
 import { stickyTraits } from './modelpicker.ts';
 import { I } from './icons.tsx';
 import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceLive, VoiceMic } from './Voice.tsx';
@@ -215,14 +215,15 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   };
   // The default for new tasks (⇧A, "New chats use"; Automatic unless the person picked another). A model picked here is
   // for this task only: a pick of OpenRouter at a usage limit must not stay the default after the limit is over.
-  const { models, providers, use: defaultModel, label: modelLabelOf } = useModels();
+  const { models, providers, catalog, use: defaultModel, label: modelLabelOf } = useModels();
   // The set-up providers in the app's order (Claude first): where an incognito task goes when its pick cannot run there.
   const readyOrder = providers.filter((p) => p.ready).map((p) => p.id);
-  const [picked, setPicked] = useState<Pick | null>(null);
-  // Reasoning and the other options of the model (T3's picker; web/modeloptions.ts). null = this model's last picks.
-  const [traits, setTraits] = useState<Traits | null>(null);
-  /** Automatic's mode for this task only (none: the person's setting). */
-  const [autoMode, setAutoMode] = useState<RouteMode | undefined>(undefined);
+  // Keep the saved choice while the catalog loads. A fresh choice always wins over the restored one.
+  const [chosen, setChosen] = useState<DraftSelection>();
+  const { selection, blocked: modelPending } = draftModel(draft.selection, chosen, catalog, models, readyOrder);
+  const picked = selection?.pick ?? null;
+  const traits = selection?.traits;
+  const autoMode = selection?.autoMode;
   const [folders, setFolders] = useState<Folder[]>([]);
   const [foldersLoading, setFoldersLoading] = useState(true);
   const [info, setInfo] = useState<(GitInfo & { exists: boolean; instructions?: boolean }) | null>(null);
@@ -329,8 +330,8 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   const hasFiles = files.items.some((item) => !!item.upload);
   useEffect(() => {
     const kept = backDraft(draft, { text: prompt, folder: cwdPicked, place, incognito, developer, hasFiles });
-    saveDraft(kept?.text, project, kept?.folder, kept?.id, incognito ? undefined : repeat, kept?.place, hasFiles);
-  }, [draft, prompt, project, cwdPicked, place, incognito, developer, repeat, hasFiles]);
+    saveDraft(kept?.text, project, kept?.folder, kept?.id, incognito ? undefined : repeat, kept?.place, hasFiles, incognito ? undefined : selection);
+  }, [draft, prompt, project, cwdPicked, place, incognito, developer, repeat, hasFiles, selection]);
   useEffect(() => {
     if (initialProject === lastProject.current) return;
     lastProject.current = initialProject;
@@ -369,6 +370,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   }, []);
 
   const submit = async () => {
+    if (modelPending) return;
     if (voice.recording) {
       const rec = await voice.stop();
       if (rec) dictate('new', rec, around(textRef.current, document.activeElement === textRef.current));
@@ -408,8 +410,7 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
       queue: [],
     };
     const modelFields = createModelFields(picked, defaultModel, incognito, incognitoOk, readyOrder);
-    const pickedTraits = shownModel && !isAutoPick(shownModel) ? validTraits(optionsOf(models, providers, shownModel), traits ?? stickyTraits(shownModel)) : {};
-    if (Object.keys(pickedTraits).length) Object.assign(modelFields, { traits: pickedTraits });
+    if (Object.keys(shownTraits).length) Object.assign(modelFields, { traits: shownTraits });
     if (isAutoPick(useModel) && autoMode) Object.assign(modelFields, { routeMode: autoMode });
     const about = clipDots(firstLine, 120);
     const projectId = projectNamed(projects, project)?.id;
@@ -458,9 +459,11 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
   ];
 
   const shownModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk, readyOrder);
-  const shownTraits = shownModel && !isAutoPick(shownModel) ? traits ?? stickyTraits(shownModel) : {};
+  const shownTraits = shownModel && !isAutoPick(shownModel)
+    ? validTraits(optionsOf(models, providers, shownModel), (shownModel === picked ? traits : undefined) ?? stickyTraits(shownModel))
+    : {};
   const shownDetail = shownModel ? triggerDetail(optionsOf(models, providers, shownModel), shownTraits) : '';
-  const modelLabel = shownModel ? `${modelLabelOf(shownModel)}${shownDetail ? ` · ${tr(shownDetail)}` : ''}` : tr('Model');
+  const modelLabel = modelPending && catalog === 'loading' ? tr('Loading…') : shownModel ? `${modelLabelOf(shownModel)}${shownDetail ? ` · ${tr(shownDetail)}` : ''}` : tr('Model');
 
   // Repeat (web/repeat.ts): a chip in both rows, folders (Developer) and projects.
   const repeatChip = (
@@ -839,13 +842,12 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                         auto
                         docked
                         traits={shownTraits}
-                        onTraits={setTraits}
+                        onTraits={(traits) => setChosen({ pick: shownModel ?? AUTO_PICK, traits, autoMode })}
                         autoMode={autoMode}
-                        onAutoMode={setAutoMode}
+                        onAutoMode={(autoMode) => setChosen({ pick: AUTO_PICK, autoMode })}
                         onClose={closePicker}
                         onPick={(p, t) => {
-                          setPicked(p);
-                          setTraits(t ?? {});
+                          setChosen(isAutoPick(p) ? { pick: p, autoMode } : { pick: p, traits: t ?? {}, autoMode });
                         }}
                       />
                     </PickPopover>
@@ -854,13 +856,18 @@ export function NewSession({ onCancel, onStart, waiting, voiceOutbox = [], disca
                   {voice.recording ? <VoiceBar voice={voice} /> : <DictationState box="new" />}
                   {!dictation.working && <VoiceMic voice={voice} />}
                   {!voice.recording && (
-                    <Button variant="primary" className="send" disabled={(!prompt.trim() && !dictation.working) || (!incognito && cwd !== AUTO_FOLDER && !info?.exists)} onClick={() => void submit()} tip={dictation.working ? tr('Start: the dictated text follows once it is written down · ↵') : tr('Start · ↵')} aria-label={tr('Start##verb')}>
+                    <Button variant="primary" className="send" disabled={modelPending || (!prompt.trim() && !dictation.working) || (!incognito && cwd !== AUTO_FOLDER && !info?.exists)} onClick={() => void submit()} tip={dictation.working ? tr('Start: the dictated text follows once it is written down · ↵') : tr('Start · ↵')} aria-label={tr('Start##verb')}>
                       <I.arrowUp />
                     </Button>
                   )}
                 </>
               }
             />
+            {modelPending && catalog === 'failed' && (
+              <Notice tone="danger" inline className="new-error">
+                {tr('Could not load the model list.')} <Button size="sm" variant="ghost" onClick={() => void refreshModels()}>{tr('Try again')}</Button>
+              </Notice>
+            )}
             {error && <Notice tone="danger" inline className="new-error">{error}</Notice>}
             {nextDraft && (
               <Notice tone="info" inline className="new-error">
