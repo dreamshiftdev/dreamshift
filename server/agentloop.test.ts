@@ -700,6 +700,32 @@ test('loopWindow: LM Studio chats get the context their model is loaded with, el
   assert.equal(await loopWindow(lm, 'acme/m', null, f), 16_384);
 });
 
+test('loopWindow: after moving an Ollama provider, the new address\'s window is asked for', async (t) => {
+  const prevEnv = process.env.TASKDESK_LOOP_CONTEXT;
+  delete process.env.TASKDESK_LOOP_CONTEXT;
+  _resetLoopWindowCache();
+  t.after(() => {
+    _resetLoopWindowCache();
+    if (prevEnv !== undefined) process.env.TASKDESK_LOOP_CONTEXT = prevEnv;
+  });
+  const { addProvider, updateProvider, removeProvider } = await import('./providers.ts');
+  const p = addProvider({ kind: 'ollama', baseUrl: 'http://127.0.0.1:11434' });
+  const asked: string[] = [];
+  const f = (async (url: string) => {
+    asked.push(url);
+    const n = url.startsWith('http://127.0.0.1:11434/') ? 65_536 : 32_768;
+    return new Response(JSON.stringify({ model_info: { 'm.context_length': 131_072 }, parameters: `num_ctx ${n}` }));
+  }) as unknown as typeof fetch;
+  try {
+    assert.equal(await loopWindow(p, 'm', null, f), 65_536);
+    const moved = updateProvider(p.id, { baseUrl: 'http://127.0.0.1:11435' });
+    assert.equal(await loopWindow(moved, 'm', null, f), 32_768);
+    assert.deepEqual(asked, ['http://127.0.0.1:11434/api/show', 'http://127.0.0.1:11435/api/show']);
+  } finally {
+    await removeProvider(p.id);
+  }
+});
+
 test('the loop prompt names today where the person is, not the UTC date', () => {
   const evening = Date.parse('2026-12-13T04:14:00Z'); // 20:14 on 12 Dec in Los Angeles
   assert.match(loopIntro('/w', 'Alex', 'America/Los_Angeles', evening), /Today is 2026-12-12\.\n$/);

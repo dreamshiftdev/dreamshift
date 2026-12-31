@@ -83,7 +83,9 @@ export function _resetLoopWindowCache(): void {
 export async function loopWindow(p: Provider, model: string, key: string | null, f: typeof fetch = fetch): Promise<number> {
   const env = Number(process.env.TASKDESK_LOOP_CONTEXT);
   if (env > 0) return env;
-  const id = `${p.id}\0${model}`;
+  // The address is part of the key: editing a provider keeps its id, and the new server may have another window.
+  const baseUrl = (p.baseUrl ?? KINDS[p.kind].baseUrl ?? '').replace(/\/+$/, '');
+  const id = `${p.kind}\0${p.id}\0${baseUrl}\0${model}`;
   const now = Date.now();
   const hit = windows.get(id);
   if (hit && now < hit.until) return hit.value;
