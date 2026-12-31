@@ -485,6 +485,19 @@ test("a tool call's extra_content goes back with it (Gemini's thought signature:
   assert.deepEqual(sent.map((c) => c.extra_content), [extra_content]);
 });
 
+test('parallel tool calls that all come with index 0 stay separate calls (#9171)', async () => {
+  const piece = (id: string | undefined, name: string | undefined, args: string) => ({ choices: [{ delta: { tool_calls: [{ index: 0, id, function: { name, arguments: args } }] } }] });
+  const s = await fakeServer([
+    // The last piece has a new id but no name: older vLLM sends the rest of a call like that.
+    { raw: [piece('a', 'Bash', '{"command":"echo a"}'), piece('b', 'Bash', '{"comm'), piece(undefined, undefined, 'and":"ec'), piece('c', undefined, 'ho b"}')], finish: 'tool_calls' },
+    { text: 'done' },
+  ]);
+  const outs: string[] = [];
+  await runLoop({ ...base(s.url, 'index0'), onTool: (_i, _n, _a, res) => res && outs.push(res.text) }, 'go', 'loop-i0');
+  await s.close();
+  assert.deepEqual(outs, ['a', 'b']);
+});
+
 test('answers: an empty one is not saved, a cut one says so, reasoning_details go back, index-less tool deltas', async () => {
   const s = await fakeServer([
     { raw: [

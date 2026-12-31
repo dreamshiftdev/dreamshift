@@ -432,6 +432,8 @@ export function thoughtText(ans: { reasoning?: string; reasoningDetails?: unknow
 async function readStream(res: Response, model: string): Promise<Answer> {
   const ans: Answer = { content: '', toolCalls: [], usage: null, finish: null, reasoningDetails: [], reasoning: '' };
   const calls: { id: string; name: string; args: string; extra?: unknown }[] = [];
+  /** Where an index that came again for another call goes on in `calls`. */
+  const moved = new Map<number | undefined, number>();
   let id = '';
   let usedModel = model;
   const take = (c: Chunk) => {
@@ -452,7 +454,10 @@ async function readStream(res: Response, model: string): Promise<Answer> {
       for (const t of d?.tool_calls ?? []) {
         // A delta without an index (some servers): a new call when it brings a new id, else the last one goes on.
         const last = calls.length - 1;
-        const i = t.index ?? (last < 0 || (t.id && calls[last]?.id && t.id !== calls[last].id) ? calls.length : last);
+        let i = moved.get(t.index) ?? t.index ?? (last < 0 || (t.id && calls[last]?.id && t.id !== calls[last].id) ? calls.length : last);
+        // Some servers number every parallel call 0: a new id that brings a name is a new call. A new id alone is not:
+        // older vLLM gives every piece of a call one.
+        if (t.id && t.function?.name && calls[i]?.name && t.id !== calls[i].id) moved.set(t.index, (i = calls.length));
         calls[i] ??= { id: '', name: '', args: '' };
         if (t.id) calls[i].id = t.id;
         if (t.function?.name) calls[i].name += t.function.name;
