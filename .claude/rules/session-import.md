@@ -15,6 +15,8 @@ Bring in sessions (`server/sessionimport.ts`, `routes/sessionimport.ts`, `GET`/`
 
 Codex session titles and imported messages leave out Codex Apps page events that carry nothing; a message that also holds a request stays whole.
 
+The list: the kit gives up to `MAX_LIST` sessions, Dreamshift's own among them (Codex and Antigravity mark none), and `importable` drops those and the imported ones before it cuts to the newest `MAX_OFFERED` (300) per place, so the person's older sessions are never pushed out by Dreamshift's own.
+
 Batches: one POST brings in at most `MAX_PICKS` (100; picks past it come back in `failed`, never dropped unanswered), so the app sends the picks in batches of `PICKS_PER_REQUEST` (`batches` in `web/sessionpick.ts`) and adds up the answers; a batch that fails after others came in counts its picks and the rest as failed with that error.
 
 Of several copies of a Claude Code session, the newest one that can be read is imported.

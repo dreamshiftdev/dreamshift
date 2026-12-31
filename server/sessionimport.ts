@@ -34,6 +34,8 @@ export type Pick = { from: string; engine: Engine; id: string };
 export const HERE = 'here';
 const ENGINE_NAMES: Record<Engine, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
 const DAYS = 90;
+/** Sessions offered per place, the newest. */
+const MAX_OFFERED = 300;
 
 // Reserve each id across the asynchronous session and model lookups.
 const importing = new Set<string>();
@@ -90,7 +92,8 @@ async function macJson<T>(person: string | null, macId: string, action: { name: 
 /** Every place the person's sessions are, each with the sessions not yet in Dreamshift (newest first). */
 export async function importable(person: string | null): Promise<Source[]> {
   const skip = taken();
-  const keep = (list: SessionMeta[]) => list.filter((s) => !skip.has(s.id));
+  // Cut after the filter: hundreds of Dreamshift's own sessions must not push the person's older ones out of the list.
+  const keep = (list: SessionMeta[]) => list.filter((s) => !skip.has(s.id)).slice(0, MAX_OFFERED);
   const out: Source[] = [];
   const here: Source = { id: HERE, name: isMultiplayer() ? 'This server' : 'This computer', computer: false, sessions: [] };
   try {
