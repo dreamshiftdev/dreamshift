@@ -68,12 +68,17 @@ export function agyRenewal(deps: AgyFreshDeps): RenewAdapter<boolean> {
   const expiries = new Map<string, number | null>();
   const keyOf = (l: Login) => `${l.person ?? ''}/${l.account}`;
   const expOf = (f: Facts) => (typeof f.expiry === 'number' && Number.isFinite(f.expiry) ? f.expiry : null);
+  const fpOf = (l: Login) => {
+    const m = observedMtime.get(cacheKey(l.person, l.account));
+    return m !== undefined && m !== null ? `m:${m}` : null;
+  };
   return {
     provider: 'antigravity',
     list: () => deps.targets().map((t) => ({ provider: 'antigravity', account: t.id, person: t.person })),
-    fingerprint(l) {
-      const m = observedMtime.get(cacheKey(l.person, l.account));
-      return m !== undefined && m !== null ? `m:${m}` : null;
+    fingerprint: fpOf,
+    async readFingerprint(l) {
+      noteMtime(l.person, l.account, await deps.facts(targetOf(l)));
+      return fpOf(l);
     },
     async dueAt(l) {
       const f = await deps.facts(targetOf(l));

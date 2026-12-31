@@ -123,3 +123,30 @@ test('terminal Google auth error logs terminal renew_failed and stops resending 
   assert.equal(calls, 2);
   _resetAgyFresh();
 });
+
+test('scheduled round() clears Antigravity refusal after an external agy login updates the token mtime', async () => {
+  _resetAgyFresh();
+  const h = makeHarness();
+  let mtime = 10;
+  let expiry = h.now() - 10_000;
+  let fail = true;
+  const deps: AgyFreshDeps = {
+    targets: () => [{ id: 'antigravity', kind: 'antigravity', person: null }],
+    facts: async () => ({ exists: true, hasRefreshToken: true, expiry, mtime }),
+    renew: async () => {
+      if (fail) return { ok: false, out: 'invalid_grant' };
+      expiry = h.now() + 3_600_000;
+      return { ok: true, out: '' };
+    },
+    now: h.now,
+  };
+  h.svc.register(agyRenewal(deps));
+  assert.deepEqual(await h.svc.round(), []);
+  assert.ok(h.svc.refusedNow({ provider: 'antigravity', account: 'antigravity', person: null }));
+  // External `agy login` writes a newer token file without calling freshAgyBeforeTurn.
+  fail = false;
+  mtime = 20;
+  assert.deepEqual(await h.svc.round(), ['antigravity//antigravity']);
+  assert.equal(h.svc.refusedNow({ provider: 'antigravity', account: 'antigravity', person: null }), null);
+  _resetAgyFresh();
+});
