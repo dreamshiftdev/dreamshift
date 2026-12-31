@@ -105,6 +105,12 @@ final class IssueRulesTests: XCTestCase {
         XCTAssertFalse(IssueRules.recentDone(issue("b", "done", nil, doneAt: now - 15 * 86_400_000), now: now))
     }
 
+    func testUndoOfAReopenSendsTheOldDoneDate() {
+        let back = IssueRules.previousFields(issue("a", "done", nil, doneAt: 5), keys: ["status"])
+        XCTAssertEqual(back["doneAt"] as? Double, 5)
+        XCTAssertEqual(Set(IssueRules.previousFields(issue("b", "todo", nil), keys: ["status"]).keys), ["status"])
+    }
+
     func testMoveIntoYourLane() {
         let f = IssueRules.moveInto(.people, issue("a", "backlog", nil), me: "me")
         XCTAssertEqual(f["status"] as? String, "todo")

@@ -38,6 +38,8 @@ const statusOf = (v: unknown): WorkStatus | null => {
   const s = typeof v === 'string' ? v.trim().toLowerCase().replace(/[\s_-]+/g, '') : '';
   return s === 'backlog' || s === 'todo' || s === 'open' ? 'backlog' : s === 'doing' || s === 'inprogress' || s === 'active' ? 'doing' : s === 'done' || s === 'closed' ? 'done' : null;
 };
+/** A time Undo sends back (`doneAt`): a real one, never in the future. */
+export const isPast = (v: unknown, now = Date.now()): v is number => typeof v === 'number' && v > 0 && v <= now;
 const newId = (now: number, list: WorkItem[]) => {
   let id = `w${now.toString(36)}`;
   for (let n = 2; list.some((w) => w.id === id); n++) id = `w${now.toString(36)}${n}`;
@@ -78,7 +80,7 @@ export function applyWork(list: WorkItem[], body: Record<string, unknown>, now =
     ...(url ? { url } : {}),
     createdAt: prev?.createdAt ?? now,
     updatedAt: now,
-    ...(status === 'done' ? { doneAt: prev?.status === 'done' ? (prev.doneAt ?? now) : now } : {}),
+    ...(status === 'done' ? { doneAt: prev?.status === 'done' ? (prev.doneAt ?? now) : isPast(body.doneAt, now) ? body.doneAt : now } : {}),
   };
   const open = list.filter((w) => w.status !== 'done' && w.id !== item.id).length + (status === 'done' ? 0 : 1);
   if (open > OPEN_MAX) return { error: `The list has ${OPEN_MAX} open items already: move finished ones to done or remove stale ones first.` };

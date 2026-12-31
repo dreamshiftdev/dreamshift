@@ -2193,7 +2193,8 @@ export function register(router: Router) {
           // Add, change or remove one item of a Bot's work list (worklist.ts applyWork); the Bot keeps it through the
           // api tool, its owner and team change it in the panel.
           if (!task.bot) return json(res, 400, { error: 'Only a Bot has a work list.' });
-          const r = applyWork(task.work ?? [], body);
+          // `doneAt` is for the person's Undo only: an agent's done item is done now.
+          const r = applyWork(task.work ?? [], byAgent(ctx) ? { ...body, doneAt: undefined } : body);
           if ('error' in r) return json(res, 400, { error: r.error });
           updateTask(task.id, { work: r.list });
           return json(res, 200, { ok: true, item: r.item, ...(r.removed ? { removed: true } : {}) });

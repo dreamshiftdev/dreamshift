@@ -438,7 +438,7 @@ export type IssueImportResult = { added: number; updated: number; skipped: numbe
 /** What a CSV file would bring (the import dialog shows it first). */
 export type CsvPreview = { columns: Record<string, string>; rows: number; open: number; updates: number; groups: string[]; sample: { key: string; text: string; status: IssueStatus; priority: number; labels: string[]; due?: string; assigned: boolean }[] };
 export type IssueList = { issues: Issue[]; groups: IssueGroup[]; labels: IssueLabel[]; people: { id: string; name: string }[]; me: string };
-export type IssueFields = { title?: string; notes?: string; status?: IssueStatus; priority?: number; labels?: string[]; group?: string | null; assignee?: string | null; due?: string | null; remind?: number[]; order?: number; taskId?: string | null; tidy?: boolean; blockedBy?: string[]; agentWhenReady?: boolean };
+export type IssueFields = { title?: string; notes?: string; status?: IssueStatus; /** only Undo sends it, with the status done */ doneAt?: number; priority?: number; labels?: string[]; group?: string | null; assignee?: string | null; due?: string | null; remind?: number[]; order?: number; taskId?: string | null; tidy?: boolean; blockedBy?: string[]; agentWhenReady?: boolean };
 export type TodoFields = { text?: string; notes?: string; group?: string | null; due?: string | null; remind?: number[]; done?: boolean; taskId?: string | null };
 /** 'coordinator': the removed Coordinator session wrote it (old chats only). */
 export type UserBy = 'person' | 'orchestrator' | 'system' | 'coordinator';
@@ -1280,7 +1280,7 @@ const rawApi = {
   /** A Bot's work list: its one-off items (Backlog, In progress, Done) and its routines with their last run. */
   work: (id: string) => call<{ work: WorkItem[]; routines: { id: string; title: string | null; about: string | null; cron: string; nextRunAt: number | null; lastRunAt: number | null; last: JobLast | null; paused: boolean }[] }>('GET', `/api/tasks/${id}/work`),
   /** Add (no id: title needed), change (id + the fields to change; "" clears note, from, url) or remove (id + remove: true) one work item. */
-  setWork: (id: string, item: { id?: string; title?: string; status?: WorkStatus; note?: string; from?: string; url?: string; remove?: boolean }) => call<{ ok: boolean; item: WorkItem | null }>('POST', `/api/tasks/${id}/work`, item),
+  setWork: (id: string, item: { id?: string; title?: string; status?: WorkStatus; note?: string; from?: string; url?: string; /** only Undo sends it, with the status done */ doneAt?: number; remove?: boolean }) => call<{ ok: boolean; item: WorkItem | null }>('POST', `/api/tasks/${id}/work`, item),
   /** One plain sentence on what a scheduled job checks or does. */
   aboutJob: (id: string, jobId: string, about: string) => call('POST', `/api/tasks/${id}/name-job`, { jobId, about }),
   next: (id: string, index: number, note?: string, key?: string) => call<{ ok: boolean; newTaskId?: string }>('POST', `/api/tasks/${id}/next`, { index, ...(note?.trim() ? { note } : {}) }, undefined, key),

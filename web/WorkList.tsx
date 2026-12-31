@@ -45,7 +45,7 @@ function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w:
   const facts = [w.from && tr('from {who}', { who: w.from }), w.status === 'done' && w.doneAt ? tr('done {when}', { when: since(w.doneAt) }) : since(w.createdAt)].filter(Boolean).join(' · ');
   return (
     <Card className={`work-item ${w.status}`} data-testid="work-item">
-      <IconButton size="sm" className={`work-dot ${w.status}`} label={tr('Move to {status}', { status: tr(STATUS_LABEL[next]) })} tip={tr('{now} · click: {next}', { now: tr(STATUS_LABEL[w.status]), next: tr(STATUS_LABEL[next]) })} onClick={() => (record(tr('Moved “{title}” to {status}', { title: w.title.slice(0, 40), status: tr(STATUS_LABEL[next]) }), () => api.setWork(task.id, { id: w.id, status: w.status })), set(task, { id: w.id, status: next }))}>
+      <IconButton size="sm" className={`work-dot ${w.status}`} label={tr('Move to {status}', { status: tr(STATUS_LABEL[next]) })} tip={tr('{now} · click: {next}', { now: tr(STATUS_LABEL[w.status]), next: tr(STATUS_LABEL[next]) })} onClick={() => (record(tr('Moved “{title}” to {status}', { title: w.title.slice(0, 40), status: tr(STATUS_LABEL[next]) }), () => api.setWork(task.id, { id: w.id, status: w.status, doneAt: w.doneAt })), set(task, { id: w.id, status: next }))}>
         <StatusMark state={w.status === 'done' ? 'done' : w.status === 'doing' ? 'progress' : 'todo'} />
       </IconButton>
       <div className="work-body">
@@ -225,7 +225,7 @@ export function WorkPanel({ task }: { task: Task }) {
     if (removedStep.current) history.drop(removedStep.current);
     void readd(w);
   };
-  const readd = (w: WorkItem) => set(task, { title: w.title, status: w.status, ...(w.note ? { note: w.note } : {}), ...(w.from ? { from: w.from } : {}), ...(w.url ? { url: w.url } : {}) });
+  const readd = (w: WorkItem) => set(task, { title: w.title, status: w.status, ...(w.note ? { note: w.note } : {}), ...(w.from ? { from: w.from } : {}), ...(w.url ? { url: w.url } : {}), doneAt: w.doneAt });
   const tabs = [
     ['doing', tr('Now'), lists.doing.length],
     ['backlog', tr('Backlog'), lists.backlog.length],

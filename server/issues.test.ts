@@ -186,6 +186,20 @@ test('fields: status keeps done in step, bad values are refused, a backlog issue
   assert.deepEqual([again.creator, again.auto, again.agentTask], ['ann', undefined, undefined]);
 });
 
+test('Undo of a reopen puts the old done date back: only with done, never in the future, never from an agent', () => {
+  const i = issues.addIssue(ann, { title: 'Ship it', status: 'done' });
+  const was = { ...i, doneAt: 5 };
+  const redone = (actor: { person: string; agent?: boolean }, doneAt: number) => {
+    issues.updateIssue(ann, i.id, { status: 'todo', doneAt });
+    assert.equal(issues.findIssue('ann', i.id)!.doneAt, undefined);
+    return issues.updateIssue(actor, i.id, { ...rules.issueBack(was as never, { status: 'todo' }), doneAt }).doneAt!;
+  };
+  assert.equal(rules.issueBack(was as never, { status: 'todo' }).doneAt, 5);
+  assert.equal(redone(ann, 5), 5);
+  assert.ok(redone(ann, Date.now() + 86_400_000) <= Date.now());
+  assert.ok(redone({ ...ann, agent: true }, 5) > 5);
+});
+
 test('labels: made when used, renamed and removed everywhere', () => {
   const i = issues.addIssue(ann, { title: 'Label me', labels: ['bug'] });
   assert.ok(issues.listIssues('ann').labels.some((l) => l.name === 'bug'));
