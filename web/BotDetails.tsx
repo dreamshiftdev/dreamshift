@@ -1846,12 +1846,19 @@ function TeamView({ task }: { task: Task }) {
           <div className="bento-field">
             <Label>{tr("Owner")}</Label>
             {task.ownerOffer && !task.ownerOffer.taken ? (
-              <div className="bento-row-actions">
-                <span className="bento-badge sm off bento-flex1">
-                  {tr("Offered to {name}", { name: personName(task.ownerOffer.to) })}
+              <div className="bento-offer">
+                <span className="bento-person" style={{ background: personColor(task.ownerOffer.to) || "var(--tile-orange)" }}>
+                  {firstChar(personName(task.ownerOffer.to)).toUpperCase() || initial(task.ownerOffer.to)}
+                </span>
+                <span className="bento-li-grow">
+                  <span className="bento-li-t">{tr("Offered to {name}", { name: personName(task.ownerOffer.to) })}</span>
+                  <span className="bento-li-s">
+                    <I.handover />
+                    {tr("Waiting for them to take it over")}
+                  </span>
                 </span>
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => void offerOwner(task.owner!)}>
-                  {tr("Cancel")}
+                  {tr("Withdraw")}
                 </Button>
               </div>
             ) : (
