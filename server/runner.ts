@@ -6349,7 +6349,8 @@ async function settleTurn(taskId: string, run: Run) {
   endLiveText(taskId, run);
   // A turn on the account worked: a problem noted on it before is over (multiplayer).
   if (!outcome.error && !outcome.limit && !outcome.aborted && isServer() && getProvider(task.provider).kind === 'claude') accountWorked(run.account ?? null);
-  if (task.status === 'archived' || turnSuperseded(taskId, run)) return;
+  // A scheduled run of a chat archived with a card still open kept its status (waitsWhileRun): it ends like any run.
+  if ((task.status === 'archived' && run.prior?.status !== 'archived') || turnSuperseded(taskId, run)) return;
   // The person closes the computer (closeComputer): it moves the task and lets it go on, on the server; messages
   // that came meanwhile are in the chat it hands over.
   if (closingTasks.has(taskId)) {
