@@ -90,8 +90,11 @@ test('Report it (via Email): exactly the approved text goes to the team\'s recei
     const card = draftCard(t.id)!;
     const self = await callApi(agentOf(t.id), 'POST', `/api/tasks/${t.id}/reply`, { text: 'report-email', askId: card.id });
     assert.equal(self.status, 403, 'an agent cannot send it either');
-    const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/reply`, { text: 'report-email', askId: card.id });
+    // A double tap: the second click comes while the first is still on its way.
+    const send = () => callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/reply`, { text: 'report-email', askId: card.id });
+    const [r, twin] = await Promise.all([send(), send()]);
     assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(twin.status, 409, JSON.stringify(twin.body));
     assert.equal(got.length, 1, 'one report to the receiver');
     assert.equal(got[0].kind, 'idea');
     assert.match(got[0].text ?? '', /^Dark mode on the phone\n\nProblem: bright at night\./);

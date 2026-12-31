@@ -88,6 +88,19 @@ the screen while the person talked about something else. Cards that stay open ar
 open", `stillOpen`). Older chats may still have a side question stamped `asks` that the card stayed open for:
 `cardAnswers` skips it and reads the pick after it as the answer.
 
+The first answer counts, by one check for every card type (`staleClick` in `server/asks.ts`): a click on a card that is
+answered or closed, or whose click is still being carried out, gets a 409 and does nothing (a question, a remind option, a
+command, a tickbox, a GitHub report, a card "Dreamshift suggests", a teammate's message, a done card's next steps). A new
+card type asks it too. A decision stack has its own: its cards change while they wait, so it compares versions.
+
+So a pick (an option, several, a card's pages, Skip, each with or without a note) for a card that
+is answered or closed never reaches the agent after the newer answer: a message the outbox
+sends again after a reconnect, a window that still shows the card, two picks at the same moment. The pick that did answer
+the card is fine again and sends nothing. Typed messages go through, unless the text is exactly one of the card's options
+(`isCardPick` in `server/asks.ts`, the reply route in `server/routes/tasks.ts`, `server/latepick.test.ts`). Every app says why. The
+note of a refused pick goes back into the reply box; of a refused resend the web puts the whole text there, and the iPhone
+keeps it as "Not sent" with the reason.
+
 ## Decision stack
 
 When an agent needs many decisions of the person at once (a round of PRs, a pile of mails to sort, a review of what

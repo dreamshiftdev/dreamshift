@@ -167,7 +167,6 @@ export async function answerTeammate(
 ): Promise<{ status: number; body: unknown }> {
   const p = card.proposal as TeammateProposal;
   if (!byHand(ctx) || ctx.person !== task.owner) return { status: 403, body: { error: `Only ${nameOf(task.owner ?? p.to)} allows or declines this, by their own click.` } };
-  if (card.answered || card.closed) return { status: 409, body: { error: 'This card was already answered.' } };
   if (choice !== TEAMMATE_ALLOW && choice !== TEAMMATE_DECLINE) return { status: 400, body: { error: 'Allow or Decline.' } };
   patchEvent(task.id, card.id, { answered: true });
   const who = nameOf(p.from);

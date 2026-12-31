@@ -32,7 +32,7 @@ import { viaSocket as viaServe } from './routes/router.ts';
 import { DATA_DIR, addEvent, askEvents, broadcast, getEvents, getTask, listTasks, patchEvent, type Command } from './store.ts';
 import { turnMcpTokenOk } from './authz.ts';
 import { mcpDispatch } from './mcpdispatch.ts';
-import { afterCardCommand } from './asks.ts';
+import { afterCardCommand, staleClick } from './asks.ts';
 import { type MacAction, OUTPUT_MAX, actionLabel, outputMaxOf } from './macactions.ts';
 import type { RelayRequest } from './passkey.ts';
 import { type GuardScope, jobReason, scopeOf } from './macguardsig.ts';
@@ -1844,7 +1844,8 @@ export function approveCardCommand(taskId: string, askId: string, index: number,
   const ask = findAsk(taskId, askId);
   const cmd = ask?.commands[index];
   if (!task || !ask || !cmd || cmd.where !== 'mac') throw new Error('This command is not on the card.');
-  if (ask.answered) throw new Error('The card is answered already.');
+  const stale = staleClick(ask);
+  if (stale) throw new Error(stale);
   // A second click while it waits or runs changes nothing.
   const now = (ask as { mac?: MacState }).mac?.[index];
   if (now) return now.state;

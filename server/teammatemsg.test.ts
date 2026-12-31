@@ -49,6 +49,15 @@ test("a teammate's reply is held: no message, no turn; a card for the owner", as
   assert.equal(store.getTask(t.id)!.asking, true, 'it waits in the owner\'s Needs you');
 });
 
+test("a teammate's pick for a card that has its answer is refused, not held", async () => {
+  const t = newTask();
+  const ask = store.addEvent(t.id, { kind: 'ask', question: 'Deploy?', options: [{ label: 'Yes' }, { label: 'No' }], links: [], commands: [] });
+  store.addEvent(t.id, { kind: 'user', text: 'No', by: 'person', person: 'ann', mode: 'continue' });
+  store.patchEvent(t.id, ask.id, { answered: true });
+  assert.equal((await post('bob', t.id, 'reply', { text: 'Yes', askId: ask.id })).status, 409);
+  assert.equal(heldCards(t.id).length, 0, 'nothing waits for the owner');
+});
+
 test('only the owner decides: the teammate and an admin cannot allow it', async () => {
   const t = newTask();
   await post('bob', t.id, 'reply', { text: 'deploy now' });

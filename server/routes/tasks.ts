@@ -7,6 +7,7 @@ import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type 
 import { chatProject, projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
 import { forkedTitle } from '../../web/tasksync.ts';
+import { cardAnswers } from '../../web/dock.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
@@ -31,7 +32,7 @@ import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, infer
 import { hubName } from '../mode.ts';
 import { can as engineCan, unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../modelready.ts';
-import { afterCardCommand, explainText, withNote } from '../asks.ts';
+import { afterCardCommand, explainText, isCardPick, staleClick, withNote } from '../asks.ts';
 import { askOnCard, stackTextAsks } from '../cardqaflow.ts';
 import { SKIP, waiting } from '../stack.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify, type MacState } from '../macchannel.ts';
@@ -90,7 +91,7 @@ export const remindLabel = (at: number, tz?: unknown): string => timeLabel(at, t
  * optional `reply` for the agent; or a "remind" step of the newest done card (`step`, `pickedDoneOf`), or a "remind" option of a
  * question card (`askId` + `option`), whose `at` counts from now and whose `reply` goes to the agent when it is due.
  */
-export function resolveRemind(task: Task, body: Record<string, unknown>, now = Date.now()): { until: number; then: Task['remindThen']; title?: string } | { error: string } {
+export function resolveRemind(task: Task, body: Record<string, unknown>, now = Date.now()): { until: number; then: Task['remindThen']; title?: string } | { error: string; status?: 409 } {
   const events = () => getEvents(task.id);
   let at: unknown = body.until ?? body.at;
   let reply = typeof body.reply === 'string' ? body.reply.trim() : '';
@@ -107,7 +108,8 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
     const ask = events().find((e): e is AskEv => e.kind === 'ask' && e.id === body.askId);
     const opt = ask?.options[Number(body.option)];
     if (!ask || !opt || opt.kind !== 'remind') return { error: 'No such reminder on this card.' };
-    if (ask.answered) return { error: 'This card was already answered.' };
+    const stale = lateClick(ask);
+    if (stale) return { error: stale, status: 409 };
     at = opt.at;
     reply = opt.reply?.trim() ?? '';
     title = opt.title?.trim() ?? '';
@@ -1101,7 +1103,38 @@ function keptJobsBack(task: Task, now: number): Partial<Task> {
   return { ...(back.length ? { workflow: { jobs: [...set, ...back] } } : {}), undo: undoWith(task, { jobs: undefined }) };
 }
 
-const nextInFlight = new Set<string>();
+/** Cards whose click is still being carried out, with its text (staleClick's `acting`): the card is marked answered only
+ *  later (a chat that picks its model or its computer first, a report on its way), so a second click finds it here. */
+const clicksInFlight = new Map<string, string>();
+/** Why a click on this card comes too late, or null (asks.ts staleClick). `acting`: its answer waits elsewhere (placeWait). */
+const lateClick = (card: AskEv | DoneEv, acting = false) => staleClick(card, acting || clicksInFlight.has(card.id));
+/** Holds card `id` while `act` carries out its click; free again however it ends. */
+async function whileClicked<T>(id: string, text: string, act: () => Promise<T>): Promise<T> {
+  clicksInFlight.set(id, text);
+  try {
+    return await act();
+  } finally {
+    clicksInFlight.delete(id);
+  }
+}
+
+/** A person's pick for a question card (its buttons, not typed words). `late`: the answer to one that comes after the
+ *  card was answered or closed (an outbox resend, a window that still shows it, #6942), so it never reaches the agent
+ *  after the newer answer; the pick that did answer the card is fine again and sends nothing. */
+function pickFor(ctx: Ctx, task: Task, body: Record<string, unknown>): { card: AskEv; text: string; late?: { status: number; body: unknown } } | null {
+  const card = typeof body.askId === 'string' && body.voice === undefined ? found0(task.id, body.askId) : undefined;
+  const picked = String(body.text ?? '').trim();
+  if (!card || card.proposal || card.report || card.signIn || byAgent(ctx) || !isCardPick(card, picked)) return null;
+  const text = withNote(picked, typeof body.note === 'string' ? body.note.trim() : '');
+  const error = lateClick(card, task.placeWait?.askId === card.id);
+  if (!error) return { card, text };
+  const events = getEvents(task.id);
+  const after = events.slice(events.findIndex((e) => e.id === card.id) + 1);
+  // Up to the next question card: a message after that one answers it, not this card (one a reminder answered).
+  const next = after.findIndex((e) => e.kind === 'ask' && !e.proposal);
+  const answer = clicksInFlight.get(card.id) ?? cardAnswers([{ ...card, answered: true }, ...(next < 0 ? after : after.slice(0, next))] as Parameters<typeof cardAnswers>[0])[card.id]?.text;
+  return { card, text, late: answer === text ? { status: 200, body: { ok: true } } : { status: 409, body: { error } } };
+}
 
 type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
 /** A pick by index (`index`) or several at once (`indices`) on the done card, with every check the `next` route makes
@@ -1122,7 +1155,8 @@ function pickOf(taskId: string, body: Record<string, unknown>, none = 'No such n
     : [Number(body.index)].filter((i) => !!done?.nextSteps?.[i]);
   if (!done || !indices.length) return { status: 400, error: none };
   if (many && done.oneOf && indices.length > 1) return { status: 400, error: 'These next steps are alternatives: pick one.' };
-  if (done.chosen !== undefined || nextInFlight.has(done.id)) return { status: 409, error: 'A next step of this card was already chosen.' };
+  const stale = lateClick(done);
+  if (stale) return { status: 409, error: stale };
   return { done, many, indices };
 }
 
@@ -1423,6 +1457,9 @@ export function register(router: Router) {
         // What the reply would refuse anyway (a slash command a teammate may not run) is refused now, not held.
         const said = action === 'reply' ? withNote(String(body.text ?? '').trim(), typeof body.note === 'string' ? body.note.trim() : '') : '';
         if (said && commandRefused(ctx, task, said)) return json(res, 403, { error: commandRefused(ctx, task, said) });
+        // So is a pick for a card that has its answer.
+        const late = action === 'reply' ? pickFor(ctx, task, body)?.late : undefined;
+        if (late) return json(res, late.status, late.body);
         // A work item the list would refuse (no Bot, a bad field) is refused now too.
         const work = action === 'work' ? (task.bot ? applyWork(task.work ?? [], body) : { error: 'Only a Bot has a work list.' }) : null;
         if (work && 'error' in work) return json(res, 400, { error: work.error });
@@ -1557,16 +1594,18 @@ export function register(router: Router) {
           let draftAnswer: unknown;
           if (found?.report && !found.proposal && /^report-(send|email|no)$/.test(picked.split('\n\n')[0])) {
             // A second click (another device, a double tap) or a card already closed: nothing goes to the agent.
-            if (found.answered) return json(res, 409, { error: found.closed ? 'This card is closed.' : 'This card was already answered.' });
-            const r = await answerDraft(ctx, task, found, ({ 'report-send': 'github', 'report-email': 'email' } as const)[picked.split('\n\n')[0]] ?? false, [picked.split('\n\n').slice(1).join('\n\n'), note].filter(Boolean).join('\n\n'));
+            const stale = lateClick(found);
+            if (stale) return json(res, 409, { error: stale });
+            const r = await whileClicked(found.id, picked, () => answerDraft(ctx, task, found, ({ 'report-send': 'github', 'report-email': 'email' } as const)[picked.split('\n\n')[0]] ?? false, [picked.split('\n\n').slice(1).join('\n\n'), note].filter(Boolean).join('\n\n')));
             if (r.status >= 400) return json(res, r.status, r.body);
             draftAnswer = r.body;
           }
           const card = found?.proposal ? found : undefined;
           if (card && card.options.some((o) => (o.reply ?? o.label) === picked)) {
-            if (card.answered) return json(res, 409, { error: 'This card was already answered.' });
+            const stale = lateClick(card);
+            if (stale) return json(res, 409, { error: stale });
             if (note && commandRefused(ctx, task, note)) return json(res, 403, { error: commandRefused(ctx, task, note) });
-            const r = await answerProposal(ctx, task, card, picked, note, body.client);
+            const r = await whileClicked(card.id, picked, () => answerProposal(ctx, task, card, picked, note, body.client));
             // The pick stays on the card: its folded line shows it on the right (web/dock.ts foldLine, #5734).
             if (r.status < 400) {
               const now = found0(task.id, card.id);
@@ -1583,6 +1622,8 @@ export function register(router: Router) {
           // A message that starts with a command ("/compact", a skill) runs it in the session: only who may change the
           // task's model may do that (its owner), not a teammate who only writes in a Bot's thread.
           if (!by.foreign && commandRefused(ctx, task, text)) return json(res, 403, { error: commandRefused(ctx, task, text) });
+          const pick = pickFor(ctx, task, body);
+          if (pick?.late) return json(res, pick.late.status, pick.late.body);
           // A reply that is refused above reopens nothing: the task and its side chats stay in Archive.
           if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           if (by.foreign) {
@@ -1593,7 +1634,8 @@ export function register(router: Router) {
             return json(res, 200, { ok: true });
           }
           sideFirstMessage(task, text);
-          void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
+          const sent = () => sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
+          void (pick ? whileClicked(pick.card.id, text, sent) : sent()).catch((e) => console.error(`[${task.id}] reply: ${String(e)}`));
           return json(res, 200, draftAnswer ?? { ok: true });
         }
         if (action === 'stack-pick' || action === 'stack-undo' || action === 'stack-flush' || action === 'stack-close') {
@@ -1701,7 +1743,7 @@ export function register(router: Router) {
           const fresh = steps.filter((st) => st.kind === 'new');
           if (fresh.length && !fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this chat does not exist any more.' });
           const newTaskIds: string[] = [];
-          nextInFlight.add(done.id);
+          clicksInFlight.set(done.id, '');
           try {
             if (fresh.length) {
               const m = await sameModel(task);
@@ -1720,7 +1762,7 @@ export function register(router: Router) {
             const started = newTaskIds.length ? (many ? { newTaskIds, newTaskId: newTaskIds[0] } : { newTaskId: newTaskIds[0] }) : {};
             patchEvent(task.id, done.id, { chosen: indices[0], ...(many ? { chosenMany: indices } : {}), ...started });
           } finally {
-            nextInFlight.delete(done.id);
+            clicksInFlight.delete(done.id);
           }
           if (here.length) {
             if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: 'input', remindAt: null });
@@ -1842,7 +1884,8 @@ export function register(router: Router) {
           if (byAgent(ctx) || notOwner) return json(res, 403, { error: 'Only the owner of this task changes this, by their own click.' });
           const ev = getEvents(task.id).find((e): e is AskEv => e.id === body.askId && e.kind === 'ask');
           if (!ev?.tick) return json(res, 404, { error: 'No card with a tickbox here.' });
-          if (ev.answered || ev.closed) return json(res, 409, { error: 'This card was already answered.' });
+          const stale = lateClick(ev);
+          if (stale) return json(res, 409, { error: stale });
           patchEvent(task.id, ev.id, { tick: { ...ev.tick, on: body.on === true } });
           return json(res, 200, { ok: true, on: body.on === true });
         }
@@ -2009,7 +2052,7 @@ export function register(router: Router) {
           const card = pick?.done;
           if (card?.reminded?.includes(Number(body.step))) return json(res, 200, { ok: true, already: true });
           const r = resolveRemind(task, body);
-          if ('error' in r) return json(res, 400, { error: r.error });
+          if ('error' in r) return json(res, r.status ?? 400, { error: r.error });
           const done2 = await remindTask(ctx, task, r.until, r.then, r.title, body.tz);
           if (done2.error) return json(res, 400, { error: done2.error });
           if (card) patchEvent(task.id, card.id, { reminded: [...(card.reminded ?? []), Number(body.step)] });
@@ -2445,7 +2488,7 @@ export function register(router: Router) {
           if (body.kind === 'secret' && typeof body.askId === 'string' && typeof body.index === 'number' && Number.isInteger(body.index)) {
             const ask = found0(task.id, body.askId);
             const cmd = ask?.commands[body.index];
-            if (ask && !ask.answered && !ask.deciding && !ask.hidden && !ask.closed && cmd?.secret && cmd.where !== 'mac' && cmd.command === body.command) {
+            if (ask && !lateClick(ask) && !ask.deciding && !ask.hidden && cmd?.secret && cmd.where !== 'mac' && cmd.command === body.command) {
               const id = runCommand(ctx, task.id, cmd, { askId: ask.id, index: body.index });
               return json(res, 200, phoneSession(id, true));
             }
@@ -2459,7 +2502,8 @@ export function register(router: Router) {
           const ask = typeof body.askId === 'string' ? getEvents(task.id).find((e): e is AskEv => e.kind === 'ask' && e.id === body.askId) : undefined;
           const cmd = ask?.commands[index];
           if (!ask || !cmd) return json(res, 400, { error: 'This command is not on the card.' });
-          if (ask.answered) return json(res, 409, { error: 'This card is no longer open.' });
+          const stale = lateClick(ask);
+          if (stale) return json(res, 409, { error: stale });
           if (cmd.secret) return json(res, 400, { error: 'This command asks for a secret: run it from the web, where you can type into its terminal.' });
           if (cmd.where === 'mac') {
             if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the chat approves commands for their computer.' });
@@ -2476,9 +2520,11 @@ export function register(router: Router) {
           // A command of a question card: run the command the agent put on the card, and remember which one it was.
           if (typeof body.askId === 'string') {
             const index = Number(body.index);
-            const ask = getEvents(task.id).find((e) => e.kind === 'ask' && e.id === body.askId);
-            const cmd = ask?.kind === 'ask' ? ask.commands[index] : undefined;
-            if (!cmd) return json(res, 400, { error: 'This command is not on the card.' });
+            const ask = found0(task.id, body.askId);
+            const cmd = ask?.commands[index];
+            if (!ask || !cmd) return json(res, 400, { error: 'This command is not on the card.' });
+            const stale = lateClick(ask);
+            if (stale) return json(res, 409, { error: stale });
             // A Mac command: the click is the approval, so it must be the task's owner's own click, never an agent's.
             if (cmd.where === 'mac') {
               if (ctx.person !== null && ctx.person !== task.owner) return json(res, 403, { error: 'Only the owner of the chat approves commands for their computer.' });
