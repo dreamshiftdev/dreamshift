@@ -124,15 +124,18 @@ EOF
   swarm="$(docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null || true)"
   # Our defaults first, the file's own values win (`*`: the right side wins). Docker does not start with max-size and
   # max-file on a log driver that has no such options (journald, syslog), nor with live-restore on a Swarm node.
-  printf '%s' "$cur" | jq --indent 2 --arg swarm "$swarm" '(."log-driver" // "local") as $driver | ({
+  # "ip" covers only the default bridge; a compose project has a network of its own and needs default-network-opts.
+  printf '%s' "$cur" | jq --indent 2 --arg swarm "$swarm" '(."log-driver" // "local") as $driver | (.ip // "127.0.0.1") as $ip | ({
       "log-driver": "local",
       "log-opts": { "max-size": "20m", "max-file": "5" },
       "default-address-pools": [ { "base": "172.20.0.0/14", "size": 24 } ],
       "ip": "127.0.0.1",
+      "default-network-opts": { "bridge": { "com.docker.network.bridge.host_binding_ipv4": "127.0.0.1" } },
       "live-restore": true,
       "cgroup-parent": "taskdesk-docker.slice"
     }
     | if $driver == "local" or $driver == "json-file" then . else del(."log-opts") end
+    | if $ip == "127.0.0.1" then . else del(."default-network-opts") end
     | if $swarm == "" or $swarm == "inactive" then . else del(."live-restore") end) * .' | write_file "$DJ"
   daemon_changed=$CHANGED
   if systemd_up && have docker && { [ "$daemon_changed" = 1 ] || [ "$slice_changed" = 1 ]; }; then

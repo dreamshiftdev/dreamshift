@@ -41,3 +41,8 @@ test('Docker defaults leave out what journald and a Swarm node refuse', { skip: 
   assert.ok(!swarm.includes('live-restore'), swarm.join())
   assert.ok(swarm.includes('max-size'))
 })
+
+test('Compose networks publish on 127.0.0.1 too, unless the file names another address', { skip: process.platform !== 'linux' }, () => {
+  assert.ok(added({ ip: '127.0.0.1' }).includes('default-network-opts'))
+  assert.ok(!added({ ip: '0.0.0.0' }).includes('default-network-opts'))
+})
