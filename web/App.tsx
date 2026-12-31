@@ -185,7 +185,7 @@ import { BrowserNotify, WebPushKinds, WebPushRow, LinkWhere, NameField, ProfileP
 import { closePageForTerm, reopenPageForTerm } from "./termsettings.ts";
 import { appendStream, clearStream, replaceStreams } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
-import { history as undoHistory, isMuted, quote, record, recordCant, samePick, undoable, undoLast, undoNewChat } from "./undo.ts";
+import { history as undoHistory, isMuted, pendingWhile, quote, record, recordCant, samePick, undoable, undoLast, undoNewChat } from "./undo.ts";
 import { startChatWithUndo } from "./undoapi.ts";
 import { drawerShown, readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, SIDEBAR_GROUP_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, canStop, KeptUnsent, patches, reminderRestore, renameTitle, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
@@ -4264,10 +4264,11 @@ export function App() {
   // one it read cannot be (undo.ts).
   const patchNowRef = useRef(patchNow);
   patchNowRef.current = patchNow;
+  // `text`: read at the undo, since a message with only files has none until they are uploaded.
   const recordSent = useCallback(
-    (taskId: string, text: string, what: string) =>
+    (taskId: string, text: () => string, what: string) =>
       record(what, async () => {
-        const ev = unreadSent((storedChat(taskId) ?? []).filter((e) => e.kind === "user"), text);
+        const ev = unreadSent((storedChat(taskId) ?? []).filter((e) => e.kind === "user"), text());
         if (!ev) throw new Error(tr("The agent already read it."));
         await patchNowRef.current(taskId, ev.id, { hidden: "cancelled" }, () => api.cancelQueued(taskId, ev.id));
         takeBackSent(taskId, ev.text);
@@ -4749,7 +4750,7 @@ export function App() {
   const reply = useCallback(
     async (text: string, mode: "wait" | "continue", askId?: string, full?: () => Promise<string>, target?: Task) => {
       const task = target ?? selTask;
-      if (!task || !text.trim()) return;
+      if (!task || (!text.trim() && !full)) return;
       // A merge or split card's button: Dreamshift acts on it (server/streams.ts), the agent does not start.
       const card = askId ? events[task.id]?.find((e) => e.id === askId) : undefined;
       if (card?.kind === "ask" && card.proposal?.kind === "bug" && askId && card.options.some((o) => (o.reply ?? o.label) === text)) {
@@ -4774,16 +4775,19 @@ export function App() {
       }
       // The message and the answered card show now; the service gets them in the background.
       // Files still uploading: the typed text shows now, the reply goes when they are up and then shows them too.
-      recordSent(task.id, text, card?.kind === "ask" ? `Answered “${clip(card.question, 40)}”` : "Sent a message");
+      let said = text;
+      const step = recordSent(task.id, () => said, card?.kind === "ask" ? `Answered “${clip(card.question, 40)}”` : "Sent a message");
       const p = mutate(task.id, patches.reply(mode), () =>
-        sendNow(task.id, text, mode, askId, (key, sent) => api.reply(task.id, sent, mode, askId, undefined, key), undefined, full),
+        sendNow(task.id, text, mode, askId, (key, sent) => api.reply(task.id, (said = sent), mode, askId, undefined, key), undefined, full),
       );
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
-      await p.catch((e) => {
+      // Nothing to take back until the files are up, or when the message did not go.
+      await (full ? pendingWhile(step, p) : p).catch((e) => {
         // Still in the chat as "Not sent" with Retry: no copy in the reply box.
         if (e instanceof KeptUnsent) return;
-        keepDraft(task.id, text);
+        if (full && step) undoHistory.drop(step);
+        keepDraft(task.id, said);
         flash(tr("Not sent: {error}", { error: (e as Error).message }));
       });
     },
@@ -4806,6 +4810,7 @@ export function App() {
       const task = target ?? selTask;
       if (!task) return;
       const id = task.id;
+      let said = text;
       const p = mutate(id, patches.reply(mode), () =>
         sendNow(
           id,
@@ -4813,7 +4818,7 @@ export function App() {
           mode,
           askId,
           async (key) => {
-            const typed = full ? await full() : text;
+            const typed = (said = full ? await full() : text);
             const rec = await take.rec;
             if (rec) return api.replyVoice(id, typed, mode, askId, rec, true, key);
             const all = joinSaid(typed, await take.text());
@@ -4827,7 +4832,7 @@ export function App() {
       if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
       void p.catch((e) => {
         if (e instanceof KeptUnsent) return;
-        if (text) keepDraft(id, text);
+        if (said) keepDraft(id, said);
         flash(tr("Not sent: {error}", { error: (e as Error).message }));
       });
     },
@@ -4840,7 +4845,7 @@ export function App() {
       if (!task) return;
       const text = withNote(reply, note);
       decided(task, tr("Sent"), false);
-      recordSent(task.id, text, `Picked “${clip(reply, 40)}”`);
+      recordSent(task.id, () => text, `Picked “${clip(reply, 40)}”`);
       void mutate(task.id, patches.reply("continue"), () =>
         sendNow(task.id, text, "continue", askId, (key) => api.reply(task.id, reply, "continue", askId, note, key)),
       ).catch((e) => {

@@ -382,25 +382,6 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string, initialFiles
   return { add, addPick, commentPick, restore, putBack, items, ready, uploading, compose, settled, settledFiles, clear, removeImages, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
 }
 
-/**
- * Send a message with its files without waiting for their uploads: the typed text shows at once and the full text
- * (with the file list) follows when the uploads end. Only files, no text: it goes when they are uploaded.
- */
-export function deferSend(files: ReturnType<typeof useAttachments>, typed: string, send: (t: string, full?: () => Promise<string>) => void, onFail?: (e: Error) => void) {
-  const uploading = files.uploading;
-  const full = files.settled();
-  const now = uploading ? "" : files.compose(typed);
-  files.clear(uploading);
-  if (!uploading) return send(now);
-  // A failed upload makes `full` throw: with text, the send fails into the usual "Not sent" path (the text back in the
-  // box, the error shown); only files: they are back in the box and `onFail` shows the error (#2971).
-  if (typed) return send(plainRefs(typed), () => full(typed));
-  void full("").then(
-    (t) => t && send(t),
-    (e: Error) => onFail?.(e),
-  );
-}
-
 // The textarea's styles a copy of its text needs to wrap exactly like it.
 const MIRROR = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderLeftWidth', 'borderRightWidth', 'borderBottomWidth', 'textIndent', 'wordSpacing', 'tabSize'] as const;
 

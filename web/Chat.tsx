@@ -5,7 +5,8 @@ import { ariaKeys, numberKey } from "./keys.ts";
 import { botTitleText } from "./botface.ts";
 import { ChatGraph, useChatGraph } from "./BotGoal.tsx";
 import { botAlertOf, BotFace, followBotPointer, stopBotPointer } from "./BotFace.tsx";
-import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
+import { keptKey, RefChips, useAttachments } from "./Attach.tsx";
+import { deferSend } from "./sendorder.ts";
 import { splitForRestore } from "./restore.ts";
 import { dropRef, goneRefs, keepMessage, messageBody, refParts, splitAttachments, stripRefs } from "./imagerefs.ts";
 import { holdsParagraph } from "./draftmerge.ts";
@@ -2512,8 +2513,6 @@ export const Chat = memo(function Chat(props: {
   const dictation = useDictationBox(task.id, composerRef, setDraft);
   const hold = useHoldMark(composerRef);
   const liveText = [dictation.preview, voice.live].map((s) => s.trim()).filter(Boolean).join(" ");
-  // Only files, and an upload failed: they are back in the box, the error shows (#2971).
-  const notSent = (e: Error) => flashNote(tr("Not sent: {error}", { error: e.message }));
   const sendDictated = (take: Dictated) => {
     const typed = withQuote(draft.trim(), quote);
     // The reply box stays open for the next message (esc leaves it), unless the reply decided a waiting task (App's `decided` closes it).
@@ -2521,7 +2520,7 @@ export const Chat = memo(function Chat(props: {
     setDraft("");
     setQuote(null);
     scroll.follow();
-    deferSend(files, typed, (t, full) => props.onDictated(take, t, "continue", focused?.id, full), notSent);
+    deferSend(files, typed, (t, full) => props.onDictated(take, t, "continue", focused?.id, full));
   };
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
@@ -2601,7 +2600,7 @@ export const Chat = memo(function Chat(props: {
     scroll.follow();
     // The reply answers the focused card, never silently the newest one.
     const askId = command ? undefined : focused?.id;
-    deferSend(files, typed, (t, full) => void props.onReply(t, "continue", askId, full), notSent);
+    deferSend(files, typed, (t, full) => void props.onReply(t, "continue", askId, full));
   };
 
   const sendRef = useRef(send);

@@ -279,7 +279,8 @@ export class KeptUnsent extends Error {
 
 const empty = (l: LocalChat) => !l.msgs.length && !Object.keys(l.patches).length;
 
-/** A chat with my changes on top: changed cards and my messages not in the service's copy yet. */
+/** A chat with my changes on top: changed cards and my messages not in the service's copy yet. One with only files has
+ *  no text while they upload: it shows once they are up (or as "Not sent"). */
 export function withLocal(evs: ChatEvent[], l: { msgs: PendingMsg[]; patches: Record<string, Pick<LocalPatch, "patch" | "at">> }): ChatEvent[] {
   const patched = Object.keys(l.patches).length
     ? evs.map((e) => {
@@ -287,8 +288,9 @@ export function withLocal(evs: ChatEvent[], l: { msgs: PendingMsg[]; patches: Re
         return p && Date.now() - p.at <= KEEP_MS ? ({ ...e, ...p.patch } as ChatEvent) : e;
       })
     : evs;
-  return l.msgs.length
-    ? [...patched, ...l.msgs.map((m) => ({ ...m.ev, sendState: m.state, ...(m.state === "failed" && "firstAt" in m && Date.now() - (m.firstAt as number) <= AUTO_RESEND_MS ? { resendsLater: true as const } : {}) }))]
+  const msgs = l.msgs.filter((m) => m.ev.text || m.ev.voice || m.state === "failed");
+  return msgs.length
+    ? [...patched, ...msgs.map((m) => ({ ...m.ev, sendState: m.state, ...(m.state === "failed" && "firstAt" in m && Date.now() - (m.firstAt as number) <= AUTO_RESEND_MS ? { resendsLater: true as const } : {}) }))]
     : patched;
 }
 

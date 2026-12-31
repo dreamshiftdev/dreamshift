@@ -45,7 +45,8 @@ export function isEcho(e: ChatEvent, l: Pick<PendingMsg, "ev" | "seen"> & { stat
     return !!e.voice || !!l.ev.voice.asText;
   }
   const t = l.ev.text.trim();
-  return matchesEchoText(e.text, t);
+  // Only files, still uploading: nothing of it is on the service yet.
+  return !!t && matchesEchoText(e.text, t);
 }
 
 /**
