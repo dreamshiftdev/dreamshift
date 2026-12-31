@@ -440,7 +440,7 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
   const dup = duplicateProviderError(next, list, id);
   if (dup) throw new Error(dup);
   invalidateProviderStatus(id);
-  if (next.kind === 'anthropic') dropModels(id);
+  dropProviderCaches(id);
   list[i] = next;
   save(list);
   return withCustomKey(next);
@@ -494,7 +494,7 @@ export async function removeProvider(id: string) {
   }
   providerShares.forget(id);
   invalidateProviderStatus(id);
-  if (p?.kind === 'anthropic') dropModels(id);
+  dropProviderCaches(id);
   for (const k of seenEmails.keys()) if (k.endsWith(`\0${id}`)) seenEmails.delete(k);
   save(loadSaved().filter((p) => p.id !== id));
 }
@@ -1784,6 +1784,13 @@ function acpModelsOf(p: Provider, person: string | null | undefined): { id: stri
 export const dropModels = (id: string) => {
   for (const k of modelCache.keys()) if (k === id || k.startsWith(`${id}\0`)) modelCache.delete(k);
 };
+
+/** Drops a provider's model catalogs and Automatic tiers after it is edited or removed. */
+function dropProviderCaches(id: string) {
+  dropModels(id);
+  for (const k of agyCatalogs.keys()) if (k === id || k.startsWith(`${id}\0`)) agyCatalogs.delete(k);
+  for (const k of tierCache.keys()) if (k.endsWith(`\0${id}`)) tierCache.delete(k);
+}
 
 export function refreshSignInModels(p: Provider, person?: string | null) {
   invalidateProviderStatus(p.id);

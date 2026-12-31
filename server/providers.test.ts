@@ -464,3 +464,38 @@ test('firstSignedInModels: a signed-out account\'s built-in list only stands whe
   assert.deepEqual(await firstSignedInModels(['out'], read), ['retired-model', 'new-model']);
   assert.deepEqual(await firstSignedInModels(['broken', 'out'], async (id) => (id === 'broken' ? Promise.reject(new Error('no answer')) : lists[id])), ['retired-model', 'new-model']);
 });
+
+test('editing or re-adding a provider shows its new pinned models and Automatic tiers at once', async () => {
+  const { addProvider, getProvider, providerModels, removeProvider, tierModelsFor, updateProvider } = await import('./providers.ts');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.startsWith('https://openrouter.ai/api/v1/models')) {
+      return new Response(JSON.stringify({ data: [{ id: 'catalog/one' }, { id: 'catalog/two' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  }) as typeof fetch;
+  const p = addProvider({ kind: 'openrouter', key: 'OPENROUTER_API_KEY', models: ['old/favourite'] });
+  try {
+    const before = (await providerModels(getProvider(p.id))).map((m) => m.id);
+    const tiersBefore = await tierModelsFor(getProvider(p.id), null);
+    assert.ok(before.includes('old/favourite'));
+    assert.equal(tiersBefore.strong, 'old/favourite');
+
+    updateProvider(p.id, { models: ['new/favourite'] });
+    const after = (await providerModels(getProvider(p.id))).map((m) => m.id);
+    const tiersAfter = await tierModelsFor(getProvider(p.id), null);
+    assert.ok(after.includes('new/favourite'), JSON.stringify(after));
+    assert.ok(!after.includes('old/favourite'), JSON.stringify(after));
+    assert.equal(tiersAfter.strong, 'new/favourite');
+
+    await removeProvider(p.id);
+    addProvider({ kind: 'openrouter', key: 'OPENROUTER_API_KEY', models: ['third/favourite'] });
+    const readded = (await providerModels(getProvider('openrouter'))).map((m) => m.id);
+    assert.ok(readded.includes('third/favourite'), JSON.stringify(readded));
+    assert.ok(!readded.includes('new/favourite'), JSON.stringify(readded));
+  } finally {
+    globalThis.fetch = realFetch;
+    if (getProvider(p.id)) await removeProvider(p.id);
+  }
+});
