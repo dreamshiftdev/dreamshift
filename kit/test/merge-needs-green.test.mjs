@@ -202,10 +202,14 @@ test('the GitHub plugin and the claude.ai connector merge and cancel like a GitH
   assert.equal(runs('mcp__plugin_github_github__get_pull_request'), false)
 })
 
-test('mergeTargets collects every merge in chained, semicolon, newline and mixed API commands', () => {
+test('mergeTargets collects every merge in chained, semicolon, newline, substitution and mixed API commands', () => {
   assert.deepEqual(mergeTargets(bash('gh pr merge 12 --squash && gh pr merge 13 --squash')), [{ target: '12', repo: null }, { target: '13', repo: null }])
   assert.deepEqual(mergeTargets(bash('gh pr merge 12; gh pr merge 13 -R a/b')), [{ target: '12', repo: null }, { target: '13', repo: 'a/b' }])
   assert.deepEqual(mergeTargets(bash('gh pr merge 12\ngh pr merge 13')), [{ target: '12', repo: null }, { target: '13', repo: null }])
+  assert.deepEqual(mergeTargets(bash('echo $(gh pr merge 12) $(gh pr merge 13 -R a/b)')), [{ target: '12', repo: null }, { target: '13', repo: 'a/b' }])
+  assert.deepEqual(mergeTargets(bash('`gh pr merge 12` `gh pr merge 13`')), [{ target: '12', repo: null }, { target: '13', repo: null }])
+  assert.deepEqual(mergeTargets(bash('gh pr merge -t "$(date)" 12 && gh pr merge 13')), [{ target: '12', repo: null }, { target: '13', repo: null }])
+  assert.deepEqual(mergeTargets(bash('echo $(gh api repos/o/r/pulls/12/merge) $(curl -X PUT https://api.github.com/repos/o/r/pulls/13/merge)')), [{ target: '13', repo: 'o/r' }])
   assert.deepEqual(mergeTargets(bash('gh pr merge 12 && curl -X PUT https://api.github.com/repos/o/r/pulls/13/merge')), [{ target: '12', repo: null }, { target: '13', repo: 'o/r' }])
   assert.deepEqual(mergeTargets(bash('gh api repos/o/r/pulls/12/merge && gh api -X PUT repos/o/r/pulls/13/merge')), [{ target: '13', repo: 'o/r' }])
   assert.deepEqual(mergeTargets(bash('gh pr view 12')), [])
