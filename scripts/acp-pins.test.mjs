@@ -17,6 +17,20 @@ test('versions compare by their numbers', () => {
   assert.equal(compareVersions('0.74.1', '0.72.0'), 1);
 });
 
+test('a prerelease is older than its final release, and build metadata does not count', async () => {
+  assert.equal(compareVersions('1.0.0-alpha.1', '1.0.0'), -1);
+  assert.equal(compareVersions('1.0.0', '1.0.0-rc.1'), 1);
+  assert.equal(compareVersions('1.0.0+build.1', '1.0.0'), 0);
+  // SemVer's own order: shorter first, a number below a word, numbers as numbers, words in ASCII order.
+  const order = ['1.0.0-alpha', '1.0.0-alpha.1', '1.0.0-alpha.beta', '1.0.0-beta.2', '1.0.0-beta.11', '1.0.0-rc.1', '1.0.0'];
+  for (let i = 1; i < order.length; i++) assert.equal(compareVersions(order[i - 1], order[i]), -1, `${order[i - 1]} < ${order[i]}`);
+
+  const pin = (version) => ({ version, published: '2026-12-01', binary: {}, cmd: 'goose' });
+  const listed = (version) => ({ date: '2026-12-20T00:00:00Z', entry: { version, distribution: { binary: { 'linux-x86_64': { archive: `https://g/${version}`, cmd: './goose' } } } } });
+  assert.equal((await nextPin('goose', pin('1.0.0-rc.1'), listed('1.0.0'), TODAY, look())).next?.version, '1.0.0');
+  assert.match((await nextPin('goose', pin('1.0.0'), listed('1.0.0-beta.1'), TODAY, look())).skip ?? '', /up to date/);
+});
+
 test('only a listing 3 days old counts, the newest of those', () => {
   const h = [
     { date: '2026-12-27T10:00:00Z', sha: 'new' },
