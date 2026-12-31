@@ -129,4 +129,17 @@ function withTask(address, task) {
   return `${address}${address.includes('?') ? '&' : address.endsWith('/') ? '?' : '/?'}task=${encodeURIComponent(task)}`;
 }
 
-module.exports = { freshOf, nextDelay, notifyText, removedAnswer, createWatcher, watchPlan, pendingOpen, withTask };
+/**
+ * A saved server's background node for a watcher slot: the port first (it may wait for the saved one), then the node.
+ * A stop during the port wait starts none; a stop during the start is ended by stopWatcher, which waits for
+ * `slot.starting`. Null when the slot was stopped.
+ */
+async function startSlotNode(slot, pickPort, start) {
+  const port = await pickPort();
+  if (slot.stopped) return null;
+  slot.starting = start(port);
+  slot.node = await slot.starting;
+  return slot.stopped ? null : { node: slot.node, port };
+}
+
+module.exports = { freshOf, nextDelay, notifyText, removedAnswer, createWatcher, startSlotNode, watchPlan, pendingOpen, withTask };

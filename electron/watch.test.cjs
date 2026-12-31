@@ -246,3 +246,12 @@ test('createWatcher: a watcher made again for the same server notifies what chan
   await read(reads.at(-1).seen);
   assert.deepEqual(reads.map((r) => [r.count, r.fresh.map((t) => t.id)]), [[0, []], [1, ['chat1']]]);
 });
+
+test('startSlotNode: a stop while the port is picked starts no node (#8517)', async () => {
+  const slot = { stopped: false };
+  let starts = 0;
+  const got = await W.startSlotNode(slot, async () => ((slot.stopped = true), 4100), async () => (starts++, { child: {} }));
+  assert.equal(got, null);
+  assert.equal(starts, 0);
+  assert.equal(slot.starting, undefined);
+});

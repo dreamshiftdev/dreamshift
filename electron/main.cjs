@@ -2893,7 +2893,7 @@ function syncWatchers() {
       const plan = watch.watchPlan(list, current, { localRuns: !!LOCAL_BESIDE });
       const want = new Set(plan.map((e) => e.id));
       for (const id of [...watchers.keys()]) if (!want.has(id)) await stopWatcher(id);
-      for (const e of plan) if (!watchers.has(e.id)) await startWatcher(e);
+      for (const e of plan) if (!watchers.has(e.id)) await startWatcher(e).catch((err) => console.log('[watch]', err?.message || err));
     } catch (err) {
       console.log('[watch]', err?.message || err);
     } finally {
@@ -2903,23 +2903,22 @@ function syncWatchers() {
   return syncing;
 }
 async function startWatcher(e) {
+  const state = e.mesh && mesh.stateDir(app.getPath('userData'), e.mesh.control);
+  const bin = e.mesh && mesh.helperPath(__dirname);
+  // Not once a switch began. No node there (never joined from this app, or removed by hand): nothing to watch without
+  // a new join code. No slot either, so a later sync (after the join) starts it.
+  if (watchersOff() || (e.mesh && (!bin || !mesh.hasNode(state) || joining))) return;
   const slot = { id: e.id, watcher: null, node: null, stopped: false };
   watchers.set(e.id, slot);
   let base = e.id === 'local' ? server.DEFAULT_URL : e.url;
   let headers = {};
   if (e.mesh) {
-    const state = mesh.stateDir(app.getPath('userData'), e.mesh.control);
-    const bin = mesh.helperPath(__dirname);
-    // No node there (never joined from this app, or removed by hand): nothing to watch without a new join code.
-    if (!bin || !mesh.hasNode(state) || joining) return;
     try {
       const saved = Number(e.mesh.port);
-      const port = saved && saved !== MESH?.port && (await mesh.waitPortFree(saved, 1000)) ? saved : await mesh.freePort(0);
-      slot.starting = mesh.start({ bin, control: e.mesh.control, target: e.mesh.target, state, port, log: (l) => console.log(`[watch ${e.id}]`, l) });
-      const node = await slot.starting;
-      // Kept on the slot first: a stopWatcher waiting for this start ends it (and waits for its exit).
-      slot.node = node;
-      if (slot.stopped) return;
+      const pickPort = async () => (saved && saved !== MESH?.port && (await mesh.waitPortFree(saved, 1000)) ? saved : await mesh.freePort(0));
+      const started = await watch.startSlotNode(slot, pickPort, (port) => mesh.start({ bin, control: e.mesh.control, target: e.mesh.target, state, port, log: (l) => console.log(`[watch ${e.id}]`, l) }));
+      if (!started) return;
+      const { node, port } = started;
       if (watchersOff()) return void stopWatcher(e.id);
       base = `http://127.0.0.1:${port}`;
       headers = { [mesh.HEADER]: node.secret };
