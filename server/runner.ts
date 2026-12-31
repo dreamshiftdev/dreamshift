@@ -9223,14 +9223,15 @@ export function tick() {
 
 /**
  * "Run now" for one scheduled job (a Bot's routine on the iPhone or the web): starts its run at once, without the gate
- * (the person asked for it), when the task is free. The job's own schedule stays as it is. Returns an error text.
+ * (the person asked for it), also after an error, a Stop or in Later. It refuses while a turn runs or waits (a gate,
+ * placement, the computer, a usage limit). The job's own schedule stays as it is. Returns an error text.
  */
 export function runJobNow(taskId: string, jobId: string): string | null {
   const t = getTask(taskId);
   const job = t?.workflow?.jobs.find((j) => j.id === jobId);
   if (!t || !job) return 'No such scheduled run.';
   if (job.paused && metrics(t.bot).some(g => g.id === jobId)) return 'Resume goal checks before running one.';
-  if (!freeForRun(t) || gating.has(t.id)) return 'It is busy now. Try again when this run has ended.';
+  if (turnHolds(t) || gating.has(t.id) || t.pending === 'limit') return 'It is busy now. Try again when this run has ended.';
   const cur = t.workflow!.jobs;
   // A run its gate already said yes to goes along: its output is not lost, and the run does not start twice.
   const yes = waitingYes(t.id, job);
@@ -9264,7 +9265,9 @@ function quietNight(t: Task, job: WorkflowJob, lastRun: number | undefined, now:
  *  is being placed or waits for room (placeWait) or for their computer (macWait), or a scheduled run or repair that
  *  is just starting (runJobs), is not busy yet, but it holds the task: another scheduled run started then would take
  *  its place or share its turn. */
-const heldNow = (t: Task) => running.has(t.id) || t.busy || !!t.remindAt || isPlacing(t.id) || runJobs.has(t.id) || !!t.macWait;
+const heldNow = (t: Task) => turnHolds(t) || !!t.remindAt;
+/** heldNow without the reminder: Run now starts in Later too, the person asked for it. */
+const turnHolds = (t: Task) => running.has(t.id) || t.busy || isPlacing(t.id) || runJobs.has(t.id) || !!t.macWait;
 const freeForRun = (t: Task) => !heldNow(t) && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
 
 /** A due run whose gate said yes while the chat got busy (`gated`): the job stays due at its time with its check marked
