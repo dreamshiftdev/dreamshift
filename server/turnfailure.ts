@@ -81,8 +81,8 @@ export const LIMIT_ERROR = new RegExp(`${QUOTA_ERROR.source}|${RATE_LIMITED.sour
  *  output (`agy -p`). A JSON-RPC -32000 says it without words (acpFailure). goose before `goose configure` has no
  *  provider: -32603 "Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER" (#5786). */
 export const AGENT_SIGNED_OUT = /\bauth(entication)? required|not (logged|signed) in|sign in|log in|login (first|required|to)|unauthori[sz]ed|no credentials|failed to resolve provider|configuration value not found: \w*(provider|model)\b/i;
-/** An ACP agent's words for a used-up quota: agy reports it only so (-32603 or "⚠ …"); -32003 is still unstable in ACP. */
-const ACP_LIMIT = /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i;
+/** An ACP agent's words for a used-up quota (a rate limit too): agy reports it only so (-32603 or "⚠ …"); -32003 is still unstable in ACP. */
+const ACP_LIMIT = new RegExp(`${LIMIT_ERROR.source}|quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED`, 'i');
 /** agy refuses a prompt while the one before still waits for a permission or question answer, as the bare -32603 with
  *  these words (agy 1.5.21): that session is stuck. Also read by isAcpSteerBusy (antigravity.ts). */
 export const AGY_WAITING = /running prompt is waiting for a permission or question answer/i;
@@ -129,9 +129,12 @@ const structured = (kind: FailureKind, text: string, code: string | number): Tur
 /**
  * A failure from words alone, for engines that gave nothing structured (`codex exec`, Antigravity's "⚠ …" warnings, a
  * bare process exit with its stderr). Only the patterns Dreamshift already knows; everything else is `unknown`, which
- * never moves the chat.
+ * never moves the chat. `limit`: more words that mean the account's own quota for an engine that reports its limit only
+ * in words (Codex exec, Claude Code on another provider's endpoint, the ACP agents: a rate limit too); they are read
+ * in the same order as the rest, after a setup, a lost session and a busy server ("not your usage limit"), so no engine
+ * reads them first (#7649).
  */
-export function failureFromText(text: string | null | undefined): TurnFailure {
+export function failureFromText(text: string | null | undefined, limit?: RegExp): TurnFailure {
   const t = (text ?? '').trim();
   if (!t) return fromText('unknown', '');
   if (ENGINE_MISSING.some(([re, plain]) => re.test(t) || t === plain)) return fromText('setup', t);
@@ -140,7 +143,7 @@ export function failureFromText(text: string | null | undefined): TurnFailure {
   if (STALLED.test(t) || TRANSIENT_ERROR.test(t)) return fromText('transient', t);
   if (/^Claude Code process exited with code \d+\. stderr: /.test(t) && UNIT_BUSY.test(t)) return fromText('local', t);
   if (signedOutError(t)) return fromText('auth', t);
-  if (LIMIT_TEXT.test(t) || quotaText(t) || QUOTA_ERROR.test(t)) return fromText('quota', t);
+  if (LIMIT_TEXT.test(t) || quotaText(t) || QUOTA_ERROR.test(t) || limit?.test(t)) return fromText('quota', t);
   if (RATE_LIMITED.test(t)) return fromText('transient', t);
   return fromText('unknown', t);
 }
@@ -243,8 +246,7 @@ function resetsAtOf(data: unknown): number | undefined {
 function acpTextFailure(text: string): TurnFailure {
   if (AGY_WAITING.test(text)) return fromText('session', text);
   if (AGENT_SIGNED_OUT.test(text)) return fromText('auth', text);
-  if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text) || ACP_LIMIT.test(text)) return fromText('quota', text);
-  return failureFromText(text);
+  return failureFromText(text, ACP_LIMIT);
 }
 
 /**

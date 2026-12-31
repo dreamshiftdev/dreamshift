@@ -131,7 +131,7 @@ import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, agyAccountEnv, cannotRunText, dropModelNotice, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { freshAgyBeforeCopy, freshAgyBeforeTurn } from './agyfresh.ts';
 import { blocksReloginProvider, codexReloginTargets, reloginRunner } from './relogin.ts';
-import { LimitBook, firstLive, replacementsFor, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, limitOf, roomOf, signedOutError } from './fallback.ts';
+import { LimitBook, firstLive, replacementsFor, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, limitOf, roomOf, signedOutError } from './fallback.ts';
 import { autoSwitchOf, looksReady, providersInOrder, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
   type ChatEvent,
@@ -3767,7 +3767,7 @@ export const codexSignedOutThere = (placeName: string) => `Codex is not signed i
  *  app-server says the kind too (`codexErrorInfo`): it wins over the words, which exec gives alone. */
 export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'failure' | 'codexSignedOut'>, text: string, info?: unknown, tz?: string) {
   const failure = info === undefined ? null : codexFailure(info, text);
-  if (failure ? failure.kind === 'quota' : LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text)) {
+  if ((failure ?? failureFromText(text, LIMIT_ERROR)).kind === 'quota') {
     outcome.limit = limitOf(text, { tz });
     outcome.error = null;
     delete outcome.failure;
@@ -5915,7 +5915,7 @@ function stopReason(p: Provider, outcome: Pick<TurnOutcome, 'error' | 'lastText'
     const text = [outcome.error, outcome.lastText].find((t) => t && /^(API Error|Invalid API key|Not logged in|OAuth|Failed to authenticate)/i.test(t.trim()) && AUTH_ERROR.test(t));
     return text ? { reason: 'login', text } : null;
   }
-  const credits = [outcome.lastText, outcome.error].find((t) => t && /^API Error:/.test(t.trim()) && LIMIT_ERROR.test(t));
+  const credits = [outcome.lastText, outcome.error].find((t) => t && /^API Error:/.test(t.trim()) && failureFromText(t, LIMIT_ERROR).kind === 'quota');
   if (credits) return { reason: 'credits', text: credits };
   const key = keyRefused([outcome.lastText, outcome.error]);
   return key ? { reason: 'key', text: key } : null;

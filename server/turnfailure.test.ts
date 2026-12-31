@@ -151,6 +151,9 @@ test('ACP: the JSON-RPC code decides; -32603 and errors without a code by their 
   assert.equal(kind(-32603, 'Internal error'), 'unknown', 'an internal error names nothing: no move');
   assert.equal(kind(-32603, 'UNAVAILABLE (code 503): try again later'), 'transient');
   assert.equal(kind(-32603, 'NOT_FOUND (code 404): Requested entity was not found.'), 'transient');
+  // One order for every engine (#7649): a setup, a lost session and a busy server before an ACP agent's limit words.
+  assert.equal(kind(-32603, 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited'), 'transient');
+  assert.equal(kind(undefined, 'No conversation found with session ID abc. Previous attempt: rate limit exceeded'), 'session');
   assert.equal(kind(-32603, 'RESOURCE_EXHAUSTED: quota reached'), 'quota');
   // The agent process ended: the caller hands its stderr along, which may say why.
   assert.equal(acpFailure({ message: 'Antigravity ended (exit 1)' }, 'Antigravity ended (exit 1) Error: rate limit exceeded').kind, 'quota');
