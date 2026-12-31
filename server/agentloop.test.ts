@@ -234,6 +234,18 @@ test('a manual /compact only compacts; errors carry their status', async () => {
   await s.close();
 });
 
+test('the answer a compaction adds carries reasoning_content on a server that sends it, and only there (#9115)', async () => {
+  for (const thinks of [true, false]) {
+    const name = `compact-reasoning-${thinks}`;
+    fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify({ id: name, updatedAt: 1, messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }] }));
+    const s = await fakeServer([{ raw: thinks ? [{ choices: [{ delta: { reasoning_content: 'Hm.' } }] }] : [], text: 'summary' }]);
+    await runLoop(base(s.url, name), '/compact', name);
+    await s.close();
+    const added = loadSession(path.join(dir, `${name}.json`), name).messages[1];
+    assert.deepEqual(added, { role: 'assistant', content: 'Understood.', ...(thinks ? { reasoning_content: '' } : {}) });
+  }
+});
+
 test('a manual /compact that summarizes the whole chat keeps user and assistant turns alternating', async () => {
   for (const [name, messages] of [
     ['manual-single', [{ role: 'user', content: 'Refactor parser' }, { role: 'assistant', content: 'Done.' }]],

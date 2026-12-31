@@ -911,7 +911,8 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
   if (!summary || ans.finish === 'length' || ans.finish === 'content_filter') return null;
   const resume = !keepTail && !manual;
   const note: Msg = { role: 'user', content: `[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${resume ? '\n\nGo on with the task from where the summary ends.' : ''}` };
-  s.messages = resume ? [note] : [note, { role: 'assistant', content: 'Understood.' }, ...tail];
+  // A server that sends reasoning_content (DeepSeek) wants it on every answer, so this one gets an empty one.
+  s.messages = resume ? [note] : [note, { role: 'assistant', content: 'Understood.', ...(ans.reasoningContent !== undefined ? { reasoning_content: '' } : {}) }, ...tail];
   delete s.counted; // it counted the messages the summary replaced
   const after = estimate(s.messages) + fixed;
   o.onCompact?.(before, after, summary);
