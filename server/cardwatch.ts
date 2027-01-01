@@ -403,9 +403,8 @@ export async function checkWatches(d: WatchDeps, now = Date.now()) {
             if (!note) return;
             const task = d.tasks().find((task) => task.id === t.id);
             if (!task || task.status === 'archived') return;
-            // The person or the agent may have answered it while the check ran.
-            const cur = d.events(t.id).find((e) => e.id === ask.id);
-            if (!cur || cur.kind !== 'ask' || cur.answered || cur.closed) return;
+            // The person or the agent may have answered it, rewound it or started deciding it while the check ran.
+            if (!watchedCards(d.events(t.id), now).some((e) => e.id === ask.id)) return;
             browserStates.delete(ask.id);
             derivedStates.delete(ask.id);
             d.through(t.id, ask, note);

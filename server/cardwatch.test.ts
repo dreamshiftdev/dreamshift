@@ -200,6 +200,19 @@ test('checkWatches: a card the person answered while the check ran stays as it i
   assert.equal(done.length, 0);
 });
 
+test('checkWatches: a card rewound while the check ran stays as it is', async () => {
+  resetWatchState();
+  const evs = [ask()];
+  const { d, done } = deps(evs, {
+    run: async () => {
+      (evs[0] as { hidden?: string }).hidden = 'rewound';
+      return { code: 0, out: '' };
+    },
+  });
+  await checkWatches(d, 2_000);
+  assert.equal(done.length, 0);
+});
+
 test('checkWatches: after a handover the command never runs as the new owner', async () => {
   resetWatchState();
   let runs = 0;
