@@ -38,11 +38,40 @@ export const EXCEPTIONS = [
 
 /** True when an SPDX expression ("MIT", "(MPL-2.0 OR Apache-2.0)", "MIT AND Zlib") is allowed. */
 export function allowedExpr(expr) {
-  const s = String(expr || '').trim().replace(/^\((.*)\)$/, '$1').trim()
-  if (!s) return false
-  if (/\bOR\b/.test(s)) return s.split(/\s+OR\s+/).some(allowedExpr)
-  if (/\bAND\b/.test(s)) return s.split(/\s+AND\s+/).every(allowedExpr)
-  return ALLOWED.has(s.replace(/^\((.*)\)$/, '$1'))
+  const tokens = String(expr || '').match(/[()]|[^\s()]+/g) || []
+  let at = 0
+  // SPDX precedence: OR is the loosest, AND binds tighter, parentheses group. A syntax error answers null.
+  const parseOr = () => {
+    let value = parseAnd()
+    while (value !== null && tokens[at] === 'OR') {
+      at++
+      const right = parseAnd()
+      value = right === null ? null : value || right
+    }
+    return value
+  }
+  const parseAnd = () => {
+    let value = parseAtom()
+    while (value !== null && tokens[at] === 'AND') {
+      at++
+      const right = parseAtom()
+      value = right === null ? null : value && right
+    }
+    return value
+  }
+  const parseAtom = () => {
+    const token = tokens[at++]
+    if (token === undefined) return null
+    if (token === '(') {
+      const value = parseOr()
+      if (tokens[at] !== ')') return null
+      at++
+      return value
+    }
+    if (token === ')' || token === 'AND' || token === 'OR') return null
+    return ALLOWED.has(token)
+  }
+  return parseOr() === true && at === tokens.length
 }
 
 const matches = (pattern, name) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern)

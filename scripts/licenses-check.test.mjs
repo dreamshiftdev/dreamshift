@@ -12,6 +12,22 @@ test('SPDX expressions', () => {
   assert.equal(allowedExpr(''), false)
 })
 
+test('SPDX expressions keep parentheses and AND before OR', () => {
+  assert.equal(allowedExpr('(MIT OR Apache-2.0) AND (GPL-3.0 OR AGPL-3.0)'), false)
+  assert.equal(allowedExpr('MIT AND (Apache-2.0 OR BSD-3-Clause)'), true)
+  assert.equal(allowedExpr('(MIT OR Apache-2.0) AND ISC'), true)
+  assert.equal(allowedExpr('(MIT) AND (Apache-2.0)'), true)
+  assert.equal(allowedExpr('MIT OR GPL-3.0 AND AGPL-3.0'), true)
+  assert.equal(allowedExpr('(MIT OR GPL-3.0) AND AGPL-3.0'), false)
+  assert.equal(allowedExpr('MIT AND (Apache-2.0'), false)
+  assert.equal(allowedExpr('MIT OR (Apache-2.0))'), false)
+})
+
+test('check() flags a parenthesized expression that mixes in copyleft', () => {
+  const r = check({ '(MIT OR Apache-2.0) AND (GPL-3.0 OR AGPL-3.0)': [{ name: 'x', versions: ['1.0.0'] }] })
+  assert.deepEqual(r.problems.map((p) => p.name), ['x'])
+})
+
 test('copyleft and unknown licenses fail unless they are a reviewed exception', () => {
   const r = check({
     MIT: [{ name: 'a', versions: ['1.0.0'] }],
