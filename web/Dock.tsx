@@ -368,8 +368,10 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                     {/* design-lint: allow the same option row as every card's (dock-opt) */}
                     <button
                       type="button"
-                      className={`dock-opt${k === 0 && cmds === 0 && !ask.browser ? " first" : ""}`}
+                      // Options to tick are equal rows, as on the done card: an inverted first row hid its own tick.
+                      className={`dock-opt${k === 0 && !multi && cmds === 0 && !ask.browser ? " first" : ""}`}
                       onClick={() => pick(cmds + k)}
+                      data-tip={multi && k === 0 && modEnter && !picks.picked.length ? `${tr("Recommended")} · ⌘↵` : undefined}
                       data-hint={on && cmds + k < 9 ? "option" : undefined}
                       data-hint-key={String(cmds + k + 1)}
                       aria-keyshortcuts={[ariaKeys(on && cmds + k < 9 && cmds + k + 1), k === 0 && modEnter ? ariaKeys("⌘↵") : undefined].filter(Boolean).join(" ") || undefined}
@@ -379,7 +381,8 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                         <span className="opt-label">{o.label}</span>
                         {o.description && <span className="opt-desc">{o.description}</span>}
                       </span>
-                      {k === 0 && modEnter && <Kbd className="dock-mod">⌘↵</Kbd>}
+                      {k === 0 && multi && !/recommend/i.test(o.label) && <span className="dock-rec">{tr("Recommended")}</span>}
+                      {k === 0 && modEnter && !multi && <Kbd className="dock-mod">⌘↵</Kbd>}
                     </button>
                     {multi && <PickBox on={picks.picked.includes(k)} n={cmds + k + 1} keys={on} label={o.label} onToggle={() => picks.toggle(k)} />}
                     <ExplainBtn n={cmds + k + 1} keys={on} what="option" label={o.label} asked={questionsFor(ask.qa, i).length > 0} onExplain={() => askOn(i, cmds + k + 1, o.label)} />

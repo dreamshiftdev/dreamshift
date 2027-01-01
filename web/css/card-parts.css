@@ -88,4 +88,4 @@
 /* Inside the options' box: a row of its own under the option, indented to the option's text. */
 .dock-card .dock-opts > .card-qa, .dock-card .dock-opts > .card-ask, .dock-card .dock-steps > .card-qa, .dock-card .dock-steps > .dock-card .dock-opts > :is(.card-qa, .card-ask) + .dock-opt-wrap { border-top: 0.5px solid var(--line-soft); }
 /* The "Recommended" tag stays one word in a narrow chat; the option's label wraps instead of breaking word by word beside it. */
-.dock-opt .dock-rec { flex: none; white-space: nowrap; align-self: center; }
+.dock-opt .dock-rec { flex: none; white-space: nowrap; align-self: center; font-size: var(--fs-xs); color: var(--ink-muted); }
