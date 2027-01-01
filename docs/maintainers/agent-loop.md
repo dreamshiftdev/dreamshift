@@ -149,7 +149,7 @@ a cut file says so and names the file to read for the rest.
   `/api/show` says more, never above the trained length), else for LM Studio the context the model is
   loaded with (`lmStudioWindow`: `loaded_instances` in its `/api/v1/models`, asked every turn, since the person can load
   it again with another one; 32k while it is not loaded), else for a custom endpoint what its `/v1/models` says
-  (`endpointWindow`: `max_model_len`, `context_length` or `context_window`, asked every turn too), else 128k. A chat's own
+  (`endpointWindow`: `max_model_len`, `context_length`, `context_window` or `meta.n_ctx`, asked every turn too), else 128k. A chat's own
   smaller window (`Task.contextWindow`) wins, also as Ollama's `num_ctx`. A looked-up window is kept 12 h (LM Studio's
   and a custom endpoint's not at all); a fallback after a failed lookup (no answer, an error answer) only a minute.
 - A new turn starts from the size the API counted for the last call (`counted` in the session file) plus an estimate of

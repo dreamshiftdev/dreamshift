@@ -723,6 +723,8 @@ test('loopWindow: a custom endpoint chat gets the context its server lists, else
     model = { [field]: 32_768 };
     assert.equal(await loopWindow(p, 'm', null, f), 32_768, field);
   }
+  model = { meta: { n_ctx: 32_768, n_ctx_train: 131_072 } };
+  assert.equal(await loopWindow(p, 'm', null, f), 32_768, 'llama.cpp: the context it runs with, not the trained one');
 });
 
 test('loopWindow: LM Studio chats get the context their model is loaded with, else 32k', async (t) => {

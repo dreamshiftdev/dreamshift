@@ -61,11 +61,11 @@ export function lmStudioWindow(list: unknown, model: string): number | null {
 }
 
 /** The context a custom endpoint gives `model`, from its model list, or null when it does not say. The field has no
- *  common name: `max_model_len` (vLLM, SGLang), `context_length` (Kimi), `context_window` (DeepSeek). */
+ *  common name: `max_model_len` (vLLM, SGLang), `context_length` (Kimi), `context_window` (DeepSeek), `meta.n_ctx` (llama.cpp). */
 export function endpointWindow(list: unknown, model: string): number | null {
-  const data = (list as { data?: ({ id?: string } & Record<string, unknown>)[] } | null)?.data;
+  const data = (list as { data?: ({ id?: string; meta?: { n_ctx?: number } | null } & Record<string, unknown>)[] } | null)?.data;
   const m = Array.isArray(data) ? data.find((x) => x?.id === model) : undefined;
-  const n = m?.max_model_len ?? m?.context_length ?? m?.context_window;
+  const n = m?.max_model_len ?? m?.context_length ?? m?.context_window ?? m?.meta?.n_ctx;
   return typeof n === 'number' && n > 0 ? n : null;
 }
 
