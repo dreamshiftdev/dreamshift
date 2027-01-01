@@ -165,6 +165,12 @@ a cut file says so and names the file to read for the rest.
   newest part); the session becomes the summary note + the current turn. When the current
   turn alone is the bulk, all is summarized and the agent is told to go on. A `compact` chat row with both sizes and the
   summary; a manual `/compact` is only that.
+- The API has the last word on the size: a window the loop does not know (a gateway that lists only model ids counts as
+  128k) or text with few characters a token can pass the real window before the 75 %. A call refused as too long (`tooLong`,
+  by the servers' own words, since status and code differ) compacts the session and is sent again in the same step: first
+  the older part, and when that is still too long the current turn's work too. A summary call that is refused, by hand too,
+  is sent again with half the text. Messages no model has read yet always stay as written, and the session is saved only
+  once the API takes the call: one that stays too long ends in the API's error with the chat as it was.
 
 ## Usage
 

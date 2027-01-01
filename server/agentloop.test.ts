@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, complete, loadSession, patientFetch, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { chatUrl, complete, loadSession, patientFetch, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, tooLong, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_LOOP_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 import { REPO_FILE_MAX } from './safefile.ts';
@@ -19,8 +19,9 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }));
 type Reply = { text?: string; calls?: { name: string; args: unknown }[]; usage?: { prompt: number; completion: number }; status?: number; plain?: boolean; raw?: unknown[]; finish?: string; hang?: boolean; thinks?: number };
 type Req = { messages: Msg[]; tools?: { function: { name: string } }[]; model: string; stream: boolean; usage?: unknown; max_tokens?: number };
 
-/** A fake chat completions server: answers from `script` in order (streamed as SSE), records every request. */
-async function fakeServer(script: Reply[]) {
+/** A fake chat completions server: answers from `script` in order (streamed as SSE), records every request. One longer
+ *  than `fits` characters is refused in llama.cpp's words and takes no answer. */
+async function fakeServer(script: Reply[], fits = Infinity) {
   const seen: { req: Req; auth: string | undefined; url: string }[] = [];
   let n = 0;
   const server = http.createServer((req, res) => {
@@ -29,6 +30,10 @@ async function fakeServer(script: Reply[]) {
     req.on('data', (d) => (body += d));
     req.on('end', () => {
       seen.push({ req: JSON.parse(body) as Req, auth: req.headers.authorization, url: req.url ?? '' });
+      if (body.length > fits) {
+        res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code: 400, message: `request (${body.length} tokens) exceeds the available context size (${fits} tokens), try increasing it`, type: 'exceed_context_size_error' } }));
+        return;
+      }
       let r = script[n++] ?? { text: 'done' };
       // A reasoning model's thinking counts against the output limit: nothing is left for the answer.
       if (r.thinks && r.thinks >= (seen.at(-1)!.req.max_tokens ?? Infinity)) r = { text: '', finish: 'length' };
@@ -599,6 +604,67 @@ test('compaction: a new turn starts from the size the API counted, not from 4 ch
   await s.close();
   assert.equal(n, 1);
   assert.equal(s.seen.length, 4);
+});
+
+test('compaction: a chat the API finds too long is compacted and goes on, though by our count it fits', async () => {
+  const messages: Msg[] = [];
+  for (let i = 0; i < 6; i++) messages.push({ role: 'user', content: `Earlier ask ${i} ${'x'.repeat(5000)}` }, { role: 'assistant', content: `Earlier answer ${i}` });
+  const session = (name: string) => fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify({ id: `loop-${name}`, updatedAt: 1, messages }));
+  // No window given: the loop counts with 128k and would never compact these 30,000 characters.
+  session('refused');
+  const s = await fakeServer([{ text: 'SUMMARY: six asks.' }, { text: 'Still here.' }], 20_000);
+  const r = await runLoop(base(s.url, 'refused'), 'New ask', 'loop-refused');
+  assert.equal(r.lastText, 'Still here.');
+  const sent = s.seen.at(-1)!.req.messages;
+  assert.match(String(sent[1].content), /SUMMARY: six asks\./);
+  assert.equal(sent.at(-1)!.content, 'New ask');
+  // By hand too: the summary call was refused like every other message.
+  session('refused-manual');
+  let n = 0;
+  await runLoop({ ...base(s.url, 'refused-manual'), onCompact: () => n++ }, '/compact', 'loop-refused-manual');
+  await s.close();
+  assert.equal(n, 1);
+});
+
+test('compaction: a chat the API still finds too long gives up the work of the current turn too', async () => {
+  const old: Msg[] = [{ role: 'user', content: 'GOAL' }, { role: 'assistant', content: 'x'.repeat(1000) }];
+  fs.writeFileSync(path.join(dir, 'refused-turn.json'), JSON.stringify({ id: 'loop-rt', updatedAt: 1, messages: old }));
+  const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: 'printf %06000d 0' } }], usage: { prompt: 4300, completion: 10 } }, { text: 'SUMMARY: the goal.' }, { text: 'SUMMARY: the goal and the step.' }, { text: 'Done.' }], 20_000);
+  // The system prompt and the tools take most of the room, so the step's output alone is still too much.
+  const r = await runLoop({ ...base(s.url, 'refused-turn'), system: 'x'.repeat(12_000) }, 'Go', 'loop-rt');
+  await s.close();
+  assert.equal(r.lastText, 'Done.');
+  assert.match(String(s.seen.at(-1)!.req.messages[1].content), /SUMMARY: the goal and the step\.[\s\S]*Go on with the task/);
+});
+
+test('compaction: a call that stays too long ends in the API\'s error and leaves the chat as it was', async () => {
+  const file = path.join(dir, 'refused-for-good.json');
+  const old: Msg[] = [{ role: 'user', content: 'GOAL' }, { role: 'assistant', content: 'Ok.' }];
+  fs.writeFileSync(file, JSON.stringify({ id: 'loop-rg', updatedAt: 1, messages: old }));
+  const s = await fakeServer([], 20_000);
+  let n = 0;
+  // The message itself is too long: no summary may take its place, and the history stays for a model with more room.
+  const paste = 'x'.repeat(30_000);
+  await assert.rejects(runLoop({ ...base(s.url, 'refused-for-good'), contextWindow: 20_000, onCompact: () => n++ }, paste, 'loop-rg'), tooLong);
+  await s.close();
+  assert.equal(n, 0);
+  assert.deepEqual(loadSession(file, '').messages, [...old, { role: 'user', content: paste }]);
+});
+
+test('tooLong knows the words of the servers people use, and no other error', () => {
+  for (const words of [
+    "This model's maximum context length is 32768 tokens. However, your messages resulted in 51014 tokens.", // OpenAI, vLLM, DeepSeek
+    "This endpoint's maximum context length is 131072 tokens. However, you requested about 140000 tokens", // OpenRouter
+    'request (10604 tokens) exceeds the available context size (8192 tokens), try increasing it', // llama.cpp
+    'The number of tokens to keep from the initial prompt is greater than the context length.', // LM Studio
+    'prompt is too long: 205000 tokens > 200000 maximum', // Anthropic
+    'The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).', // Gemini
+    "The input (40000 tokens) is longer than the model's context length (32768 tokens).", // SGLang
+    'Invalid request: Your request exceeded model token limit: 131072', // Kimi
+  ]) assert.ok(tooLong(new LoopHttpError(400, JSON.stringify({ error: { message: words } }))), words);
+  assert.ok(!tooLong(new LoopHttpError(429, 'Request too large: maximum context length')));
+  assert.ok(!tooLong(new LoopHttpError(400, 'max_tokens is too large: 200000')));
+  assert.ok(!tooLong(new Error('maximum context length')));
 });
 
 test('compaction: a reasoning model has room for the summary after its thinking', async () => {

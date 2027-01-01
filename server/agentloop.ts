@@ -248,6 +248,14 @@ export function apiMessage(body: string): string {
   return clip(t.replace(/\s+/g, ' '), 500);
 }
 
+/** The API refused the call because the conversation is longer than the model's context. Each server has its own status
+ *  and words for it, so its error message decides; a 429 is a rate limit, also when it counts tokens. */
+export function tooLong(e: unknown): boolean {
+  if (!(e instanceof LoopHttpError) || e.status === 429) return false;
+  return /"context_length_exceeded"/.test(e.body) || TOO_LONG.test(apiMessage(e.body));
+}
+const TOO_LONG = /(maximum (context|prompt|model) length|(prompt|input) is too long|(exceeds?|longer than|greater than|overflows)\b.{0,40}\bcontext (length|size|window|limit)|context window exceeds limit|exceeded model token limit|token count.{0,40}exceeds the (maximum|limit))/i;
+
 /** Node's fetch says only "fetch failed"; the reason is in its cause (a refused connection, a timeout): both go into
  *  the error the chat shows. */
 export function withCause(e: unknown): unknown {
@@ -877,12 +885,15 @@ function asText(messages: Msg[], max: number): string {
   return `${first}\n\n[… earlier part cut …]\n${clipEnd(text, max - first.length)}`;
 }
 
+const COMPACTED = '[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n';
+
 /**
  * Replaces the older part of the session with a summary. The current turn (from its last person message on) stays,
  * unless it alone is the bulk: then everything is summarized and the agent is told to go on (unless compacted by hand,
- * where the next message is the person's). Returns the sizes.
+ * where the next message is the person's). `refused`: the API found the conversation too long, so the `older` part goes,
+ * or the work of the current `turn` too; messages no model has read yet always stay as written. Returns the sizes.
  */
-export async function compactSession(o: LoopOptions, s: Session, instructions = '', manual = false): Promise<{ before: number; after: number; summary: string } | null> {
+export async function compactSession(o: LoopOptions, s: Session, instructions = '', manual = false, refused?: 'older' | 'turn'): Promise<{ before: number; after: number; summary: string } | null> {
   if (s.messages.length < 2) return null;
   // The sizes the chat shows: the whole context, the system prompt (and tools, roughly) included.
   const fixed = Math.ceil(o.system.length / 4) + 2000;
@@ -893,24 +904,47 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
     break;
   }
   const window = o.contextWindow ?? DEFAULT_WINDOW;
-  const keepTail = last > 0 && estimate(s.messages.slice(last)) < window * 0.3;
+  let keepTail = last > 0 && estimate(s.messages.slice(last)) < window * 0.3;
+  if (refused) {
+    const unread = s.messages.findLastIndex((m) => m.role !== 'user') + 1;
+    const nothingOlder = (end: number) => end < 1 || (end <= 2 && !!s.messages[0].content?.startsWith(COMPACTED));
+    if (unread < s.messages.length) {
+      if (refused === 'turn' || nothingOlder(unread)) return null;
+      last = unread;
+      keepTail = true;
+    } else if (refused === 'turn' || nothingOlder(last)) keepTail = false;
+  }
   const head = keepTail ? s.messages.slice(0, last) : s.messages;
   const tail = keepTail ? s.messages.slice(last) : [];
-  const text = asText(head, Math.floor(window * 0.5 * 4));
   const focus = instructions.trim() ? `Focus on: ${instructions.trim()}\n\n` : '';
-  // No output limit of its own: a reasoning model's thinking counts against it and can leave no room for the summary.
-  const ans = await complete(o, [
-    { role: 'system', content: SUMMARY_SYSTEM },
-    { role: 'user', content: `The conversation so far:\n\n${text}\n\n${focus}Write the summary now.` },
-  ], []);
-  if (ans.usage) o.onUsage?.(uniqueUsage(ans.usage, `${s.id}:compact:${Date.now().toString(36)}`));
+  let text = asText(head, Math.floor(window * 0.5 * 4));
+  // The model has less room than we count with: a text it refuses is cut in half and sent again, and once one that left
+  // no room for the whole summary.
+  let tight = !!refused;
+  let ans: Answer;
+  for (;;) {
+    try {
+      // No output limit of its own: a reasoning model's thinking counts against it and can leave no room for the summary.
+      ans = await complete(o, [
+        { role: 'system', content: SUMMARY_SYSTEM },
+        { role: 'user', content: `The conversation so far:\n\n${text}\n\n${focus}Write the summary now.` },
+      ], []);
+      if (ans.usage) o.onUsage?.(uniqueUsage(ans.usage, `${s.id}:compact:${Date.now().toString(36)}`));
+      if (!tight || ans.finish !== 'length' || text.length < 4000) break;
+      tight = false;
+    } catch (e) {
+      if (!tooLong(e) || text.length < 4000) throw e;
+      tight = true;
+    }
+    text = asText(head, Math.floor(text.length / 2));
+  }
   const summary = ans.content.trim();
   // Half a summary (cut at the output limit, often by a reasoning model's thinking, or stopped by the provider's
   // content filter) never replaces the conversation: the older messages would be gone for good. It counts like an
   // empty one (#3252).
   if (!summary || ans.finish === 'length' || ans.finish === 'content_filter') return null;
   const resume = !keepTail && !manual;
-  const note: Msg = { role: 'user', content: `[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${resume ? '\n\nGo on with the task from where the summary ends.' : ''}` };
+  const note: Msg = { role: 'user', content: `${COMPACTED}${summary}\n]${resume ? '\n\nGo on with the task from where the summary ends.' : ''}` };
   s.messages = resume ? [note] : [note, { role: 'assistant', content: 'Understood.' }, ...tail];
   delete s.counted; // it counted the messages the summary replaced
   const after = estimate(s.messages) + fixed;
@@ -938,13 +972,16 @@ export function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopp
   });
 }
 
+/** Refused calls a turn recovers from: a result that never fits must not be read and summarized again for 150 steps. */
+const MAX_REFUSALS = 6;
+
 const CUT_NOTE = '\n\n[Dreamshift: this answer was cut: the model reached its output limit.]';
 
 /** One turn: `message` from the person (or Dreamshift), then model and tools until the model answers without tools. */
 export async function runLoop(o: LoopOptions, message: string, sessionId: string): Promise<LoopResult> {
   const s = loadSession(o.sessionFile, sessionId);
-  const window = o.contextWindow ?? DEFAULT_WINDOW;
-  const limit = Math.floor(window * (o.compactAt ?? 0.75));
+  let window = o.contextWindow ?? DEFAULT_WINDOW;
+  const limit = () => Math.floor(window * (o.compactAt ?? 0.75));
   const save = () => saveSession(o.sessionFile, s);
   const compactMatch = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/i);
   if (compactMatch) {
@@ -963,6 +1000,8 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
   let used = startSize(s, fixed);
   // The messages' size right after the last compaction: the next one only when they grew a tenth of the window since.
   let compactedAt = -Infinity;
+  /** Calls of this turn the API refused as too long. */
+  let refusals = 0;
   let lastText = '';
   const max = o.maxSteps ?? 150;
   const turn = Date.now().toString(36);
@@ -971,8 +1010,8 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
     // Compact when the whole call nears the window and the messages are what fills it (a big system prompt or many
     // tools alone are no reason; a summary would not make them smaller), at most once per step.
     const messages = Math.max(0, used - fixed);
-    if (used > limit && messages > window * 0.2 && messages > compactedAt + window * 0.1 && s.messages.length > 2) {
-      const c = await compactSession(o, s);
+    if (used > limit() && messages > window * 0.2 && messages > compactedAt + window * 0.1 && s.messages.length > 2) {
+      const c = await compactSession({ ...o, contextWindow: window }, s);
       // An empty summary waits for the same growth as one that worked, counted from the size that asked for it
       // (the estimate can be far below it), else every step pays for another.
       compactedAt = c ? estimate(s.messages) : messages;
@@ -982,11 +1021,29 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
         save();
       }
     }
-    const ans = await complete(o, [{ role: 'system', content: o.system }, ...s.messages], tools);
+    // By our count the call fits, but the API has the last word (a smaller window than we know of, text with few
+    // characters a token): one it refuses as too long is compacted and sent again, else every later message of the chat is
+    // refused the same way. Saved and shown only once the API takes it: a turn that fails leaves the session as it was.
+    let ans: Answer;
+    const parts: ('older' | 'turn')[] = ['older', 'turn'];
+    const compactions: [number, number, string][] = [];
+    for (;;) {
+      try {
+        ans = await complete(o, [{ role: 'system', content: o.system }, ...s.messages], tools);
+        break;
+      } catch (e) {
+        const part = tooLong(e) ? parts.shift() : undefined;
+        if (!part || ++refusals > MAX_REFUSALS) throw e;
+        window = Math.min(window, used);
+        if (!(await compactSession({ ...o, contextWindow: window, onCompact: (...c) => compactions.push(c) }, s, '', false, part))) throw e;
+      }
+    }
     // An answer that came in just as the person stopped is dropped like one still on its way: the Stop may have taken
     // the turn's message out of the session already (takeLeft in runner.ts), and saving would put it back.
     if (o.signal?.aborted) return { lastText, steps: step, stopped: 'aborted', sessionId: s.id };
     o.onAnswer?.();
+    if (compactions.length) compactedAt = estimate(s.messages);
+    for (const c of compactions) o.onCompact?.(...c);
     // A refusal is the turn's answer. Only here: as a summary (compactSession) it must never replace the conversation.
     if (ans.refusal) ans.content = [ans.content, ans.refusal].filter(Boolean).join('\n\n');
     if (ans.usage) {
