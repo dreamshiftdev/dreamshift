@@ -6,6 +6,7 @@
 // (OAuth logins), google/ (Google logins); a person's key opens only that person's connectors.
 // - Local (stdio) connectors run here, one shared process each (`taskdesk run <name>`, keys from this user's store).
 //   Every client's initialize is answered from the one upstream initialize; request ids are mapped per client.
+//   A client's notifications/cancelled is passed on with that mapped id, so the connector can stop the call.
 //   A GET opens the server's stream (Streamable HTTP, text/event-stream): the process's list_changed notifications
 //   (tools, prompts, resources) go to every open stream of that connector; its other notifications are dropped.
 // - HTTP connectors with a key (Linear, GitHub) are passed through with their headers filled in here.
@@ -156,6 +157,16 @@ const TOO_LARGE = 'The request is too large.'
 const send = (res, status, body, headers = {}) => {
   res.writeHead(status, { 'content-type': 'application/json', ...headers })
   res.end(typeof body === 'string' ? body : JSON.stringify(body))
+}
+/** The Streamable HTTP session a client sends back, or null when it sent none. */
+const sessionOf = req => {
+  const s = req.headers['mcp-session-id']
+  return typeof s === 'string' && s ? s : null
+}
+/** A new session on the initialize answer, so two clients can use the same request id. */
+const sessionHeaders = (req, list) => {
+  if (sessionOf(req) || !list.some(m => m?.method === 'initialize' && m.id !== undefined)) return {}
+  return { 'mcp-session-id': crypto.randomUUID() }
 }
 /** The bearer key of a request against the person's key, in constant time; compared as bytes, so a key with
  * non-ASCII characters is a plain no (403) instead of a timingSafeEqual length error (500). */
@@ -576,6 +587,34 @@ class Local {
     this.seq = 0
     this.timer = null
     this.busy = 0
+    /** In-flight client calls: session and request id -> the ids this gateway gave the connector. */
+    this.calls = new Map()
+  }
+  clientKey(session, requestId) {
+    return `${session ?? ''}\0${typeof requestId}:${requestId}`
+  }
+  hold(session, requestId, up) {
+    const k = this.clientKey(session, requestId)
+    const list = this.calls.get(k) ?? []
+    list.push(up)
+    this.calls.set(k, list)
+  }
+  release(session, requestId, up) {
+    const k = this.clientKey(session, requestId)
+    const list = this.calls.get(k)
+    if (!list) return
+    const i = list.indexOf(up)
+    if (i >= 0) list.splice(i, 1)
+    if (!list.length) this.calls.delete(k)
+  }
+  /** Pass a client's cancel to the connector, with the id that call was given. Two calls with the same id stay apart. */
+  cancel(requestId, session, reason) {
+    if (requestId === undefined || !this.proc) return
+    const list = this.calls.get(this.clientKey(session, requestId))
+    if (!list || list.length !== 1) return
+    const params = { requestId: list[0] }
+    if (typeof reason === 'string') params.reason = reason
+    this.write({ jsonrpc: '2.0', method: 'notifications/cancelled', params })
   }
   start() {
     if (this.ready) return this.ready
@@ -592,6 +631,7 @@ class Local {
       this.ready = null
       for (const { reject } of this.pending.values()) reject(err)
       this.pending.clear()
+      this.calls.clear()
     }
     p.on('exit', () => ended(new Error(`${this.name} stopped`)))
     // A command that does not start (ENOENT, EACCES) emits 'error' and never 'exit': fail its calls at once.
@@ -630,11 +670,18 @@ class Local {
     const stdin = this.proc?.stdin
     if (stdin && !stdin.destroyed && stdin.writable) stdin.write(`${JSON.stringify(m)}\n`)
   }
-  call(method, params, ms = CALL_MS) {
+  call(method, params, ms = CALL_MS, client = null) {
     const id = `g${++this.seq}`
+    if (client) this.hold(client.session, client.id, id)
+    const done = () => {
+      if (client) this.release(client.session, client.id, id)
+    }
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => (this.pending.delete(id), reject(new Error(`${this.name}: ${method} timed out`))), ms)
-      this.pending.set(id, { resolve: v => (clearTimeout(t), resolve(v)), reject: e => (clearTimeout(t), reject(e)) })
+      const t = setTimeout(() => (this.pending.delete(id), done(), reject(new Error(`${this.name}: ${method} timed out`))), ms)
+      this.pending.set(id, {
+        resolve: v => (clearTimeout(t), done(), resolve(v)),
+        reject: e => (clearTimeout(t), done(), reject(e)),
+      })
       this.write({ jsonrpc: '2.0', id, method, ...(params !== undefined ? { params } : {}) })
     })
   }
@@ -661,8 +708,11 @@ class Local {
     if (m.id === undefined && typeof m.method === 'string') this.onNotify?.(m)
   }
   /** One JSON-RPC message from a client; the answer (or null for a notification). */
-  async handle(msg) {
-    if (msg.id === undefined) return null
+  async handle(msg, session = null) {
+    if (msg.id === undefined) {
+      if (msg.method === 'notifications/cancelled') this.cancel(msg.params?.requestId, session, msg.params?.reason)
+      return null
+    }
     this.busy++
     clearTimeout(this.timer)
     this.timer = null
@@ -675,7 +725,7 @@ class Local {
       }
       if (init.error) return { jsonrpc: '2.0', id: msg.id, error: init.error }
       if (msg.method === 'ping') return { jsonrpc: '2.0', id: msg.id, result: {} }
-      const r = await this.call(msg.method, msg.params)
+      const r = await this.call(msg.method, msg.params, CALL_MS, { session, id: msg.id })
       return { jsonrpc: '2.0', id: msg.id, ...r }
     } catch (e) {
       return rpcError(msg.id, e.message)
@@ -696,9 +746,10 @@ async function local(l, req, res, body, listen) {
     return send(res, 400, rpcError(null, 'Parse error', -32700))
   }
   const list = Array.isArray(j) ? j : [j]
-  const answers = (await Promise.all(list.map(m => l.handle(m)))).filter(Boolean)
+  const session = sessionOf(req)
+  const answers = (await Promise.all(list.map(m => l.handle(m, session)))).filter(Boolean)
   if (!answers.length) return send(res, 202, '')
-  send(res, 200, Array.isArray(j) ? answers : answers[0])
+  send(res, 200, Array.isArray(j) ? answers : answers[0], sessionHeaders(req, list))
 }
 
 // ---------- Server notifications: the GET stream (Streamable HTTP) ----------
@@ -794,8 +845,13 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
   const list = Array.isArray(j) ? j : [j]
   const grant = fromService(req) ? grantOf(req) : null
   const cache = readCache(store, name)
+  const session = sessionOf(req)
   const answer = async m => {
-    if (m.id === undefined) return null
+    if (m.id === undefined) {
+      // An approved call runs on its own process: a cancel has to reach that process, not start a new one.
+      if (grant && m.method === 'notifications/cancelled') locals.get(`${store.name}/${name}#${grant.id}`)?.l.handle(m, session)
+      return null
+    }
     if (!grant) {
       if (!FREE.has(m.method)) return rpcError(m.id, `${name} asks you first (level "Asks you"): it runs only after its owner approves it on their phone (Dreamshift asks when a chat calls it).`)
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} }
@@ -824,14 +880,14 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
       // The approval's end stops its server, whatever happens in between.
       if (grant?.expiresAt) setTimeout(() => slot.l.stop(), Math.max(1000, grant.expiresAt - Date.now())).unref?.()
     }
-    const r = await slot.l.handle(m)
+    const r = await slot.l.handle(m, session)
     if (m.method === 'initialize' && r?.result) writeCache(store, name, { ...(readCache(store, name) ?? {}), init: r.result })
     if (m.method === 'tools/list' && wholeTools(r?.result) && !m.params?.cursor) writeCache(store, name, { ...(readCache(store, name) ?? {}), tools: r.result.tools, at: Date.now() })
     return r
   }
   const answers = (await Promise.all(list.map(answer))).filter(Boolean)
   if (!answers.length) return send(res, 202, '')
-  send(res, 200, Array.isArray(j) ? answers : answers[0])
+  send(res, 200, Array.isArray(j) ? answers : answers[0], sessionHeaders(req, list))
 }
 
 // ---------- Sealed connectors (lib/credseal.mjs) ----------
@@ -1076,9 +1132,9 @@ export function serve({ hosts, port = gatewayPort(), fd = null, single, runComma
           one = JSON.parse(body.toString())
         } catch {}
         if (one && !Array.isArray(one) && (one.method === 'initialize' || one.method === 'tools/list') && one.id !== undefined) {
-          const r = await locals.get(id).l.handle(one)
+          const r = await locals.get(id).l.handle(one, sessionOf(req))
           keep(JSON.stringify(r))
-          return send(res, 200, r)
+          return send(res, 200, r, sessionHeaders(req, [one]))
         }
       }
       // GET: the connector's stream of notifications (its lists changed), for as long as the client keeps it open.
