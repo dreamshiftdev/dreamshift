@@ -743,6 +743,25 @@ test('gateway login: a refused registration names the service\'s reason (Dropbox
   await assert.rejects(gw.startLogin('nr', { redirect: 'https://x.example.com/cb', f }), /nr: client registration failed \(403: Only pre-registered MCP trusted partners are allowed\.\)/)
 })
 
+test('gateway login: a server that names its metadata only in its 401 (Supabase Edge Functions) signs in', async () => {
+  const o = 'https://ref.supabase.co'
+  fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
+  fs.writeFileSync(path.join(process.env.TASKDESK_KIT_HOME, 'connectors.json'), JSON.stringify({ connectors: { todos: { type: 'http', url: `${o}/functions/v1/mcp` } } }))
+  const docs = {
+    [`${o}/functions/v1/mcp/oauth-protected-resource`]: { resource: `${o}/functions/v1`, authorization_servers: [`${o}/auth/v1`], scopes_supported: ['todos'] },
+    [`${o}/.well-known/oauth-authorization-server/auth/v1`]: { authorization_endpoint: `${o}/auth/v1/oauth/authorize`, token_endpoint: `${o}/auth/v1/oauth/token`, registration_endpoint: `${o}/auth/v1/oauth/clients/register` },
+    [`${o}/auth/v1/oauth/clients/register`]: { client_id: 'c' },
+  }
+  const f = async (url) => {
+    if (docs[String(url)]) return Response.json(docs[String(url)])
+    return new Response('{}', String(url) === `${o}/functions/v1/mcp` ? { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${o}/functions/v1/mcp/oauth-protected-resource"` } } : { status: 404 })
+  }
+  const { url } = await gw.startLogin('todos', { redirect: 'https://x.example.com/cb', f })
+  assert.equal(new URL(url).pathname, '/auth/v1/oauth/authorize')
+  assert.equal(new URL(url).searchParams.get('resource'), `${o}/functions/v1`)
+  assert.equal(new URL(url).searchParams.get('scope'), 'todos')
+})
+
 test('gateway login: an OAuth app of your own (no registration; its secret from the key store)', async () => {
   fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
   fs.writeFileSync(path.join(process.env.TASKDESK_KIT_HOME, 'connectors.json'), JSON.stringify({ connectors: { own: { type: 'http', url: 'https://own.example.com/mcp', oauthClient: { id: 'my-app', secret: '${OWN_OAUTH_CLIENT_SECRET}' } } } }))

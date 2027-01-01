@@ -65,10 +65,13 @@ export async function loginMethod(url) {
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'unknown'
   // A server that answers without a sign-in is open, even when it also offers one (Context7, Exa): no login needed.
-  if (await answersOpen(url)) return 'open'
+  const first = await hello(url)
+  if (first.open) return 'open'
   const path = u.pathname.replace(/\/$/, '')
   const resource =
-    (await getJson(`${u.origin}/.well-known/oauth-protected-resource${path}`)) ?? (await getJson(`${u.origin}/.well-known/oauth-protected-resource`))
+    (await getJson(`${u.origin}/.well-known/oauth-protected-resource${path}`)) ??
+    (await getJson(`${u.origin}/.well-known/oauth-protected-resource`)) ??
+    (first.metadata ? await getJson(first.metadata) : null)
   for (const iss of issuersOf(resource, u.origin)) {
     const m = await serverMetadata(iss)
     if (m) {
@@ -83,10 +86,14 @@ export async function loginMethod(url) {
   return 'unknown'
 }
 
-/** True when the server answers MCP's initialize without any sign-in. */
-async function answersOpen(url) {
+/**
+ * MCP's initialize without a sign-in: `open` when the server answers it; `metadata` is the address a 401 names for the
+ * server's protected-resource document (RFC 9728, 5.1), never a plain http one for an https server; `failed` says why
+ * there was no answer.
+ */
+export async function hello(url, f = fetch) {
   try {
-    const res = await fetch(url, {
+    const res = await f(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk', version: '1' } } }),
@@ -96,9 +103,14 @@ async function answersOpen(url) {
     })
     const type = res.headers.get('content-type') ?? ''
     await res.body?.cancel()
-    return res.status === 200 && /application\/json|text\/event-stream/.test(type)
-  } catch {
-    return false
+    const named = /\bresource_metadata="(https?:\/\/[^"]+)"/i.exec(res.headers.get('www-authenticate') ?? '')?.[1]
+    return {
+      open: res.status === 200 && /application\/json|text\/event-stream/.test(type),
+      metadata: res.status === 401 && !(/^https:/i.test(url) && /^http:/i.test(named)) ? named : undefined,
+      failed: res.status >= 500 || res.status === 408 || res.status === 429 ? `the server answered ${res.status}` : undefined,
+    }
+  } catch (e) {
+    return { open: false, failed: e.message }
   }
 }
 

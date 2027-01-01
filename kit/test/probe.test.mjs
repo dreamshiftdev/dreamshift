@@ -29,6 +29,21 @@ test('probe: registration means a browser login', async (t) => {
   assert.equal(await loginMethod('https://mcp.example.com/mcp'), 'login')
 })
 
+test('probe: metadata named only in the 401 is read', async (t) => {
+  const real = globalThis.fetch
+  globalThis.fetch = async (u) => {
+    const p = new URL(u).pathname
+    if (p === '/mcp') return new Response('', { status: 401, headers: { 'www-authenticate': 'Bearer resource_metadata="https://mcp.example.com/mcp/metadata"' } })
+    if (p === '/mcp/metadata') return Response.json({ authorization_servers: ['https://mcp.example.com/auth'] })
+    if (p === '/.well-known/oauth-authorization-server/auth') return Response.json(server({ registration_endpoint: 'https://mcp.example.com/auth/register' }))
+    return new Response('', { status: 404 })
+  }
+  t.after(() => {
+    globalThis.fetch = real
+  })
+  assert.equal(await loginMethod('https://mcp.example.com/mcp'), 'login')
+})
+
 test('probe: no registration and no client metadata document means an OAuth app of your own', async (t) => {
   t.after(stub(server()))
   assert.equal(await loginMethod('https://mcp.example.com/mcp'), 'own-app')

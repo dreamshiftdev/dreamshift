@@ -29,7 +29,7 @@ import { jsonLines } from './jsonlines.mjs'
 import { BIN, CONFIG_DIR, NODE, fill, readJson, writeJson } from './util.mjs'
 import { dropGrantFiles, grantDir, grantEnv, grantOf, isLoopback, readCache, readOnlyTool, writeCache } from './protected.mjs'
 import { signinState } from './signin.mjs'
-import { issuersOf, metadataUrls } from './probe.mjs'
+import { hello, issuersOf, metadataUrls } from './probe.mjs'
 import { defOf, exportCred } from './credseal.mjs'
 import { getSecret } from './secrets.mjs'
 import { APP_TOKEN_KEY, appTokenAt } from './github.mjs'
@@ -174,10 +174,10 @@ const meta = new Map()
 /**
  * Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback).
  * Kept for the life of the process, but only when every lookup got an answer: one that got none (no network, a
- * timeout, a body cut off, 408, 429, 5xx, a bot check) is asked again next time. While the resource's own lookup got
- * none (which sign-in server it has is unknown), or nothing was found and a lookup got none, it is an error, never a
- * guess: a code or refresh token would go to that guess. A server that answers every lookup with a definite no gets
- * the default paths.
+ * timeout, a body cut off, 408, 429, 5xx, a bot check) is asked again next time. When every well-known address answered
+ * and none leads to a sign-in server, the metadata address the server's own 401 names is read (RFC 9728, 5.1). If there
+ * is still none and a lookup or the request for that 401 got no answer, it is an error, never a guess: a code or refresh
+ * token would go to that guess. A server that answers every lookup with a definite no gets the default paths.
  */
 export async function authServer(serverUrl, f = fetch) {
   if (meta.has(serverUrl)) return meta.get(serverUrl)
@@ -209,27 +209,46 @@ export async function authServer(serverUrl, f = fetch) {
   // else its URL. DigitalOcean names https://mcp.digitalocean.com for https://mcp.digitalocean.com/mcp and refuses
   // tokens asked for the URL.
   let resource
-  for (const p of [`/.well-known/oauth-protected-resource${u.pathname.replace(/\/$/, '')}`, '/.well-known/oauth-protected-resource']) {
-    const j = await lookup(new URL(p, u.origin))
-    if (!j) continue
+  const read = (j) => {
     issuers = issuersOf(j, u.origin)
     scopes = j.scopes_supported
     if (typeof j.resource === 'string' && ownResource(j.resource, serverUrl)) resource = j.resource
+  }
+  /** The metadata of the first of `issuers` that has a token endpoint. */
+  const signInServer = async () => {
+    for (const issuer of issuers) {
+      for (const at of metadataUrls(issuer)) {
+        const j = await lookup(at)
+        if (j?.token_endpoint) return { ...j, scopes: scopes ?? j.scopes_supported, resource: resource ?? serverUrl }
+      }
+    }
+  }
+  for (const p of [`/.well-known/oauth-protected-resource${u.pathname.replace(/\/$/, '')}`, '/.well-known/oauth-protected-resource']) {
+    const j = await lookup(new URL(p, u.origin))
+    if (!j) continue
+    read(j)
     break
   }
   if (unsure) throw noAnswer()
-  for (const issuer of issuers) {
-    for (const at of metadataUrls(issuer)) {
-      const j = await lookup(at)
-      if (!j?.token_endpoint) continue
-      const m = { ...j, scopes: scopes ?? j.scopes_supported, resource: resource ?? serverUrl }
-      if (!unsure) meta.set(serverUrl, m)
-      return m
+  let m = await signInServer()
+  // Only after a definite no: the 401 may come from one path of a shared host, and must not decide during an outage.
+  if (!m && !unsure) {
+    // A server below a path of a shared host (a Supabase Edge Function) has its document elsewhere and names it here.
+    const { metadata: named, failed } = await hello(serverUrl, f)
+    if (failed) unsure ??= failed
+    const j = named && (await lookup(named))
+    if (j) {
+      read(j)
+      m = await signInServer()
     }
+  }
+  if (m) {
+    if (!unsure) meta.set(serverUrl, m)
+    return m
   }
   if (unsure) throw noAnswer()
   // Last resort (older servers): the default paths on the server's origin.
-  const m = { token_endpoint: `${u.origin}/token`, authorization_endpoint: `${u.origin}/authorize`, registration_endpoint: `${u.origin}/register`, resource: resource ?? serverUrl }
+  m = { token_endpoint: `${u.origin}/token`, authorization_endpoint: `${u.origin}/authorize`, registration_endpoint: `${u.origin}/register`, resource: resource ?? serverUrl }
   meta.set(serverUrl, m)
   return m
 }
