@@ -290,7 +290,7 @@ export const ES_LOGINS: Record<string, string> = {
   "Asks you each time": "Te pregunta cada vez",
   "Asks you per item": "Te pregunta por cada elemento",
   "Connected password managers": "Gestores de contraseñas conectados",
-  "Logins stay in that app and Dreamshift reads them from there. Agents never see a password or a card number: Dreamshift types them into the page. Copy a connected vault into one of yours above to stop depending on it.": "Los inicios de sesión permanecen en esa app y Dreamshift los lee desde allí. Los agentes nunca ven una contraseña ni un número de tarjeta: Dreamshift los escribe en la página. Copia una bóveda conectada en una de las tuyas arriba para dejar de depender de ella.",
+  "Logins stay in that app and Dreamshift reads them from there. Dreamshift types a password or card number into the page instead of handing it to the agent, but an agent that tries could still learn what it fills. Copy a connected vault into one of yours above to stop depending on it.": "Los inicios de sesión permanecen en esa app y Dreamshift los lee desde allí. Dreamshift escribe una contraseña o un número de tarjeta en la página en lugar de dárselo al agente, pero un agente que lo intente aún podría saber lo que rellena. Copia una bóveda conectada en una de las tuyas arriba para dejar de depender de ella.",
   "Optional: add one below": "Opcional: añade uno abajo",
   "Free: agents use these logins without asking you": "Libre: los agentes usan estos inicios de sesión sin preguntarte",
   "On request: you approve on your phone or computer (fingerprint or face)": "Bajo petición: apruebas en tu móvil u ordenador (huella o rostro)",

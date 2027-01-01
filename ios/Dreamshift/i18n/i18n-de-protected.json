@@ -350,7 +350,7 @@
   "the agent": "der Agent",
   "From {sender}.": "Von {sender}.",
   "Asks for an SMS code": "Fragt nach einem SMS-Code",
-  "The code goes to Dreamshift only for this request, once, and is typed into the agent's tab; the agent never sees it.": "Der Code geht nur für diese Anfrage und nur einmal an Dreamshift und wird im Tab des Agenten eingetippt; der Agent sieht ihn nie.",
+  "The code goes to Dreamshift only for this request, once, and is typed into the agent's tab instead of being handed to the agent.": "Der Code geht nur für diese Anfrage und nur einmal an Dreamshift und wird im Tab des Agenten eingetippt, statt ihn dem Agenten zu geben.",
   "Hide the setup": "Einrichtung ausblenden",
   "Set up the Shortcuts automation": "Kurzbefehle-Automation einrichten",
   "SMS codes": "SMS-Codes",

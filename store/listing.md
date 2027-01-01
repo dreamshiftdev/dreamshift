@@ -29,7 +29,7 @@ A question is one card
 The agent's recommendation comes first. Tap it, pick another option or add a sentence of your own. You can also answer by voice.
 
 Payments and logins wait for Face ID
-Before an agent pays, signs in or uses an SMS code, your phone asks. Your password manager types the secret into the page, so the agent never sees it.
+Before an agent pays, signs in or uses an SMS code, your phone asks. Your password manager types the secret into the page instead of handing it to the agent. Give agents only the logins they may use.
 
 Sign in for your agent
 Some sites want a person. Open the agent's browser live on your phone, sign in or pass the check, and hand it back.
@@ -67,7 +67,7 @@ A question is one card
 The agent's recommendation comes first. Tap it, pick another option or add a sentence of your own. Answer from the notification without opening the app.
 
 Payments and logins wait for you
-Before an agent pays, signs in or uses an SMS code, your phone asks for your fingerprint or face. Your password manager types the secret into the page, so the agent never sees it.
+Before an agent pays, signs in or uses an SMS code, your phone asks for your fingerprint or face. Your password manager types the secret into the page instead of handing it to the agent. Give agents only the logins they may use.
 
 Sign in for your agent
 Some sites want a person. Open the agent's browser live on your phone, sign in or pass the check, and hand it back.

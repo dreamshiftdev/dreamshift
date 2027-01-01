@@ -38,7 +38,7 @@
   "This app build cannot take {name}'s sign-in back. Dreamshift on the server needs its Android setup (docs/android.md, Protected).": "Diese App-Version kann die Anmeldung von {name} nicht zurücknehmen. Dreamshift auf dem Server braucht seine Android-Einrichtung (docs/android.md, Protected).",
   "Sign in": "Anmelden",
   "Asks for an SMS code": "Fragt nach einem SMS-Code",
-  "The code goes to Dreamshift only for this request, once, and is typed into the agent's tab; the agent never sees it.": "Der Code geht nur für diese Anfrage einmal an Dreamshift und wird in den Tab des Agenten eingetippt; der Agent sieht ihn nie.",
+  "The code goes to Dreamshift only for this request, once, and is typed into the agent's tab instead of being handed to the agent.": "Der Code geht nur für diese Anfrage einmal an Dreamshift und wird in den Tab des Agenten eingetippt, statt ihn dem Agenten zu geben.",
   "SMS codes": "SMS-Codes",
   "sent (SMS from {sender}), waits to be typed": "gesendet (SMS von {sender}), wartet auf Eingabe",
   "sent, waits to be typed": "gesendet, wartet auf Eingabe",

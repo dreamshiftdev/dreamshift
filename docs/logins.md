@@ -5,8 +5,10 @@ Dreamshift's own vaults are the default way now (docs/passwords.md); they plug i
 
 Agents sign in to websites with logins from the person's 1Password, in the server browser and in the person's own
 Chrome on their computer (`browser_mac` through the Dreamshift extension). Dreamshift types the username, password and
-one-time code into the form of the agent's own tab; the agent never sees them. This is the
-way to give agents website logins (the server browser loads no password manager extension).
+one-time code into the form of the agent's own tab; the values never go into the agent's context, and Dreamshift
+removes them from what the agent reads (an agent that deliberately changes a filled value in the page could still
+learn it: "Threat model" below). This is the way to give agents website logins (the server browser loads no password
+manager extension).
 
 Code: `server/sitelogins.ts` (tiers, approvals, the in-memory secrets), `server/loginflow.ts` (what the tools do),
 `server/loginfill.ts` (the fill over CDP), `server/onepass.ts` (the `op` CLI, TOTP), `server/sealed.ts` (sealed
@@ -1003,7 +1005,7 @@ Some sites send a code by SMS (bank TANs, smsTAN sign-ins). iOS lets no app read
    field. The code is already in it when the Shortcuts automation kept it; else iOS suggests it above the keyboard
    (`textContentType(.oneTimeCode)`). "Send with Face ID" posts it to `/api/vault/sms/<id>/approve` (phone listener only).
 3. Dreamshift types it once into the code field of the chat's tab (`loginfill.ts`, the tab's exact host, https only)
-   and drops it. The agent never sees it. An approved code runs out after 5 minutes. A request waits for the person
+   and drops it. The code never goes into the agent's context. An approved code runs out after 5 minutes. A request waits for the person
    with no time limit, also across a restart (`<data>/sms-requests.json`, 0600: chat, site, reason, never a code),
    until it is approved, denied, or its chat is archived, deleted or handed over; a code approved before a restart is
    gone with it (memory only).

@@ -158,7 +158,7 @@ struct SMSSections: View {
                 ForEach(open) { r in row(r) }
                 if let note { ResultLabel(text: note.text, ok: note.ok) }
             } header: { Text(tr("Asks for an SMS code")) } footer: {
-                Text(tr("The code goes to Dreamshift only for this request, once, and is typed into the agent's tab; the agent never sees it."))
+                Text(tr("The code goes to Dreamshift only for this request, once, and is typed into the agent's tab instead of being handed to the agent."))
             }
         }
         Section {

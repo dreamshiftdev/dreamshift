@@ -381,7 +381,7 @@ private fun LazyListScope.smsSection(vm: VaultModel, requests: List<SmsRequest>,
     if (open.isNotEmpty()) {
         item { Head(tr(dev.taskdesk.mobile.SettingsTree.Passwords.ASKS_SMS)) }
         open.forEach { r -> item(key = "sms-" + r.id) { SmsRow(vm, r, busy) } }
-        item { Foot(tr("The code goes to Dreamshift only for this request, once, and is typed into the agent's tab; the agent never sees it.")) }
+        item { Foot(tr("The code goes to Dreamshift only for this request, once, and is typed into the agent's tab instead of being handed to the agent.")) }
     }
     val past = requests.filter { it.state != "pending" }.take(5)
     if (past.isNotEmpty() || open.isNotEmpty()) {

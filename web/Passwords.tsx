@@ -278,7 +278,7 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
   );
   const connectionsGroup = (
     <SetGroup
-      foot={tr("Logins stay in that app and Dreamshift reads them from there. Agents never see a password or a card number: Dreamshift types them into the page. Copy a connected vault into one of yours above to stop depending on it.")}
+      foot={tr("Logins stay in that app and Dreamshift reads them from there. Dreamshift types a password or card number into the page instead of handing it to the agent, but an agent that tries could still learn what it fills. Copy a connected vault into one of yours above to stop depending on it.")}
       actions={
         <Button size="sm" onClick={() => (setSub(null), setAdd("connect"))} tip={tr("1Password, Bitwarden or KeePassXC, a vault that fills at once")}>
           {tr("Connect")}

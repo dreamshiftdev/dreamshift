@@ -311,8 +311,8 @@ export const DE_LOGINS: Record<string, string> = {
   'Asks you each time': 'Fragt dich jedes Mal',
   'Asks you per item': 'Fragt dich pro Eintrag',
   'Connected password managers': 'Verbundene Passwort-Manager',
-  'Logins stay in that app and Dreamshift reads them from there. Agents never see a password or a card number: Dreamshift types them into the page. Copy a connected vault into one of yours above to stop depending on it.':
-    'Logins bleiben in dieser App, und Dreamshift liest sie von dort. Agenten sehen nie ein Passwort oder eine Kartennummer: Dreamshift tippt sie in die Seite. Kopiere einen verbundenen Tresor oben in einen deiner eigenen, um nicht mehr von ihm abzuhängen.',
+  'Logins stay in that app and Dreamshift reads them from there. Dreamshift types a password or card number into the page instead of handing it to the agent, but an agent that tries could still learn what it fills. Copy a connected vault into one of yours above to stop depending on it.':
+    'Logins bleiben in dieser App, und Dreamshift liest sie von dort. Dreamshift tippt ein Passwort oder eine Kartennummer in die Seite, statt es dem Agenten zu geben, aber ein Agent, der es darauf anlegt, könnte trotzdem lernen, was er ausfüllt. Kopiere einen verbundenen Tresor oben in einen deiner eigenen, um nicht mehr von ihm abzuhängen.',
   'Optional: add one below': 'Optional: unten einen hinzufügen',
   'Free: agents use these logins without asking you': 'Frei: Agenten nutzen diese Logins, ohne dich zu fragen',
   'On request: you approve on your phone or computer (fingerprint or face)': 'Auf Anfrage: du gibst am Handy oder Computer frei (Fingerabdruck oder Gesicht)',

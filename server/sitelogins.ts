@@ -1,4 +1,4 @@
-// Website logins for the server browser, from 1Password (docs/logins.md). The agent never sees a password or a
+// Website logins for the server browser, from 1Password (docs/logins.md). The agent is never handed a password or a
 // one-time code: it asks Dreamshift (`login_fill`, `login_otp`, tools.ts) and Dreamshift types them into the login form
 // of the agent's own tab, after checking that the tab's site is the item's site.
 //
