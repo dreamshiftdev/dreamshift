@@ -722,13 +722,13 @@ export function App() {
   // The big screens are pages with an address (web/route.ts): #/settings/<id>, #/setup, #/welcome, #/bots,
   // #/bots/new, #/bots/<id>. A reload keeps the page; Back and Esc go back. Opening one pushes it on the history,
   // switching Settings sections replaces it (Back leaves Settings).
-  const [route, setRoute] = useState<Route>(() => parseRoute(location.hash));
+  const [route, setRoute] = useState<Route>(() => parseRoute(location.hash, inPractice()));
   const routeRef = useRef(route);
   routeRef.current = route;
   useEffect(() => {
     // An old link (#settings=iphone, #/settings/iphone) or an unknown one gets its own address.
     const on = () => {
-      const r = parseRoute(location.hash);
+      const r = parseRoute(location.hash, inPractice());
       if (location.hash && routeHash(r) !== location.hash) history.replaceState(history.state, "", location.pathname + location.search + routeHash(r));
       setRoute(r);
     };
@@ -741,6 +741,7 @@ export function App() {
     };
   }, []);
   const go = useCallback((r: Route, replace = false) => {
+    if (r.page === "welcome" && inPractice()) return;
     if (sameRoute(r, routeRef.current)) return;
     const url = location.pathname + location.search + routeHash(r);
     const depth = (history.state as { tdDepth?: number } | null)?.tdDepth ?? 0;
@@ -6752,13 +6753,13 @@ export function App() {
         hint: undefined,
         run: () => setSettings("behavior"),
       },
-      {
+      ...(!inPractice() ? [{
         id: "tour",
         label: tr("Welcome tour"),
         group: "Dreamshift",
         hint: undefined,
         run: () => setTour(true),
-      },
+      }] : []),
       // The demo (web/demo.html): the app with sample tasks, answered in the page. Its own page leaves it (⇧⌘L). In a
       // browser it opens in a new tab, so someone can try Dreamshift next to the real tasks; the desktop app has it on its
       // start page and the welcome tour's first screen (its own copy of the page, electron/main.cjs openDemo).
@@ -7893,11 +7894,13 @@ export function App() {
             </SetGroup>
             )}
             <SetGroup title={tr("Help")}>
-              <SetRow label={tr("Welcome tour")}>
-                <Button size="sm" onClick={() => setTour(true)}>
-                  {tr("Start##verb")}
-                </Button>
-              </SetRow>
+              {!inPractice() && (
+                <SetRow label={tr("Welcome tour")}>
+                  <Button size="sm" onClick={() => setTour(true)}>
+                    {tr("Start##verb")}
+                  </Button>
+                </SetRow>
+              )}
               <SetRow label={tr("Privacy policy")}>
                 <Button size="sm" onClick={() => window.open(PRIVACY_URL, "_blank", "noreferrer")} tip={tr("Opens dreamshift.dev in your browser")}>
                   {tr("Open")}
@@ -8652,7 +8655,7 @@ export function App() {
         // Side chats (N): the tab when the task has some, else a new one.
         ...(!phone && !task.channel && !task.incognito && task.status !== "archived" ? [{ id: "chat" as const, keys: "N", run: () => (sideTabs.length ? openTool("chat") : void newSideChat()) }] : []),
       ] as Omit<LauncherItem, "label" | "icon">[]).map((it) => ({ ...it, label: tr(TOOL_LOOK[it.id].label), icon: TOOL_LOOK[it.id].icon }));
-  const searchCtx = { server, mp, electron: inElectron };
+  const searchCtx = { server, mp, electron: inElectron, practice: inPractice() };
   // ⌘K finds settings rows too (web/settingssearch.ts): typed only, below the commands.
   const settingRows = settingsRows(settingsSections, searchCtx, catalogEntries(mp, catalogServices));
   const settingCommands = (q: string): PaletteCommand[] =>
@@ -9516,7 +9519,7 @@ export function App() {
             onSettings={chromeOn.settings}
             onModels={chromeOn.models}
             onShortcuts={chromeOn.shortcuts}
-            onTour={chromeOn.tour}
+            onTour={inPractice() ? undefined : chromeOn.tour}
             onReport={chromeOn.report}
             onSignOut={servers.signOut ? chromeOn.signOut : undefined}
           />

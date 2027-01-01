@@ -57,7 +57,7 @@ const RENAMED: Record<string, string> = {
 const section = (s: string) => (Object.hasOwn(RENAMED, s) ? RENAMED[s] : s);
 const word = /^[A-Za-z0-9_-]+$/;
 
-export function parseRoute(hash: string): Route {
+export function parseRoute(hash: string, practice = false): Route {
   const old = /^#settings=([a-z]+)$/.exec(hash);
   if (old) return { page: "settings", section: section(old[1]) };
   if (!hash.startsWith("#/")) return HOME;
@@ -71,7 +71,7 @@ export function parseRoute(hash: string): Route {
   if (parts.some((p) => p && !word.test(p))) return HOME;
   const [a, b, c] = parts;
   if (a === "settings") return { page: "settings", section: section(b || "general") };
-  if (a === "welcome" && !b) return { page: "welcome" };
+  if (a === "welcome" && !b) return practice ? HOME : { page: "welcome" };
   if ((a === "todos" || a === "issues") && !b) return { page: "todos" };
   if (a === "inbox" && b === "snippets" && !c) return { page: "snippets" };
   if (a === "inbox" && !c) return b ? { page: "inbox", thread: b } : { page: "inbox" };

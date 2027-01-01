@@ -254,7 +254,7 @@ export function Settings({
   const [target, setTarget] = useState<{ find: string; at: number } | null>(null);
   // The catalog's services are found too ("linear"), read once the search has text (catalogstore.ts).
   const services = useCatalogPage(!!q.trim()).entries;
-  const rows = useMemo(() => settingsRows(sections, ctx, catalogEntries(ctx.mp, services)), [sections, ctx.server, ctx.mp, ctx.electron, services]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => settingsRows(sections, ctx, catalogEntries(ctx.mp, services)), [sections, ctx.server, ctx.mp, ctx.electron, ctx.practice, services]); // eslint-disable-line react-hooks/exhaustive-deps
   const hits = useMemo(() => searchSettings(q, rows), [q, rows]);
   useEffect(() => setActive(0), [q]);
   useEffect(() => {
