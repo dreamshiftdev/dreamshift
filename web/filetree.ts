@@ -90,7 +90,7 @@ function unfit(part: string): boolean {
  * a range of lines ("web/App.tsx:120-135", which opens at its first line) or an absolute path inside `cwd`. Returns the
  * path relative to the folder and the line, or null (a command, a URL, a word, a path outside the folder).
  */
-export function chatPath(text: string, cwd: string, opts: { spaces?: boolean } = {}): { path: string; line?: number } | null {
+export function chatPath(text: string, cwd: string, opts: { spaces?: boolean; url?: boolean } = {}): { path: string; line?: number } | null {
   const s = text.trim();
   if (!s || s.length > 300 || (!opts.spaces && /\s/.test(s)) || /[\0\r\n]/.test(s) || /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || s.startsWith("~")) return null;
   const m = /^(.*?)(?::(\d+)(?:-\d+)?)?(?::\d+)?$/.exec(s);
@@ -104,7 +104,7 @@ export function chatPath(text: string, cwd: string, opts: { spaces?: boolean } =
   }
   p = p.replace(/^\.\//, "");
   const parts = p.split("/");
-  if (!p || parts.some((x) => !x || x === "..") || p.startsWith("$") || parts.some(unfit)) return null;
+  if (!p || parts.some((x) => !x || x === "..") || p.startsWith("$") || (!opts.url && parts.some(unfit))) return null;
   // A file name with an extension ("App.tsx", "README.md"), or a known name without one; a bare word stays code.
   const last = parts[parts.length - 1];
   const named = /^[^.].*\.[A-Za-z0-9]{1,10}$/.test(last) || /^\.[A-Za-z0-9][\w.-]*$/.test(last) || /^(Makefile|Dockerfile|LICENSE|README|Procfile|Gemfile)$/.test(last);
@@ -116,7 +116,8 @@ export function chatPath(text: string, cwd: string, opts: { spaces?: boolean } =
 
 /**
  * The relative file path a `file://` link names inside `cwd`. Unlike an inline code path, a file URL may contain
- * spaces (decoded from `%20`) and on Windows looks like `/C:/Users/...`; drive letters compare case-insensitively.
+ * spaces (decoded from `%20`) and punctuation such as brackets, commas and apostrophes, so its parts skip the
+ * inline-code `unfit` check; on Windows it looks like `/C:/Users/...` and drive letters compare case-insensitively.
  */
 export function fileUrlPath(url: string, cwd: string): { path: string } | null {
   let raw: string;
@@ -134,7 +135,7 @@ export function fileUrlPath(url: string, cwd: string): { path: string } | null {
   if (!root) return null;
   const fold = (s: string) => (/^[A-Za-z]:\//.test(s) ? s.toLowerCase() : s);
   if (!fold(p).startsWith(fold(root) + "/")) return null;
-  return chatPath(p.slice(root.length + 1), root, { spaces: true });
+  return chatPath(p.slice(root.length + 1), root, { spaces: true, url: true });
 }
 
 /** The chat asks the app to open a file path of the open task in the local browser (md.tsx → App.tsx, web/chatpath.ts).
