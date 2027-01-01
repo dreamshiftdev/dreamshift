@@ -171,11 +171,26 @@ function GroupsBlock({ data, error, onReload, flash }: { data: IssueList | null;
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState("");
   const done = () => (onReload(), reloadTodos());
-  const save = (g: IssueGroup, f: { name?: string; color?: string; shared?: boolean }) => {
-    const back: typeof f = {};
-    for (const k of Object.keys(f) as (keyof typeof f)[]) (back as Record<string, unknown>)[k] = g[k];
-    return undoable(f.name !== undefined && f.name !== g.name ? tr("Renamed the group “{name}”", { name: g.name }) : tr("Changed the group “{name}”", { name: g.name }), () => api.editIssueGroup(g.id, f), () => api.editIssueGroup(g.id, back).then(done)).then(done, (e: Error) => flash(e.message));
-  };
+  const save = (
+  g: IssueGroup,
+  f: { name?: string; color?: string; shared?: boolean },
+  onFailure?: () => void
+) => {
+  const back: typeof f = {};
+  for (const k of Object.keys(f) as (keyof typeof f)[])
+    (back as Record<string, unknown>)[k] = g[k];
+
+  return undoable(
+    f.name !== undefined && f.name !== g.name
+      ? tr("Renamed the group “{name}”", { name: g.name })
+      : tr("Changed the group “{name}”", { name: g.name }),
+    () => api.editIssueGroup(g.id, f),
+    () => api.editIssueGroup(g.id, back).then(done)
+  ).then(done, (e: Error) => {
+    onFailure?.();
+    flash(e.message);
+  });
+};
   const remove = (g: IssueGroup) =>
     undoable(
       tr("Removed the group “{name}”", { name: g.name }),
@@ -208,8 +223,27 @@ function GroupsBlock({ data, error, onReload, flash }: { data: IssueList | null;
           {open === g.id && (
             <div className="tds-group-edit">
               <SetRow label={tr("Name")}>
-                <Input key={g.name} className="tds-name" data-own-esc defaultValue={g.name} aria-label={tr("Name")} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== g.name && void save(g, { name: e.target.value.trim() })} onKeyDown={(e) => renameKeys(e, g.name)} />
-              </SetRow>
+               <Input
+  key={g.name}
+  className="tds-name"
+  data-own-esc
+  defaultValue={g.name}
+  aria-label={tr("Name")}
+  onBlur={(e) => {
+    const input = e.currentTarget;
+    const name = input.value.trim();
+
+    if (!name || name === g.name) {
+      input.value = g.name;
+      return;
+    }
+
+    void save(g, { name }, () => {
+      input.value = g.name;
+    });
+  }}
+  onKeyDown={(e) => renameKeys(e, g.name)}
+/>
               <SetRow label={tr("Colour")}>
                 <span className="tds-colors" role="radiogroup" aria-label={tr("Colour")}>
                   {GROUP_COLORS.map((c) => (
