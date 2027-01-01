@@ -8,6 +8,8 @@ export const FR_SERVER: Record<string, string> = {
   "Reminder set for {when}, then the agent starts": "Rappel défini pour {when}, puis l’agent démarrera",
   "Reminder for {when} split off": "Rappel pour {when} détaché",
   "Side chat opened": "Discussion parallèle ouverte",
+  "Side chat is the main chat now": "La discussion parallèle est maintenant la principale",
+  "Main chat now, in place of": "Maintenant la discussion principale, à la place de",
   "Split off from": "Détachée de",
   "Split off": "Détaché",
   "Merged into": "Fusionné dans",

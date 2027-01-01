@@ -4,6 +4,7 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 ## Unreleased
 
+- Archiving a chat with open side chats archives only that chat: its oldest side chat becomes the main chat, with the others as its side chats, and opens. Undo puts everything back.
 - After you pick an option on a card, the focus stays at that card's line in the chat, so a screen reader no longer starts again at the top of the page.
 - Connectors: Stop in a chat now also cancels the call that still runs at a local connector reached through the connector gateway; other chats' calls there go on.
 

@@ -2705,8 +2705,19 @@ class Store(app: Application) : AndroidViewModel(app) {
         tasks.value.find { it.id == id && it.sideOf != null }?.let { return archiveSide(it) }
         val t = tasks.value.firstOrNull { it.id == id }
         val note = if (t?.isStandingBot == true) tr("Back in Bots") else if (t?.hasWorkflow == true) tr("Back in Scheduled") else tr("Archived")
-        action(id, "archive") { decided(id, note, undo = t?.let { { undoArchive(it) } }, leave = true) }
+        val undo: (() -> Unit)? = t?.let { { undoArchive(it) } }
+        viewModelScope.launch {
+            var answer: String? = null
+            if (!call { answer = it.action(id, "archive") }) return@launch
+            val side = ChatHistory.promoted(answer) ?: return@launch decided(id, note, undo, leave = true)
+            toast.value = Toast(promotedText(note, side), undo)
+            if (openTask.value == id) open(side.id)
+        }
     }
+
+    /** The toast of an Archive after which a side chat is the main chat (the web's archiveToSide). */
+    private fun promotedText(what: String, side: ChatHistory.Promoted) =
+        tr("{what} · {title} is the main chat now", "what" to what, "title" to UndoText.quote(side.title))
 
     /** Undo of Archive (and of Back to Bots): `t` is the chat from before it. The service's `restore` puts back its
      *  state, its reminder with the follow-up, and a turn that was running goes on, the same call as the web's Undo. */
@@ -3076,11 +3087,15 @@ class Store(app: Application) : AndroidViewModel(app) {
         val until = System.currentTimeMillis() + 3_600_000
         hidden.value = hidden.value + id
         viewModelScope.launch {
-            val ok = call { it.action(id, name, if (name == "remind") mapOf("until" to until) else emptyMap()) }
+            var answer: String? = null
+            val ok = call { answer = it.action(id, name, if (name == "remind") mapOf("until" to until) else emptyMap()) }
             hidden.value = hidden.value - id
             if (!ok) return@launch
             when (name) {
-                "archive" -> toast.value = Toast(if (t.isStandingBot) tr("Back in Bots") else if (t.hasWorkflow) tr("Back in Scheduled") else tr("Archived"), undo = { undoArchive(t) })
+                "archive" -> {
+                    val what = if (t.isStandingBot) tr("Back in Bots") else if (t.hasWorkflow) tr("Back in Scheduled") else tr("Archived")
+                    toast.value = Toast(ChatHistory.promoted(answer)?.let { promotedText(what, it) } ?: what, undo = { undoArchive(t) })
+                }
                 "remind" -> toast.value = reminderToast(tr("Reminder set · back {when}", "when" to RemindTimes.text(until)), t)
                 "unremind" -> toast.value = reminderToast(tr("Reminder removed"), t)
             }

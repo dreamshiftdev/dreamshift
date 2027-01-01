@@ -21,6 +21,15 @@ export function sideChatsOf<T extends SideTask>(main: T, all: readonly T[]): T[]
   return all.filter((x) => x.sideOf === main.id && (x.status !== 'archived' || main.status === 'archived')).sort((a, b) => a.createdAt - b.createdAt);
 }
 
+/** Archive of a main chat: the open side chat that becomes the main chat in its place, the oldest one, of the same
+ *  owner first. Null: nothing to promote. A Bot's side chats go away with it (Back to Bots). The service decides with
+ *  it (`promoteSideChat` in server/routes/tasks.ts) and the web shows the result at once. */
+export function nextMain<T extends SideTask & { bot?: unknown; owner?: string | null }>(main: T, all: readonly T[]): T | null {
+  if (main.sideOf || main.bot) return null;
+  const open = sideChatsOf(main, all).filter((t) => t.status !== 'archived');
+  return open.find((t) => (t.owner ?? null) === (main.owner ?? null)) ?? open[0] ?? null;
+}
+
 /** Count badges in one pass. Archived parents include archived tabs, just like sideChatsOf. */
 export function sideChatCounts(all: readonly SideTask[]) {
   const counts = new Map<string, { open: number; total: number }>();

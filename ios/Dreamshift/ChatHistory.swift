@@ -75,6 +75,13 @@ enum ChatHistory {
     }
     struct Restored: Decodable { let text: String }
     struct Opened: Decodable { let newTaskId: String; let text: String? }
+    /// The answer of Archive: the side chat that is the main chat now (server promoteSideChat). None from a server from
+    /// before it, which puts the side chats away too.
+    struct Promoted: Decodable, Equatable { let id: String; let title: String }
+    private struct Archived: Decodable { let promoted: Promoted? }
+    static func promoted(_ answer: Data?) -> Promoted? {
+        answer.flatMap { try? JSONDecoder().decode(Archived.self, from: $0) }?.promoted
+    }
 }
 
 extension API {

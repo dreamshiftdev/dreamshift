@@ -615,6 +615,7 @@
  "The chat has work in it now. Delete it from its menu.": "In diesem Chat steckt schon Arbeit. Lösche ihn über sein Menü.",
  "The chat is gone already.": "Der Chat ist schon weg.",
  "Opened a side chat": "Nebenchat geöffnet",
+ "{what} · {title} is the main chat now": "{what} · {title} ist jetzt der Hauptchat",
  "Turned off reports to the Dreamshift team": "Berichte an das Dreamshift-Team ausgeschaltet",
  "Turned on reports to the Dreamshift team": "Berichte an das Dreamshift-Team eingeschaltet",
  "{name} on": "{name}: an",

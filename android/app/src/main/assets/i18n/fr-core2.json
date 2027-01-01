@@ -626,6 +626,7 @@
   "The chat has work in it now. Delete it from its menu.": "Cette discussion contient déjà du travail. Supprimez-la depuis son menu.",
   "The chat is gone already.": "La discussion n’est déjà plus là.",
   "Opened a side chat": "Discussion parallèle ouverte",
+  "{what} · {title} is the main chat now": "{what} · {title} est maintenant la discussion principale",
   "Turned off reports to the Dreamshift team": "Rapports à l’équipe Dreamshift désactivés",
   "Turned on reports to the Dreamshift team": "Rapports à l’équipe Dreamshift activés",
   "{name} on": "{name} : activé",

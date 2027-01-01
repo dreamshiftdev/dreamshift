@@ -81,4 +81,14 @@ final class ChatHistoryTests: XCTestCase {
         XCTAssertFalse(ChatHistory.checkpoint(claude, local))
         XCTAssertTrue(ChatHistory.checkpoint(codex, noUuid))
     }
+
+    /// Archive's answer names the side chat that is the main chat now; an older server's names none.
+    @MainActor
+    func testPromotedSideChat() {
+        let side = ChatHistory.promoted(Data(#"{"ok":true,"promoted":{"id":"s1","title":"Side"}}"#.utf8))
+        XCTAssertEqual(side, ChatHistory.Promoted(id: "s1", title: "Side"))
+        XCTAssertNil(ChatHistory.promoted(Data(#"{"ok":true}"#.utf8)))
+        XCTAssertNil(ChatHistory.promoted(nil))
+        XCTAssertEqual(Store.promotedText("X", .init(id: "s1", title: "Side")), tr("{what} · {title} is the main chat now", ["what": "X", "title": "“Side”"]))
+    }
 }

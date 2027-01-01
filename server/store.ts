@@ -814,6 +814,9 @@ export type Undo = {
   split?: { task: string; row: string };
   /** The cards Archive of a scheduled chat or Back to Bots closed: Undo and Restore open them again. Gone once it leaves Archive. */
   cards?: string[];
+  /** The side chat that became the main chat when this one was archived (`promoteSideChat`): only Undo of that archive
+   *  (`restore`) puts it back under this one. Gone once it leaves Archive, by whatever way. */
+  promoted?: string;
 };
 
 /** The task's Undo record with `part` changed (an undefined key removes that part); undefined once nothing is left. */
@@ -885,7 +888,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   } else delete task.archivedAt;
   if (wasArchived && (task.status !== 'archived' || 'remindAt' in patch || wasOwner !== task.owner)) task.undo = undoWith(task, { sideReminder: undefined, stopped: undefined });
   // Not with a second Archive (a double tap): it closes no card and still has to leave the list for Undo.
-  if (wasArchived && task.status !== 'archived') task.undo = undoWith(task, { cards: undefined });
+  if (wasArchived && task.status !== 'archived') task.undo = undoWith(task, { cards: undefined, promoted: undefined });
   if (!task.undo) delete task.undo;
   // Archiving a task with a schedule (or sending a standing Bot Back to Bots) puts its open cards away: the person
   // decided, and an archived workflow or idle Bot with an open card would stay under Needs input (viewOf in push.ts,

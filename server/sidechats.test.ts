@@ -1,5 +1,6 @@
 // Side chats (web/sidechats.ts): a task holds more chats as tabs. The agent opens one with open_side_chat, the person
-// with N; archive puts them away with their main task and unarchive or undo brings them back.
+// with N; archiving the main task makes one of them the main task, and only Undo of it puts that one back. Merge and Back
+// to Bots put them away with their main task (`putAway`), and leaving Archive brings those back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,6 +18,8 @@ const store = await import('./store.ts');
 const { dreamshiftTools, callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 const { fireReminders } = await import('./runner.ts');
+const { archiveSideChats } = await import('./routes/tasks.ts');
+const { getSettings, saveSettings } = await import('./settings.ts');
 
 const newTask = () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
@@ -24,6 +27,13 @@ const newTask = () => {
   return t;
 };
 const sides = (id: string) => store.listTasks().filter((t) => t.sideOf === id);
+const side = async (main: string, title?: string) =>
+  ((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main}/side`, title ? { title } : {})).body as { newTaskId: string }).newTaskId;
+/** A main chat put away with its side chats, as Merge does it (and as Archive did before it promoted one). */
+const putAway = (id: string) => {
+  store.updateTask(id, { status: 'archived', pending: null, remindAt: null });
+  archiveSideChats(store.getTask(id)!);
+};
 
 test('the person opens an empty side chat: same folder, it waits for the first message and knows what it is', async () => {
   const main = newTask();
@@ -84,7 +94,102 @@ test('the agent tool opens a titled side chat in its own task', async () => {
   assert.deepEqual(sides(main.id).map((t) => t.title), ['Phase 5: Test calls']);
 });
 
-test('archive puts the open side chats away with the main task; unarchive brings back only those', async () => {
+test('archive makes the oldest open side chat the main chat, with the others as its side chats', async () => {
+  const main = newTask();
+  const a = await side(main.id, 'first');
+  const b = await side(main.id, 'second');
+  const closed = await side(main.id, 'closed before');
+  store.updateTask(closed, { status: 'archived' });
+  store.updateTask(a, { status: 'working', pending: null });
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  assert.deepEqual(r.body, { ok: true, promoted: { id: a, title: 'first' } });
+  assert.equal(store.getTask(main.id)!.status, 'archived');
+  // It is not stopped: its work goes on.
+  assert.deepEqual([store.getTask(a)!.sideOf, store.getTask(a)!.status], [null, 'working']);
+  assert.deepEqual([store.getTask(b)!.sideOf, store.getTask(b)!.status], [a, 'input']);
+  assert.deepEqual([store.getTask(closed)!.sideOf, store.getTask(closed)!.status], [main.id, 'archived']);
+});
+
+test('archive of a main chat with only closed side chats promotes none', async () => {
+  const main = newTask();
+  const closed = await side(main.id);
+  store.updateTask(closed, { status: 'archived' });
+  assert.deepEqual((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {})).body, { ok: true });
+  assert.equal(store.getTask(closed)!.sideOf, main.id);
+});
+
+test('undo of that archive puts the promoted chat and its side chats back, also one opened or closed since', async () => {
+  const main = newTask();
+  const a = await side(main.id, 'first');
+  const b = await side(main.id, 'second');
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  const c = await side(a, 'opened since');
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${b}/archive`, {});
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input', pending: 'done' });
+  assert.deepEqual([a, b, c].map((id) => store.getTask(id)!.sideOf), [main.id, main.id, main.id]);
+  assert.deepEqual([a, b, c].map((id) => store.getTask(id)!.status), ['input', 'archived', 'input']);
+  assert.equal(store.getTask(main.id)!.undo?.promoted, undefined);
+});
+
+test('unarchive brings the old main chat back alone, and a later undo does not take the promoted chat', async () => {
+  const main = newTask();
+  const a = await side(main.id, 'first');
+  const b = await side(main.id, 'second');
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/unarchive`, {});
+  assert.equal(store.getTask(main.id)!.status, 'input');
+  assert.deepEqual([store.getTask(a)!.sideOf, store.getTask(b)!.sideOf], [null, a]);
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input' });
+  assert.equal(store.getTask(a)!.sideOf, null);
+});
+
+test('two archives in a row: undo in order puts both back; undo of the first alone leaves the rest', async () => {
+  const chain = async () => {
+    const main = newTask();
+    const a = await side(main.id, 'first');
+    const b = await side(main.id, 'second');
+    await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+    await callApi(LOCAL_CTX, 'POST', `/api/tasks/${a}/archive`, {});
+    assert.deepEqual([store.getTask(a)!.status, store.getTask(b)!.sideOf], ['archived', null]);
+    return { main: main.id, a, b };
+  };
+  const undo = (id: string) => callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/restore`, { status: 'input' });
+  const x = await chain();
+  await undo(x.a);
+  await undo(x.main);
+  assert.deepEqual([store.getTask(x.a)!.sideOf, store.getTask(x.b)!.sideOf], [x.main, x.main]);
+  const y = await chain();
+  await undo(y.main);
+  assert.deepEqual([store.getTask(y.main)!.status, store.getTask(y.a)!.status, store.getTask(y.b)!.sideOf], ['input', 'archived', null]);
+});
+
+test('undo leaves a promoted chat that was moved under another chat or deleted since', async () => {
+  const other = newTask();
+  const main = newTask();
+  const a = await side(main.id);
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  store.updateTask(a, { sideOf: other.id });
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input' })).status, 200);
+  assert.equal(store.getTask(a)!.sideOf, other.id);
+  const gone = await side(main.id);
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  store.deleteTask(gone);
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input' })).status, 200);
+});
+
+test("the promoted chat shows in the old main chat's project; undo takes it out again", async () => {
+  const main = newTask();
+  const a = await side(main.id);
+  const { sidebar } = getSettings();
+  saveSettings({ sidebar: { ...sidebar, projects: [...sidebar.projects, { id: 'p1', name: 'P' } as never], taskProjects: { ...sidebar.taskProjects, [main.id]: 'p1' } } });
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  assert.equal(getSettings().sidebar.taskProjects[a], 'p1');
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input' });
+  assert.deepEqual([getSettings().sidebar.taskProjects[a], getSettings().sidebar.taskProjects[main.id]], [undefined, 'p1']);
+});
+
+test('side chats put away with their main task come back with it; one closed before does not', async () => {
   const main = newTask();
   const kept = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'kept' });
   const keptId = (kept.body as { newTaskId: string }).newTaskId;
@@ -94,17 +199,17 @@ test('archive puts the open side chats away with the main task; unarchive brings
   const earlyId = (early.body as { newTaskId: string }).newTaskId;
   store.updateTask(earlyId, { status: 'archived' });
   store.updateTask(earlyId, { archivedAt: Date.now() - 60_000 });
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  putAway(main.id);
   assert.ok(sides(main.id).every((t) => t.status === 'archived'));
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/unarchive`, {});
   assert.deepEqual(sides(main.id).filter((t) => t.status !== 'archived').map((t) => t.title), ['kept']);
   assert.equal(store.getTask(keptId)?.remindAt, until);
 });
 
-test('undo of an archive (restore) brings the side chats back too', async () => {
+test('undo (restore) brings side chats put away with their main task back too', async () => {
   const main = newTask();
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 's' });
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  putAway(main.id);
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input', pending: 'done' });
   assert.equal(sides(main.id)[0].status, 'input');
 });
@@ -113,7 +218,7 @@ test('a side chat at work when its main chat was archived comes back Stopped, wi
   const main = newTask();
   const side = store.createTask({ prompt: 's', cwd: dir, model: 'opus', sideOf: main.id });
   assert.equal(side.status, 'working');
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  putAway(main.id);
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input', pending: 'done' });
   assert.deepEqual([store.getTask(side.id)!.status, store.getTask(side.id)!.pending], ['input', 'stopped']);
 });
@@ -126,7 +231,7 @@ test('undo restores a side chat reminder and delivers its follow-up once', async
   const followUp = { reply: 'Check the deployment', askId: 'ask-42', by: 'bob' };
   store.updateTask(id, { remindAt: until, remindThen: followUp });
 
-  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {})).status, 200);
+  putAway(main.id);
   assert.equal(store.getTask(id)?.remindAt, null);
   assert.equal(store.getTask(id)?.remindThen, undefined);
   assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input', pending: 'done' })).status, 200);
@@ -147,7 +252,7 @@ test('undo leaves a side chat follow-up canceled if it came due in Archive', asy
   const id = (opened.body as { newTaskId: string }).newTaskId;
   const until = Date.now() + 3_600_000;
   store.updateTask(id, { remindAt: until, remindThen: { reply: 'Check the deployment' } });
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  putAway(main.id);
 
   t.mock.method(Date, 'now', () => until + 1);
   assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input' })).status, 200);
@@ -165,7 +270,7 @@ test('a reply that reopens an archived main task brings its side chats back, not
   const earlyId = (early.body as { newTaskId: string }).newTaskId;
   store.updateTask(earlyId, { status: 'archived' });
   store.updateTask(earlyId, { archivedAt: Date.now() - 60_000 });
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  putAway(main.id);
   assert.ok(sides(main.id).every((t) => t.status === 'archived'));
   const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/reply`, { text: 'one more thing' });
   assert.equal(r.status, 200);
@@ -173,7 +278,7 @@ test('a reply that reopens an archived main task brings its side chats back, not
   assert.deepEqual(sides(main.id).filter((t) => t.status !== 'archived').map((t) => t.title), ['kept']);
   assert.equal(store.getTask(keptId)?.remindAt, null);
   // Archiving the main task again takes the returned side chat along once more.
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
+  putAway(main.id);
   assert.ok(sides(main.id).every((t) => t.status === 'archived'));
 });
 
