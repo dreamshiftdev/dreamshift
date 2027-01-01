@@ -72,3 +72,7 @@ test('with a header only the header counts and none there is one column; the pre
   assert.equal(sep('just one line'), ',');
   assert.equal(headerSep('just one line'), null);
 });
+
+test('a quoted single-column header preserves semicolons in task titles (#9247)', () => {
+  assert.deepEqual(parseCsv('"Title"\nCall Anna; ask Friday\n'), [['Title'], ['Call Anna; ask Friday']]);
+});
