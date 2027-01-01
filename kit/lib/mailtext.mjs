@@ -1,6 +1,6 @@
 // Mail text as a person reads it, pure and without imports: the inbox sync stores mail this way (inboxsync.mjs) and
 // the app cleans what was stored before and what other sources post with the same rules (web/inbox-rules.ts readable).
-// decodeEntities is also the server's XML decoder (server/officezip.ts, pwimport.ts, keepassxc.ts). The phone apps run
+// decodeEntities is also the server's XML decoder (server/officezip.ts, server/keepass.ts). The phone apps run
 // the same rules (MailText.swift, MailText.kt) on the same cases (web/mailtext.cases.json).
 
 // The names of U+00A0 to U+00FF (HTML's Latin-1 set) in their order: the letters of Spanish, Portuguese, French, …

@@ -2,6 +2,7 @@
 paths:
   - "server/pwstore.ts"
   - "server/pwimport.ts"
+  - "server/keepass.ts"
   - "server/pwsplit.ts"
   - "server/csvsep.ts"
   - "server/routes/passwords.ts"
@@ -37,7 +38,7 @@ Import of app logins (`okUrl` in `server/pwimport.ts`): Google Password Manager'
 
 What an import leaves out is always a warning, in `preview` and `import`: `skip` on `Out` (a skipped item, the other files of a Dashlane zip, 1Password documents), `lack` (an item that came in without a part: a passkey, attached files, websites over `MAX_URLS`, notes over `MAX_NOTES`), and the items over `MAX_ITEMS`, all through the one notes map in `server/pwimport.ts`. `deleteAfter` in `server/routes/passwords.ts` trashes the export only without a warning (one rule for every format, no per-format checks), and the computer import says to keep the file then. The apps show the warnings in the preview (web, iPhone, Android). Tests in `server/passwordsroute.test.ts` and `server/pwimport.test.ts`.
 
-KeePass additional websites (`KEEPASS_MORE_URLS`, `server/pwimport.ts`): the XML import reads the same extra URL strings as `server/keepassxc.ts` reads from a connected database. Test in `server/pwimport.test.ts`.
+KeePass XML (`server/keepass.ts`, shared by `server/pwimport.ts` and `server/keepassxc.ts`): one reader for XML exports and connected databases (entries, additional websites `KEEPASS_MORE_URLS`, TOTP, recycle bin and history skipped). Field references (`{REF:...}`) resolve only within the imported or scoped entries, keeping protected fields out of clear or unprotected fields; unresolved references and references in `keepassxc-csv` are kept out of credentials and reported as a warning. Tests in `server/pwimport.test.ts` and `server/pwmanagers.test.ts`.
 
 Import of the other fields (`extra` on `Raw`, joined once in `finish`, `server/pwimport.ts`): every field of an item that has no place of its own, hidden or plain (Bitwarden JSON custom fields and the CSV `fields` column, KeePass XML strings outside the known keys, Proton Pass JSON text and hidden extra fields and a card's PIN, NordPass CSV `custom_fields`, Enpass JSON fields not used, 1PUX section fields, Keeper CSV custom pairs, the generic CSV's other columns) goes into the item's notes as a `name: value` line after its own notes, each once, never a copy of the username or password; an empty name reads `Field`. Other usernames of a login belong in it too, never in a second list. One list for all of them, never a second one. Test in `server/pwimport.test.ts`.
 - Split suggestions (`classifyItem` in `server/pwsplit.ts`): banks by their domain (a list, plus banking groups whose members have their own domain, `BANKING_GROUPS`), title and folder words only in English. A bank of another language goes into the domain list, never into the word list. Test: `server/pwsplit.test.ts`.
