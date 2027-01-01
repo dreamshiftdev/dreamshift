@@ -37,3 +37,21 @@ test('a name that is not defined fails the check; a type tsc only guesses or a p
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('works when the repo path contains spaces', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'js names test-'));
+  const scriptsDir = path.join(root, 'scripts');
+  const dir = path.join(root, 'proj');
+  fs.mkdirSync(scriptsDir);
+  fs.mkdirSync(dir);
+  try {
+    fs.copyFileSync(SCRIPT, path.join(scriptsDir, 'js-names.mjs'));
+    fs.symlinkSync(path.join(import.meta.dirname, '..', 'node_modules'), path.join(root, 'node_modules'), 'junction');
+    fs.writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions: { allowJs: true, checkJs: true, noEmit: true, module: 'NodeNext', moduleResolution: 'NodeNext', types: [] }, include: ['*.mjs'] }));
+    fs.writeFileSync(path.join(dir, 'ok.mjs'), 'export const x = 1;\n');
+    const run = spawnSync(process.execPath, [path.join(scriptsDir, 'js-names.mjs'), path.join(dir, 'tsconfig.json')], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
