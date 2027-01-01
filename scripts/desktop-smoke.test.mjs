@@ -251,3 +251,70 @@ test('personDownload: the Dreamshift-named download the website links, next to t
   assert.deepEqual(personDownload('darwin', 'x64'), { old: 'Taskdesk-x64.dmg', name: 'Dreamshift-x64.dmg' });
   assert.equal(personDownload('freebsd', 'x64'), null);
 });
+
+function resolveAttempt(t, jobs, workflow = 'Promote') {
+  const dir = mkdtempSync(join(tmpdir(), 'desktop-attempt-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const release = (tag, build) => makeRelease(tag, '', LINUX_X64, { body: `<!-- desktop: desktop-v0.6.${build} -->` });
+  const releases = [
+    release('v0.6.5-beta.1', 437), release('v0.6.4', 407), release('v0.6.4-beta.2', 407),
+    release('v0.6.4-beta.1', 391), release('v0.6.3', 384), makeRelease('desktop-v0.6.407', '', LINUX_X64),
+  ];
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh
+case "$2" in
+  repos/org/repo/actions/runs/42/attempts/2/jobs*) echo "$JOBS" ;;
+  */releases*) echo '${JSON.stringify(releases)}' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+  const env = {
+    PATH: dir, GITHUB_EVENT_NAME: 'workflow_run', TD_SMOKE_SOURCE: workflow,
+    TD_PROMOTE_RUN: '42', TD_PROMOTE_ATTEMPT: '2', JOBS: JSON.stringify({ jobs, total_count: jobs.length }),
+  };
+  const script = fileURLToPath(new URL('./desktop-smoke.mjs', import.meta.url));
+  const args = [script, '--resolve-only', '--repo', 'org/repo', '--platform', 'linux', '--arch', 'x64'];
+  return JSON.parse(execFileSync(process.execPath, args, { env, encoding: 'utf8', stdio: 'pipe' }));
+}
+
+test('skip a Promote plan only when Desktop app was explicitly skipped (#9277)', { skip: process.platform === 'win32' }, (t) => {
+  const plan = { name: 'Plan', conclusion: 'success' };
+  const skipped = { name: 'Desktop app', conclusion: 'skipped' };
+  assert.deepEqual(resolveAttempt(t, [plan, skipped]), { skip: true });
+  assert.throws(() => resolveAttempt(t, [plan]), /Promote run 42 attempt 2.*Desktop app/);
+  assert.throws(() => resolveAttempt(t, [{ ...skipped, name: 'Renamed' }]), /Desktop app/);
+});
+
+test('pin the published release and its channel despite a newer beta and a bridge (#9278)', { skip: process.platform === 'win32' }, (t) => {
+  const pick = (name, workflow) => {
+    const { channel, target, previous } = resolveAttempt(t, [{ name, conclusion: 'success' }], workflow);
+    return [channel, target.tag, previous.tag];
+  };
+  assert.deepEqual(pick('Desktop app / Put desktop-v0.6.407 on stable'), ['stable', 'v0.6.4', 'v0.6.3']);
+  assert.deepEqual(pick('Put desktop-v0.6.407 on beta', 'Desktop channel'), ['beta', 'v0.6.4-beta.2', 'v0.6.4-beta.1']);
+});
+
+test('a missing, renamed or conflicting publication job fails before selecting a release', { skip: process.platform === 'win32' }, (t) => {
+  const put = { name: 'Put desktop-v0.6.407 on stable', conclusion: 'success' };
+  const nested = { ...put, name: 'Desktop app / ' + put.name };
+  assert.throws(() => resolveAttempt(t, [put]), /Promote run 42 attempt 2.*Desktop app/);
+  assert.throws(() => resolveAttempt(t, [nested], 'Desktop channel'), /Desktop channel run 42 attempt 2.*Put/);
+  assert.throws(() => resolveAttempt(t, [{ ...put, name: 'Publish stable' }], 'Desktop channel'), /Put/);
+  assert.throws(() => resolveAttempt(t, [nested, nested]), /found 2/);
+  assert.throws(() => resolveAttempt(t, [nested, { name: 'Desktop app', conclusion: 'skipped' }]), /found 2/);
+});
+
+test('a publication must still carry the recorded build and exact tag', { skip: process.platform === 'win32' }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'desktop-publication-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const build = 'desktop-v0.6.407';
+  const releases = ['v0.6.4', 'v0.6.5'].map((tag) => makeRelease(tag, '', LINUX_X64, { body: `<!-- desktop: ${build} -->` }));
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh\necho '${JSON.stringify(releases)}'\n`, { mode: 0o755 });
+  const script = fileURLToPath(new URL('./desktop-smoke.mjs', import.meta.url));
+  const resolve = (tag, expected) => JSON.parse(execFileSync(process.execPath, [
+    script, '--resolve-only', '--platform', 'linux', '--arch', 'x64',
+    '--channel', 'stable', '--tag', tag, '--expect-build', expected,
+  ], { env: { PATH: dir }, stdio: 'pipe', encoding: 'utf8' }));
+  assert.equal(resolve('v0.6.4', build).target.tag, 'v0.6.4');
+  assert.throws(() => resolve('v0.6.4', 'desktop-v0.6.408'), /Expected desktop-v0.6.408/);
+  assert.throws(() => resolve(build, build), /Expected desktop-v0.6.407/);
+});

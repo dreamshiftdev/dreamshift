@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import {
   EDGE_TAG,
   parsePointerTag,
+  parseReleaseInfo,
   parseSmokeOutput,
   personDownload,
   releaseArch,
@@ -282,20 +283,67 @@ async function runLinux({ target, previous, serverUrl, workDir }) {
   }
 }
 
+// Scope the lookup to the triggering attempt, including reruns of Promote.
+function publication() {
+  if (!RESOLVE_ONLY || process.env.GITHUB_EVENT_NAME !== 'workflow_run') return null;
+  const { TD_SMOKE_SOURCE: source, TD_PROMOTE_RUN: id, TD_PROMOTE_ATTEMPT: attempt } = process.env;
+  const standalone = source === 'Desktop channel';
+  if ((!standalone && source !== 'Promote') || !id || !attempt) throw new Error('Missing or unknown desktop workflow run');
+  const context = `${source} run ${id} attempt ${attempt}`;
+  const { jobs, total_count } = ghJson(`repos/${REPO}/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100`);
+  if (!Array.isArray(jobs) || jobs.length !== total_count) throw new Error(`${context}: incomplete job list`);
+
+  // Promote wraps the reusable workflow's job name. Only the explicit skipped job means no publication.
+  const prefix = standalone ? '' : 'Desktop app / ';
+  const matches = [];
+  for (const { name, conclusion } of jobs) {
+    if (!standalone && name === 'Desktop app' && conclusion === 'skipped') matches.push({ skip: true });
+    if (conclusion !== 'success' || !name?.startsWith(prefix)) continue;
+    const put = /^Put (desktop-v\d+\.\d+\.\d+) on (beta|stable)$/.exec(name.slice(prefix.length));
+    if (put) matches.push({ build: put[1], channel: put[2], standalone });
+  }
+  if (matches.length !== 1) {
+    const skip = standalone ? '' : ' or a skipped "Desktop app"';
+    throw new Error(`${context}: expected one successful "${prefix}Put desktop-vX.Y.Z on beta|stable"${skip}, found ${matches.length}. Check upstream job names.`);
+  }
+  return matches[0];
+}
+
+function publishedTag(releases, { build, channel, standalone }) {
+  // A stable release and its source beta share a build. Its bridge also has that build.
+  const matches = releases.map(parseReleaseInfo).filter((r) => r?.kind === channel && `desktop-v${r.technical}` === build);
+  if (matches.length === 1) return matches[0].tag;
+  // Desktop channel can still put a legacy build on a channel without a service release.
+  if (standalone && !matches.length && releases.some((r) => r.tag_name === build)) return build;
+  throw new Error(`Expected one ${channel} release for ${build}`);
+}
+
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-desktop-smoke-'));
 let server = null;
 try {
+  const published = publication();
+  if (published?.skip) {
+    console.log(JSON.stringify(published));
+    fs.rmSync(workDir, { recursive: true, force: true });
+    process.exit(0);
+  }
   const releases = listReleases();
-  const pointerTag = EXPLICIT_TAG ? '' : resolvePointerTag(CHANNEL);
+  const channel = published?.channel ?? CHANNEL;
+  const targetTag = published ? publishedTag(releases, published) : EXPLICIT_TAG;
+  const pointerTag = targetTag ? '' : resolvePointerTag(channel);
   const { target, previous } = selectReleasePair(releases, {
     platform: PLATFORM,
     arch: NODE_ARCH,
-    channel: CHANNEL,
-    targetTag: EXPLICIT_TAG,
+    channel,
+    targetTag,
     pointerTag,
   });
+  const expected = flag('--expect-build');
+  if (expected && (target.tag !== EXPLICIT_TAG || `desktop-v${target.technical}` !== expected)) {
+    throw new Error(`Expected ${expected} on ${EXPLICIT_TAG}, found desktop-v${target.technical} on ${target.tag}`);
+  }
   if (RESOLVE_ONLY) {
-    console.log(JSON.stringify({ target, previous }));
+    console.log(JSON.stringify({ target, previous, ...(published && { channel }) }));
     fs.rmSync(workDir, { recursive: true, force: true });
     process.exit(0);
   }
