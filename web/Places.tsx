@@ -1,7 +1,7 @@
 // Places: where an agent runs. This computer, another machine over SSH (same account, connectors and logins), or Auto (⇧P).
 // A Dreamshift server is not a place: a computer joins it with its invite link (electron/connect.cjs, docs/deploy.md).
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ariaKeys, numberKey } from "./keys.ts";
+import { ariaKeys, numberKey, plainKey } from "./keys.ts";
 import { record } from './undo.ts';
 import { useAfterUndo } from './useAfterUndo.ts';
 import { placeSaveBody } from './envmap.ts';
@@ -255,9 +255,9 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
           else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
           else if (e.key === 'Enter' && p && !ownEnter(e.nativeEvent)) void pick(p);
           else if (n && list[n - 1]) void pick(list[n - 1]);
-          else if (e.key.toLowerCase() === 'a' && admin) setAdding(true);
-          else if (e.key.toLowerCase() === 'd' && p && !p.mac && task && admin) void makeDefault(p);
-          else if (e.key.toLowerCase() === 'r') void reload(true);
+          else if (plainKey(e) && e.key.toLowerCase() === 'a' && admin) setAdding(true);
+          else if (plainKey(e) && e.key.toLowerCase() === 'd' && p && !p.mac && task && admin) void makeDefault(p);
+          else if (plainKey(e) && e.key.toLowerCase() === 'r') void reload(true);
           else return;
           e.preventDefault();
         }}

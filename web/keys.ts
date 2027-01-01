@@ -12,6 +12,9 @@ const IS_MAC = isMacLike();
 /** ⌘ on the Mac, Ctrl elsewhere: the key that holds an app shortcut (⌘K / Ctrl+K). */
 export const modKey = (e: { metaKey: boolean; ctrlKey: boolean }, mac = IS_MAC) => (mac ? e.metaKey : e.ctrlKey);
 
+/** No Ctrl, ⌘ or Alt held: plain-key shortcuts leave combinations like Ctrl+D, Ctrl+A and Ctrl+R to the browser. */
+export const plainKey = (e: { metaKey: boolean; ctrlKey: boolean; altKey: boolean }) => !e.metaKey && !e.ctrlKey && !e.altKey;
+
 /** `modKey` without the other one: ⌘ but not ⌃ on the Mac, Ctrl but not ⊞ elsewhere. For a shortcut whose key the
  *  system also uses with both held: ⌃⌘F is the Mac's Enter Full Screen (the item macOS adds to the desktop app's menu),
  *  which only gets the key when the page leaves it alone; Ctrl+F alone is forward one character in a Mac text field. */

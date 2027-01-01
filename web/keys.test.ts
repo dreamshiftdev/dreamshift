@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { altGrText, ariaKeys, isMacLike, isPanelKey, keyText, modKey, numberKey, onlyModKey } from "./keys.ts";
+import { altGrText, ariaKeys, isMacLike, isPanelKey, keyText, modKey, numberKey, onlyModKey, plainKey } from "./keys.ts";
 import { eventInit, parseStep } from "./keymap.ts";
 
 test("keyText: Mac symbols read the Windows way, the Mac keeps them", () => {
@@ -32,6 +32,14 @@ test("modKey: ⌘ on the Mac, Ctrl elsewhere", () => {
   assert.equal(modKey({ metaKey: false, ctrlKey: true }, true), false);
   assert.equal(modKey({ metaKey: false, ctrlKey: true }, false), true);
   assert.equal(modKey({ metaKey: true, ctrlKey: false }, false), false);
+});
+
+test("plainKey: Ctrl, Cmd and Alt combinations stay with the browser (Ctrl+D, Ctrl+A, Ctrl+R)", () => {
+  const k = (m: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) => ({ metaKey: false, ctrlKey: false, altKey: false, ...m });
+  assert.equal(plainKey(k()), true);
+  assert.equal(plainKey(k({ ctrlKey: true })), false);
+  assert.equal(plainKey(k({ metaKey: true })), false);
+  assert.equal(plainKey(k({ altKey: true })), false);
 });
 
 test("numberKey: the digit typed, or the key's position on a layout that types digits with Shift", () => {
