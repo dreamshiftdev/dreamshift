@@ -184,6 +184,7 @@ test('promptFirstLine strips [image #n] chips and skips image-only lines', () =>
   assert.equal(promptFirstLine('[image\u00A0#1]\n\nFix the bug'), 'Fix the bug');
   assert.equal(promptFirstLine('Check [image #1] here'), 'Check here');
   assert.equal(promptFirstLine('[image #1]'), '');
+  assert.equal(promptFirstLine('```ts\nconst a = 1;\n```'), 'const a = 1;');
 });
 
 test('stripRefs takes the image labels out of a text and tidies it', () => {

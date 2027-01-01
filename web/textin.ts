@@ -80,3 +80,7 @@ export function slashDraft(draft: string): string | null {
   if (lead === "/" || ((lead === "・" || sign === "、") && /^[!-~]*$/.test(name))) return `/${name}${draft.slice(head.length)}`;
   return null;
 }
+
+/** A trimmed line that only opens or closes a code block ("```", "```ts", "~~~"): a chat is never named after it
+ *  (server/firsttitle.ts promptTitle, web/imagerefs.ts promptFirstLine). */
+export const isFence = (line: string) => /^(?:`{3,}[^`]*|~{3,}.*)$/.test(line);
