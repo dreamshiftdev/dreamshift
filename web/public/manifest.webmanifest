@@ -6,5 +6,5 @@
   "display": "standalone",
   "background_color": "#fafaf8",
   "theme_color": "#1c1917",
-  "icons": [{ "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+  "icons": [{ "src": "/brand/dreamshift-icon-square.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
 }
