@@ -15,6 +15,8 @@ export const DE_SERVER: Record<string, string> = {
   'Reminder set for {when}, then the agent starts': 'Erinnerung für {when} gesetzt, danach startet der Agent',
   'Reminder for {when} split off': 'Erinnerung für {when} abgetrennt',
   'Side chat opened': 'Nebenchat geöffnet',
+  'Side chat is the main chat now': 'Nebenchat ist jetzt der Hauptchat',
+  'Main chat now, in place of': 'Jetzt der Hauptchat, anstelle von',
   'Split off from': 'Abgetrennt von',
   'Split off': 'Abgetrennt:',
   'Merged into': 'Zusammengeführt in',

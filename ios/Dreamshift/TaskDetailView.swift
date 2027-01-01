@@ -2786,6 +2786,19 @@ struct TaskChat: View {
         // Undo needs the chat's state from before; without it (not loaded yet) the archive goes out without an Undo.
         let undo: (() -> Void)? = task.map { t in { Task { await s.undoArchive(t) } } }
         Haptics.decide()
+        if task?.isStandingBot != true, s.tasks.contains(where: { $0.sideOf == id && $0.status != "archived" }) {
+            // The answer names the side chat that is the main chat now: that one opens in its place.
+            let current = s.pairing
+            Task {
+                var answer: Data?
+                guard await s.run(id, "archive", answer: { answer = $0 }), current == s.pairing else { return }
+                let side = ChatHistory.promoted(answer)
+                s.show(side.map { Store.promotedText(note, $0) } ?? note, undo: undo, reopen: id, icon: "archivebox")
+                guard s.shownChat == id else { return }
+                if let side { openTask(side.id) } else { close() }
+            }
+            return
+        }
         Task { await s.run(id, "archive") }
         if next != nil {
             decided(note, undo: undo)

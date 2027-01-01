@@ -195,6 +195,7 @@
   "Sign in again": "Iniciar sesión de nuevo",
   "Switch account": "Cambiar de cuenta",
   "{what} · Nothing else needs you": "{what} · Nada más te necesita",
+  "{what} · {title} is the main chat now": "{what} · {title} es ahora el chat principal",
   "Approved · runs on your computer": "Aprobado · se ejecuta en tu ordenador",
   "Running {where}": "Ejecutándose {where}",
   "Typed text, sent with the voice reply": "Texto escrito, enviado con la respuesta de voz",

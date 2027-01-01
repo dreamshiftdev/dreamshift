@@ -302,6 +302,8 @@
   "Setting up your server": "Configuration de votre serveur",
   "Setup on {place}: {error}": "Configuration sur {place} : {error}",
   "Side chat opened": "Discussion parallèle ouverte",
+  "Side chat is the main chat now": "La discussion parallèle est maintenant la principale",
+  "Main chat now, in place of": "Maintenant la discussion principale, à la place de",
   "Sign in again: no linked device opens its sign-in": "Reconnectez-vous : aucun appareil associé n’ouvre sa connexion",
   "Sign in to {name}": "Se connecter à {name}",
   "Sign in with ChatGPT": "Se connecter avec ChatGPT",

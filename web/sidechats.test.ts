@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { forLists, linkTarget, mainOf, readSidePicks, rollUp, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide, type SideTask } from './sidechats.ts';
+import { forLists, linkTarget, mainOf, nextMain, readSidePicks, rollUp, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide, type SideTask } from './sidechats.ts';
 import { viewOf } from './view.ts';
 
 const t = (id: string, more: Partial<SideTask> = {}): SideTask => ({ id, createdAt: 0, status: 'input', busy: false, pending: null, ...more });
@@ -114,4 +114,17 @@ test('badge counts match the tabs for open, archived and unrelated tasks', () =>
     ...['m', 'a'].flatMap(sideOf => [t(sideOf + '1', { sideOf }), t(sideOf + '2', { sideOf, status: 'archived' })])];
   const count = sideChatCounts(all);
   for (const main of all) assert.equal(count(main), sideChatsOf(main, all).length);
+});
+
+test('archiving a main chat: its oldest open side chat takes its place, of the same owner first; a Bot\'s never', () => {
+  const main = { ...t('m'), owner: 'alice' };
+  const side = (id: string, createdAt: number, more: object = {}) => ({ ...t(id, { sideOf: 'm', createdAt }), owner: 'alice', ...more });
+  const closed = side('closed', 1, { status: 'archived' });
+  const bobs = side('bobs', 2, { owner: 'bob' });
+  const sides = [side('new', 4), side('old', 3), bobs, closed];
+  assert.equal(nextMain(main, [main, ...sides])?.id, 'old');
+  assert.equal(nextMain(main, [main, bobs, closed])?.id, 'bobs');
+  assert.equal(nextMain(main, [main, closed]), null);
+  assert.equal(nextMain({ ...main, bot: {} }, [main, ...sides]), null);
+  assert.equal(nextMain(sides[0], [main, ...sides]), null);
 });

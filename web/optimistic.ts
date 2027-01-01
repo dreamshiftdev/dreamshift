@@ -10,7 +10,7 @@ import { isMultiplayer, myId } from "./team.ts";
 import { isLost, settle, type PendingMsg, type SendState } from "./unsent.ts";
 import { AUTO_RESEND_MS, newerWent, overtakenBy, reachesBack, resendNow, stillKept, type OrderMsg } from "./outbox.ts";
 
-export type TaskPatch = Partial<Pick<Task, "status" | "pending" | "remindAt" | "remindThen" | "busy" | "title" | "workflow" | "archivedAt" | "bot">>;
+export type TaskPatch = Partial<Pick<Task, "status" | "pending" | "remindAt" | "remindThen" | "busy" | "title" | "workflow" | "archivedAt" | "bot" | "sideOf">>;
 type Local = { patch: TaskPatch; at: number; seq: number };
 
 const KEEP_MS = 15_000;
@@ -69,6 +69,7 @@ function shows(t: Task | undefined, p: TaskPatch): boolean {
   if (p.pending !== undefined && t.pending !== p.pending) return false;
   if (p.remindAt !== undefined && (t.remindAt ?? null) !== (p.remindAt ?? null)) return false;
   if (p.title !== undefined && t.title !== p.title) return false;
+  if (p.sideOf !== undefined && (t.sideOf ?? null) !== (p.sideOf ?? null)) return false;
   if (p.workflow !== undefined && !!t.workflow?.jobs.length !== !!p.workflow?.jobs.length) return false;
   return true;
 }

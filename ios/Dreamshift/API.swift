@@ -2547,8 +2547,9 @@ struct API {
         return try JSONDecoder().decode(BotTrackingPreview.self, from: data)
     }
 
-    func action(_ id: String, _ name: String, body: [String: Any] = [:]) async throws {
-        _ = try await send("/api/tasks/\(id)/\(name)", method: "POST", body: body)
+    @discardableResult
+    func action(_ id: String, _ name: String, body: [String: Any] = [:]) async throws -> Data {
+        try await send("/api/tasks/\(id)/\(name)", method: "POST", body: body)
     }
 
     /// A file path tapped in the chat (ChatPath, web/chatpath.ts): the server checks it and serves it in the local

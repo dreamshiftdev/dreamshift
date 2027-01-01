@@ -8,6 +8,8 @@ export const ES_SERVER: Record<string, string> = {
   "Reminder set for {when}, then the agent starts": "Recordatorio fijado para {when}, luego el agente empieza",
   "Reminder for {when} split off": "Recordatorio para {when} separado",
   "Side chat opened": "Chat lateral abierto",
+  "Side chat is the main chat now": "El chat lateral es ahora el chat principal",
+  "Main chat now, in place of": "Ahora el chat principal, en lugar de",
   "Split off from": "Separado de",
   "Split off": "Separado",
   "Merged into": "Fusionado en",

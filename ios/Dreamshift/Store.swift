@@ -1590,11 +1590,18 @@ final class Store: ObservableObject {
     /// Archive (and Back to Bots, To Scheduled) from the list, a row's swipe and menu: the toast says so, with Undo, as
     /// Android's `listAction`. `t` is the chat from before it. Undo stays in the list, it does not open the chat.
     func archive(_ t: TaskItem) async {
-        guard await run(t.id, "archive") else { return }
-        let what = t.isStandingBot ? tr("Back in Bots") : t.isWorkflow ? tr("Back in Scheduled") : tr("Archived")
+        var answer: Data?
+        guard await run(t.id, "archive", answer: { answer = $0 }) else { return }
+        let done = t.isStandingBot ? tr("Back in Bots") : t.isWorkflow ? tr("Back in Scheduled") : tr("Archived")
+        let what = ChatHistory.promoted(answer).map { Self.promotedText(done, $0) } ?? done
         undoable(what, icon: "archivebox", gone: tr("The chat is gone already.")) { [weak self] in
             try await self?.perform(t.id, "restore", body: Self.archiveBack(t))
         }
+    }
+
+    /// The toast of an Archive after which a side chat is the main chat (the web's archiveToSide).
+    static func promotedText(_ what: String, _ side: ChatHistory.Promoted) -> String {
+        tr("{what} · {title} is the main chat now", ["what": what, "title": UndoText.quote(side.title)])
     }
 
     /// Unremind (the list's swipe and menu, the chat's clock and H): the chat is back at once, with Undo. `t` is the
@@ -1641,12 +1648,13 @@ final class Store: ObservableObject {
 
     /// Runs a task action: the result shows at once, the Mac gets it in the background.
     /// false: the call did not go through (the caller puts back what it took, e.g. the reply box's text).
+    /// `answer` gets the server's answer.
     @discardableResult
-    func run(_ id: String, _ action: String, body: [String: Any] = [:], patch: TaskPatch? = nil) async -> Bool {
+    func run(_ id: String, _ action: String, body: [String: Any] = [:], patch: TaskPatch? = nil, answer: ((Data) -> Void)? = nil) async -> Bool {
         // No server yet: nothing to show (the app asks to pair); an Undo through `perform` says "Not connected."
         guard api != nil else { return false }
         do {
-            try await perform(id, action, body: body, patch: patch)
+            try await perform(id, action, body: body, patch: patch, answer: answer)
             return true
         } catch let APIError.http(403, msg) {
             notice = msg.isEmpty ? tr("Only the owner can do this.") : msg
@@ -1661,10 +1669,11 @@ final class Store: ObservableObject {
         return false
     }
     /// `run` that throws instead of showing the error: an Undo says "Can't undo: …" with it (`undoable`).
-    func perform(_ id: String, _ action: String, body: [String: Any] = [:], patch: TaskPatch? = nil) async throws {
+    func perform(_ id: String, _ action: String, body: [String: Any] = [:], patch: TaskPatch? = nil, answer: ((Data) -> Void)? = nil) async throws {
         guard let api else { throw UndoFailed(tr("Not connected.")) }
         try await mutate(id, patch ?? TaskPatch.of(action, task: task(id), body: body)) {
-            try await api.action(id, action, body: body)
+            let data = try await api.action(id, action, body: body)
+            answer?(data)
         }
         // Not awaited: the tap returns as soon as the server took the action (the local change shows it already);
         // the list, to-dos, issues and Bots follow a moment later.

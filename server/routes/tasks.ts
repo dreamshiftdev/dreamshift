@@ -6,6 +6,7 @@ import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { chatProject, projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
+import { nextMain } from '../../web/sidechats.ts';
 import { forkedTitle } from '../../web/tasksync.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.ts';
@@ -201,7 +202,49 @@ function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
   void (voiceId ? voicePrompt(task.id, typed, voiceId) : Promise.resolve()).then(() => summarize(task.id));
 }
 
-/** Archive and Merge put a task's open side chats away with it; one at work comes back Stopped. Bringing them back is
+/** Files a chat under a project of its owner's sidebar (null: takes it out). A failed save only logs: the chat stays. */
+function fileUnder(taskId: string, projectId: string | null, person: string | null) {
+  const { sidebar } = getSettings(person);
+  const { [taskId]: _was, ...others } = sidebar.taskProjects;
+  try {
+    saveSettings({ sidebar: { ...sidebar, taskProjects: projectId ? { ...others, [taskId]: projectId } : others } }, person);
+  } catch (e) {
+    console.error('[projects] could not save chat membership:', e instanceof Error ? e.message : e);
+  }
+}
+const projectIn = (taskId: string, person: string | null): string | undefined => getSettings(person).sidebar.taskProjects[taskId];
+
+/** Archive of a main chat with open side chats: one of them (`nextMain`) becomes the main chat and the others its side
+ *  chats, so their work goes on instead of going to Archive. It shows in the old main chat's project. Null: none to
+ *  promote, and `archiveSideChats` does what is left (a Bot's side chats). */
+function promoteSideChat(main: Task): Task | null {
+  const next = nextMain(main, listTasks());
+  if (!next) return null;
+  updateTask(main.id, { undo: undoWith(main, { promoted: next.id }) });
+  updateTask(next.id, { sideOf: null });
+  for (const s of listTasks()) if (s.sideOf === main.id && s.status !== 'archived') updateTask(s.id, { sideOf: next.id });
+  const person = next.owner ?? currentPerson();
+  const project = projectIn(main.id, person);
+  if (project && !projectIn(next.id, person)) fileUnder(next.id, project, person);
+  activity(main.id, 'split', 'Side chat is the main chat now', { ref: refOf(next.id) });
+  activity(next.id, 'split', 'Main chat now, in place of', { ref: refOf(main.id) });
+  return next;
+}
+
+/** Undo of that archive: the promoted chat and its side chats go back under `main`. Not when it went its own way since
+ *  (archived, or a side chat of another chat). */
+function demoteSideChat(main: Task, promotedId: string) {
+  const promoted = getTask(promotedId);
+  if (!promoted || promoted.sideOf || promoted.status === 'archived') return;
+  for (const s of listTasks()) if (s.sideOf === promoted.id) updateTask(s.id, { sideOf: main.id });
+  updateTask(promoted.id, { sideOf: main.id });
+  // In the main chat's project again through its main chat, also when that one moves later.
+  const person = promoted.owner ?? currentPerson();
+  const project = projectIn(promoted.id, person);
+  if (project && project === projectIn(main.id, person)) fileUnder(promoted.id, null, person);
+}
+
+/** Merge and Back to Bots put a task's open side chats away with it; one at work comes back Stopped. Bringing them back is
  *  `updateTask`'s: it does it whenever the main task leaves Archive. */
 export function archiveSideChats(main: Task) {
   for (const s of listTasks()) {
@@ -1988,9 +2031,11 @@ export function register(router: Router) {
           const hadOffer = endBot && !!task.ownerOffer;
           updateTask(task.id, { status: 'archived', pending: null, remindAt: null, ...(endBot ? { workflow: null, undo: undoWith(task, { jobs: [...(task.undo?.jobs ?? []), ...(task.workflow?.jobs ?? [])] }), ...(hadOffer ? { ownerOffer: null } : {}) } : {}) });
           if (hadOffer) syncOfferCard(task.id);
-          archiveSideChats(task);
           activity(task.id, 'archive', 'Archived', { by: byOf(ctx, task.id) });
-          return json(res, 200, { ok: true });
+          const promoted = promoteSideChat(task);
+          if (!promoted) archiveSideChats(task);
+          // The apps say which chat took its place, and open it.
+          return json(res, 200, { ok: true, ...(promoted ? { promoted: { id: promoted.id, title: promoted.title } } : {}) });
         }
         if (action === 'unarchive') {
           // Phone apps from before their Undo sent `restore` send this for Undo of Back to Bots: its done card opens
@@ -2042,7 +2087,7 @@ export function register(router: Router) {
             ? { reply: rawThen.reply, ...(askId ? { askId } : {}), ...(by ? { by } : {}) }
             : null;
           // The state before the undo, read before updateTask changes the task.
-          const was = { status: task.status, remindAt: task.remindAt };
+          const was = { status: task.status, remindAt: task.remindAt, promoted: task.undo?.promoted };
           undoSplitReminder(ctx, task);
           // Undo of Restore Bot ends the Bot again, as End Bot does, for whoever may change the schedule.
           const endAgain = standingBot(task) && body.status === 'archived' && was.status !== 'archived' && !!task.workflow?.jobs.length && (can(ctx, task, 'schedule') || isAdmin(ctx));
@@ -2050,7 +2095,8 @@ export function register(router: Router) {
           updateTask(task.id, { status, pending, remindAt, remindThen, ...(body.jobs === true ? keptJobsBack(task, Date.now()) : {}), ...(endAgain ? { workflow: null, undo: undoWith(task, { jobs: task.workflow?.jobs }) } : {}) });
           if (pending === 'done' && standingBot(task)) reopenDone(task.id);
           if (standingBot(task) && was.status !== 'archived' && status !== 'archived') undoBackToBots(task.id);
-          if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task);
+          if (body.status === 'archived' && was.status !== 'archived' && !promoteSideChat(task)) archiveSideChats(task);
+          if (was.status === 'archived' && status !== 'archived' && was.promoted) demoteSideChat(task, was.promoted);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
           else if (was.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });

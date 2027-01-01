@@ -107,7 +107,7 @@ import { isPriority, priorityBack, priorityFirst, rankFirst, priorityLeft, PRIOR
 import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
 // Whose pins the sidebar shows (web/pins.ts): mine; '' in single-user mode.
 const pinWho = () => myId() ?? "";
-import { forLists, linkTarget, mainOf, readSidePicks, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide } from "./sidechats.ts";
+import { forLists, linkTarget, mainOf, nextMain, readSidePicks, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide } from "./sidechats.ts";
 import { giveSideInput, setSideRoot, sideOwns, useSideOwns } from "./chatowner.ts";
 import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
@@ -4313,6 +4313,27 @@ export function App() {
     }
     flashRef.current(next ? what : tr("{what} · Nothing else needs you", { what }), { undo: undoable, next: next?.id });
   }, []);
+  // Archive of a main chat with open side chats: one of them is the main chat from now on (server promoteSideChat), with
+  // the others as its side chats. The lists and the tabs show it at once. False: there is none, a plain Archive.
+  const archiveToSide = useCallback((t: Task, what: string, openIt: boolean): boolean => {
+    const next = nextMain(t, tasksAll);
+    if (!next) return false;
+    flash(tr("{what} · {title} is the main chat now", { what, title: quote(next.title) }), { undo: true });
+    // One call for the chats it changes; when it fails, each of them shows its state from before again.
+    let sent: Promise<unknown> | undefined;
+    const call = () => (sent ??= api.action(t.id, "archive"));
+    const sides = sideChatsOf(t, tasksAll).filter((s) => s.status !== "archived" && s.id !== next.id);
+    void Promise.all([
+      mutate(t.id, patches.archive(t), call),
+      mutate(next.id, { sideOf: null }, call),
+      ...sides.map((s) => mutate(s.id, { sideOf: next.id }, call)),
+    ]).catch((e) => {
+      flash((e as Error).message);
+      if (openIt) setSelected((now) => (now === next.id ? t.id : now));
+    });
+    if (openIt) setSelected(next.id);
+    return true;
+  }, [tasksAll, flash, mutate]);
   const archive = useCallback(async () => {
     if (!task || denied(task, task.status === "archived" ? "unarchive" : "archive")) return;
     const un = task.status === "archived";
@@ -4326,8 +4347,10 @@ export function App() {
       return;
     }
     if (!un) {
+      const what = task.bot && !task.channel ? tr("Back in Bots") : task.workflow?.jobs.length ? tr("Back in Scheduled") : tr("Archived");
+      if (archiveToSide(task, what, true)) return;
       // The task stays open; Undo and Next task in the toast.
-      decided(task, task.bot && !task.channel ? tr("Back in Bots") : task.workflow?.jobs.length ? tr("Back in Scheduled") : tr("Archived"), true, true);
+      decided(task, what, true, true);
       await mutate(task.id, patches.archive(task), () => api.action(task.id, "archive")).catch((e) => flash((e as Error).message));
       return;
     }
@@ -4337,7 +4360,7 @@ export function App() {
     setSelected(next?.id ?? null);
     flash(tr("Moved back to Needs you"), { undo: true });
     await mutate(task.id, patches.unarchive(), () => api.action(task.id, "unarchive")).catch((e) => flash((e as Error).message));
-  }, [task, mainTask, visibleRows, flash, remember, mutate, denied, decided]);
+  }, [task, mainTask, visibleRows, flash, remember, mutate, denied, decided, archiveToSide]);
   // Unread (web/unread.ts): opening a task with news marks it read for this person; the row menu can mark it unread again.
   const markSeen = useCallback((id: string, unread = false) => {
     const who = pinWho();
@@ -4400,6 +4423,7 @@ export function App() {
       if (denied(t, t.status === "archived" ? "unarchive" : "archive")) return;
       const un = t.status === "archived";
       remember(t, un ? "Unarchived {title}" : "Archived {title}");
+      if (!un && archiveToSide(t, t.workflow?.jobs.length ? tr("Back in Scheduled") : tr("Archived"), t.id === rowSel)) return;
       // Unarchiving the open chat (its hover button or the row menu): go on to its neighbour in Archive, as E does.
       // Else the open chat keeps its row there until the person leaves Archive.
       if (un && t.id === rowSel) {
@@ -4410,7 +4434,7 @@ export function App() {
       flash(un ? (t.bot && !t.channel ? tr("Back in Bots") : tr("Moved back to Needs you")) : t.bot && !t.channel ? tr("Back in Bots") : tr("Archived"), { undo: true });
       void mutate(t.id, un ? patches.unarchive() : patches.archive(t), () => api.action(t.id, un ? "unarchive" : "archive")).catch((e) => flash((e as Error).message));
     },
-    [denied, remember, flash, mutate, rowSel, list],
+    [denied, remember, flash, mutate, rowSel, list, archiveToSide],
   );
   const endBotRow = useCallback(
     (t: Task) => {

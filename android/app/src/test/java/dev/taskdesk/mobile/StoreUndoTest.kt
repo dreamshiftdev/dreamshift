@@ -74,6 +74,38 @@ class StoreUndoTest {
         assertTrue(store.toast.value!!.text, store.toast.value!!.text.startsWith("Can't undo: Opened a side chat. "))
     }
 
+    @Test fun archiveOpensTheSideChatThatIsTheMainChatNow() {
+        val json = mapOf("Content-Type" to "application/json")
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        val s = LocalHttpStub { req ->
+            if (req.method == "POST") asked.add(req.path)
+            when {
+                req.path == "/api/tasks/t1/archive" -> LocalHttpStub.Action.Reply(200, json, """{"ok":true,"promoted":{"id":"s1","title":"Side"}}""")
+                req.method == "POST" -> LocalHttpStub.Action.Reply(200, json, "{}")
+                req.path.startsWith("/api/tasks") -> LocalHttpStub.Action.Reply(200, json, """[{"id":"t1","title":"Plan the trip","status":"input"},{"id":"s1","title":"Side","status":"input","sideOf":"t1"}]""")
+                else -> LocalHttpStub.Action.Reply(404, json, "{}")
+            }
+        }
+        server = s
+        val store = Store(RuntimeEnvironment.getApplication()).also { it.pairing.value = Pairing("127.0.0.1", s.port, "b".repeat(32)) }
+        store.refresh()
+        waitFor("the list") { store.tasks.value.any { it.id == "t1" } }
+        val main = store.tasks.value.first { it.id == "t1" }
+        store.open("t1")
+        store.archive("t1")
+        waitFor("the toast") { store.toast.value?.undo != null }
+        assertEquals("Archived · “Side” is the main chat now", store.toast.value!!.text)
+        waitFor("the side chat opens") { store.openTask.value == "s1" }
+        store.toast.value!!.undo!!()
+        waitFor("the Undo") { "/api/tasks/t1/restore" in asked }
+        // From the list: the same toast, and the open chat stays.
+        store.toast.value = null
+        store.listAction(main, "archive")
+        waitFor("the list's toast") { store.toast.value != null }
+        assertEquals("Archived · “Side” is the main chat now", store.toast.value!!.text)
+        assertEquals("s1", store.openTask.value)
+    }
+
     @Test fun anUndoWithNoServerSaysNotConnected() {
         val asked = Collections.synchronizedList(mutableListOf<String>())
         val store = store("/none", asked)

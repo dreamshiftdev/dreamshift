@@ -167,6 +167,7 @@
   "Sign in again": "Se reconnecter",
   "Switch account": "Changer de compte",
   "{what} · Nothing else needs you": "{what} · Rien d’autre ne vous attend",
+  "{what} · {title} is the main chat now": "{what} · {title} est maintenant la discussion principale",
   "Approved · runs on your computer": "Approuvé · s’exécute sur votre ordinateur",
   "Running {where}": "En cours {where}",
   "Typed text, sent with the voice reply": "Texte saisi, envoyé avec la réponse vocale",

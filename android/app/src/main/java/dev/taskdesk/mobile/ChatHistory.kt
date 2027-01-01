@@ -64,5 +64,12 @@ object ChatHistory {
     @Serializable data class Files(val canRewind: Boolean, val filesChanged: List<String> = emptyList(), val error: String? = null)
     @Serializable data class Conversation(val ok: Boolean, val later: Int, val error: String? = null)
     @Serializable data class Opened(val newTaskId: String, val text: String? = null)
+    /** The answer of Archive: the side chat that is the main chat now (server promoteSideChat). None from a server from
+     *  before it, which puts the side chats away too. */
+    @Serializable data class Promoted(val id: String, val title: String)
+    @Serializable private data class Archived(val promoted: Promoted? = null)
+    fun promoted(answer: String?): Promoted? =
+        answer?.let { runCatching { dev.taskdesk.mobile.api.json.decodeFromString<Archived>(it).promoted }.getOrNull() }
+
     @Serializable data class Restored(val text: String)
 }
