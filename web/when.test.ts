@@ -157,11 +157,13 @@ test('a named day, part of day and clock have the same meaning in either order',
   const cases: [number, string[]][] = [
     [d(2026, 11, 20, 20), ['this evening at 8', '8pm this evening', 'tonight 8', '8pm tonight', 'in the evening at 8']],
     [d(2026, 11, 21, 15), ['tomorrow 3pm', '3pm tomorrow', '3 pm tomorrow', 'tomorrow at 3 p.m.', '3 p.m. tomorrow']],
-    [d(2026, 11, 21, 9), ['tomorrow at 9 a.m.', '9 a.m. tomorrow']],
+    [d(2026, 11, 21, 9), ['tomorrow at 9 a.m.', '9 a.m. tomorrow', '9h tomorrow']],
     [d(2026, 11, 21, 12), ['tomorrow noon', 'noon tomorrow']],
     [d(2026, 11, 21, 20), ['tomorrow evening at 8', '8 tomorrow evening', 'tomorrow at 8 in the evening']],
     [d(2026, 11, 21, 8), ['tomorrow evening at 8am', '08:00 tomorrow evening']],
-    [d(2026, 11, 27, 15), ['fri 3pm', 'at 3pm on friday', '15 uhr am freitag']],
+    [d(2026, 11, 27, 15), ['fri 3pm', 'at 3pm on friday', '15 uhr am freitag', 'um 15:00 am Freitag']],
+    [d(2026, 11, 27, 12), ['um 12:00 am Freitag', 'am Freitag um 12:00']],
+    [d(2026, 11, 27, 0), ['12:00 am Friday']],
     [d(2026, 11, 27, 9), ['9am fri', 'fri 9am']],
     // "weds" is Wednesday, as "tues" and "thurs" are Tuesday and Thursday.
     [d(2026, 11, 25, 15), ['weds 3pm', 'wed 3pm', 'wednesday 3pm']],
@@ -176,6 +178,7 @@ test('a named day, part of day and clock have the same meaning in either order',
     assert.equal(remindAtOf(phrase, early), expected, phrase);
     assert.deepEqual(suggestWhen(phrase, early).map(row => row.at), [expected], phrase);
   }
+  assert.equal(suggestWhen('um 12:00 am Freitag', early)[0]?.label, 'Um 12:00 am Freitag');
 });
 
 test('reject incomplete or conflicting phrases and preserve intentional picker choices', () => {

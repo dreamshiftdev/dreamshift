@@ -231,6 +231,9 @@ export function readReminder(text: string): Reminder | null {
   s = s.toLowerCase().replace(decimalComma, '$1.$2').replace(/(?<=\p{L})\.(?= |$)/gu, '').replace(/[,\s]+/g, ' ').trim()
     .replace(/(^| )end of (?:the )?day(?= |$)/g, '$1eod')
     .replace(/(^| )(?:tonight (?:at )?midnight|midnight tonight)(?= |$)/g, '$1midnight');
+  // Read the day first before "am" can become AM or "9h" can become a duration.
+  const clockDay = s.match(/^um (\d{1,2}(?:[:.]\d{2})?) am (.+)$/) ?? s.match(/^(\d{1,2} ?h) (?:on |am )?(.+)$/);
+  if (clockDay && parseDay(clockDay[2])?.rest === '') s = `${clockDay[2]} ${clockDay[1]}`;
   // "at 17h" is the time 17:00; "17h" and "in 17h" are 17 hours from now. "at 17h30" is 17:30 the same way.
   const clockFirst = /^(?:at|um) \d{1,2} ?h(?:\d{2})?(?= |$)/.test(s);
   s = s.replace(/^(?:at|um|on|am|in(?! the )) /, '');

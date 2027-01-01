@@ -207,6 +207,8 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8, tr: Tr = 
 
   /** A readable name for an exact reading: the phrase it completes when that phrase means the same time, else the text with a capital. */
   function labelFor(typed: string, at: number, phrases: Phrase[]) {
+    // Keep the German preposition in "um 12:00 am Freitag" out of the AM/PM formatter.
+    if (typed.startsWith('um ') && typed.includes(' am ')) return cap(plainInput(text).trim());
     const ws = typed.split(' ');
     const full = phrases.find(
       (v) => v.en.toLowerCase() === typed || v.shown.toLowerCase() === typed || (fits(ws, v) && v.en.split(' ').length === ws.length && parseWhen(v.en.toLowerCase(), nowMs) === at),
