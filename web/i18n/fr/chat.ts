@@ -151,6 +151,7 @@ export const FR_CHAT: Record<string, string> = {
   "Messages that came in while you read above": "Messages arrivés pendant que vous lisiez plus haut",
   "Forked into a new chat": "Dérivée dans une nouvelle discussion",
   "The agent is working: send the command when it is done": "L’agent travaille : envoyez la commande quand il aura fini",
+  "/{name} takes no text: remove the words after it to run it": "/{name} ne prend pas de texte : retirez les mots qui suivent pour l’exécuter",
   "The agent is working: compact it when it is done": "L’agent travaille : compactez quand il aura fini",
   "Compacting the chat…": "Compactage de la discussion…",
   "Explaining": "Explication en cours",

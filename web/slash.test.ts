@@ -65,6 +65,20 @@ test("sending: a mapped command runs in Dreamshift; /compact with instructions a
   assert.equal(slashAction("/COMPACT keep the API notes", list), null);
   assert.equal(slashAction("/review 12", list), null);
   assert.equal(slashAction("/tmp is full", list), null);
+  // Built-in buttons with extra words keep their args so the UI can refuse them instead of running and dropping the text.
+  for (const [text, name, typed] of [
+    ["/clear the cache folder and run the build again", "clear", "clear"],
+    ["/help me fix the login page", "help", "help"],
+    ["/undo the last change in app.ts", "rewind", "undo"],
+    ["/continue with the tests please", "resume", "continue"],
+    ["/status of the deploy?", "status", "status"],
+    ["／ｃｌｅａｒ the cache folder", "clear", "clear"],
+  ]) {
+    const hit = slashAction(text, list);
+    assert.equal(hit?.slash.name, name, text);
+    assert.ok(hit && hit.args.length > 0, `expected args for ${text}`);
+    assert.equal(parseSlash(text)?.name, typed, text);
+  }
 });
 
 test("the server sends a known command to the agent as typed; other text starting with / stays a message", () => {
