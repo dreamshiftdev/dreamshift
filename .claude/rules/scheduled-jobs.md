@@ -51,3 +51,5 @@ Gate results (`server/schedgate.ts`, tested): one `skipped` check decides for bo
 Daylight saving time in `nextCron` (`server/cronzone.ts`, tested in `cronzone.test.ts`): one rule, no special cases. Walk the wall clock and turn the first match into its first instant (`instantOf`): a skipped 2:30 runs at 3:30 when it was planned before the jump, the next day when planned after it; a time shown twice runs once, so an interval job does not run again in the repeated hour. Several times inside one skipped window (a 30-minute zone like Lord Howe) may lose one run that night: accepted, two nights a year. No further DST special cases.
 
 The job with a given cron that is not a goal check: `jobWithCron` in `server/addjob.ts`, used by `addJob` and the `schedule` tool alike.
+
+The card after repeated failures (`countFailure` in `server/runner.ts`) identifies the job by `jobId` and the pause by `ifPausedAt`. The time can change while the card is open. Only the owner manages a paused goal check in Bot settings.

@@ -2066,6 +2066,11 @@ export function register(router: Router) {
           updateTask(task.id, { remindAt: null });
           return json(res, 200, { ok: true });
         }
+        // A failed schedule's card can outlive the pause, even across another pause of the same job.
+        if ((action === 'resume-job' || action === 'unschedule') && body.ifPausedAt !== undefined) {
+          const job = task.workflow?.jobs.find((j) => j.id === body.jobId);
+          if (!job?.paused || !job.failures || job.paused !== body.ifPausedAt) return json(res, 409, { error: 'This schedule is no longer paused for that failure.' });
+        }
         if (action === 'unschedule') {
           // One scheduled run (jobId), or the whole workflow.
           const jobs = task.workflow?.jobs ?? [];

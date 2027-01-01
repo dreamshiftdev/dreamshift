@@ -232,6 +232,25 @@ test('cost rules: failed ends, the pause after three, the gate rule, connectors'
   delete process.env.TASKDESK_CARE_REPAIR;
   assert.equal(store.getTask(t.id)?.busy ?? false, false);
   assert.equal(store.getTask(t.id)?.workflow?.jobs[0].nextRunAt! < Date.now(), true);
+
+  // A job changes time while the card is open and another takes its place. Replay the card's API calls.
+  const { dreamshiftTools } = await import('./tools.ts');
+  const moved = { ...job, cron: '0 10 * * *' };
+  const other = { id: 'b', cron: job.cron, prompt: 'other', nextRunAt: job.nextRunAt };
+  const api = dreamshiftTools(t.id, () => ({ ask: null, done: null })).find((x) => x.name === 'api')!;
+  const calls = cards[0].options.map(({ reply }) => {
+    const match = reply?.match(/POST (\S+) (\{[^}]+\})/);
+    assert.ok(match, reply);
+    return { method: 'POST', path: match[1], body: JSON.parse(match[2]) };
+  });
+  assert.deepEqual(calls[0], calls[1], 'both resume options use the same job');
+  store.updateTask(t.id, { workflow: { jobs: [moved, other] } });
+  assert.equal((await api.handler(calls[1])).isError, undefined);
+  assert.match((await api.handler(calls[2])).content[0].text, /^409:/, 'the old card is no longer current');
+  assert.deepEqual(t.workflow!.jobs, [{ ...moved, paused: null, failures: 0 }, other]);
+  store.updateTask(t.id, { workflow: { jobs: [moved, other] } });
+  assert.equal((await api.handler(calls[2])).isError, undefined);
+  assert.deepEqual(t.workflow!.jobs, [other]);
 });
 
 test('the start of a fresh run is the same every run: no gate output, no time in it', async () => {
