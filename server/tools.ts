@@ -961,6 +961,25 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         return text(`Opened the side chat “${args.title}” (${id}) as a tab of this chat${args.brief ? '; its agent started on the brief' : ''}.`);
       },
     ),
+    def(
+      'move_side_chat',
+      `Put a chat under another one as a side chat, or make a side chat a normal chat of its own. It changes only where the chat shows: its conversation, folder and running work stay. Only when ${n} asks for it. Not for a Bot, a scheduled, incognito or archived chat.`,
+      {
+        taskId: z.string().optional().describe('The chat to move: id from list_tasks; default: this chat'),
+        under: z.string().optional().describe('The chat to put it under (id, or self for this chat). Leave out to make it a normal chat'),
+      },
+      async (args) => {
+        const id = !args.taskId || args.taskId === 'self' ? taskId : args.taskId;
+        const main = !args.under ? null : args.under === 'self' ? taskId : args.under;
+        if (![id, main ?? id].every((x) => /^[A-Za-z0-9_-]{1,80}$/.test(x))) return text('Unknown chat id.', true);
+        const r = await callApi(ctx(), 'POST', `/api/tasks/${id}/side-of`, { main });
+        const b = r.body as { error?: string; main?: string | null; already?: true; along?: number } | null;
+        if (r.status >= 400) return text(`${r.status}: ${b?.error ?? 'failed'}`, true);
+        const name = `“${getTask(id)?.title ?? id}” (${id})`;
+        const where = b?.main ? `a side chat of “${getTask(b.main)?.title ?? b.main}” (${b.main})` : 'a normal chat of its own';
+        return text(b?.already ? `${name} already is ${where}.` : `${name} is now ${where}.${b?.along ? ` Its own side chats came along (${b.along}).` : ''}`);
+      },
+    ),
     def('list_accounts', 'List the Claude accounts and the other providers (OpenRouter, Codex, Google Antigravity, local models) you can switch to, as in the account switcher.', {}, async () => {
       const [a, p] = await Promise.all([callApi(ctx(), 'GET', '/api/accounts'), callApi(ctx(), 'GET', '/api/providers')]);
       return text(JSON.stringify({ claudeAccounts: a.body, providers: p.body }, null, 1));

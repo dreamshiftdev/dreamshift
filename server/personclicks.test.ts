@@ -143,3 +143,19 @@ test('an Inbox conversation is only its owner’s, listed or not', async () => {
   const n = work('Normal');
   assert.ok(ids('bob').includes(n.id));
 });
+
+test('a chat moves under another one, or out again, only for its person: them or their agents, never a teammate', async () => {
+  const main = work('Main'), t = work('Loose end');
+  const bob: Ctx = { person: 'bob', actor: { kind: 'person', person: 'bob' } };
+  const bobs = store.createTask({ prompt: 'Do: Bob', cwd: annHome, model: 'opus', title: 'Bob', owner: 'bob' });
+  const move = (c: Ctx, id: string, to: string | null) => callApi(c, 'POST', `/api/tasks/${id}/side-of`, { main: to });
+  assert.equal((await move(bob, t.id, main.id)).status, 403, 'a teammate');
+  assert.equal((await move(agent(bobs.id, 'bob'), t.id, main.id)).status, 403, "a teammate's agent");
+  assert.notEqual((await move(ann, t.id, bobs.id)).status, 200, "into a teammate's chat");
+  assert.equal(store.getTask(t.id)?.sideOf ?? null, null);
+  assert.equal((await move(agent(main.id), t.id, main.id)).status, 200, 'the agent of another chat of the same person');
+  assert.equal(store.getTask(t.id)?.sideOf, main.id);
+  assert.equal((await move(bob, t.id, null)).status, 403);
+  assert.equal((await move(ann, t.id, null)).status, 200);
+  assert.equal(store.getTask(t.id)?.sideOf ?? null, null);
+});
