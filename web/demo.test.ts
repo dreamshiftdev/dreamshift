@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import data from './demo.json' with { type: 'json' };
 import { dayIn, finishWork, handle, nextFinish, seed } from './demo.ts';
+import { installDemo } from './demomode.ts';
+import { THEME_KEY } from './theme.ts';
 import { DEMO_LEAVE_URL, DEMO_OPEN_URL, demoHere, leaveKey, tryKey } from './demolink.ts';
 import { myId, setMe } from './team.ts';
 import { isUnread } from './unread.ts';
@@ -10,6 +12,27 @@ const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
 const RELATIVE = ['ago', 'remindInDays', 'pinnedAgo', 'dueInDays', 'dueTime', 'doneAgo', 'folder'];
 const get = (s: ReturnType<typeof seed>, path: string, now = NOW) => handle(s, 'GET', path, null, now).body as never;
 const post = (s: ReturnType<typeof seed>, path: string, body: unknown, now = NOW) => handle(s, 'POST', path, body, now);
+
+test('practice inherits the appearance without changing the real app storage', (t) => {
+  for (const theme of ['light', 'dark', null]) {
+    const real = new Map([['taskdesk-lang', 'de'], ['draft', 'real app draft']]);
+    if (theme) real.set(THEME_KEY, theme);
+    const browser = {
+      localStorage: { getItem: (key: string) => real.get(key) ?? null },
+      fetch: globalThis.fetch,
+      WebSocket: globalThis.WebSocket,
+    };
+    Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+    t.after(() => Reflect.deleteProperty(globalThis, 'window'));
+    installDemo(NOW, { still: true });
+    const storage = browser.localStorage as Storage;
+    assert.equal(storage.getItem(THEME_KEY), theme);
+    assert.equal(storage.getItem('taskdesk-lang'), 'de');
+    assert.equal(storage.getItem('draft'), null);
+    storage.setItem(THEME_KEY, theme === 'dark' ? 'light' : 'dark');
+    assert.equal(real.get(THEME_KEY) ?? null, theme);
+  }
+});
 
 test('the demo starts with exactly the sample tasks, to-dos and issues of web/demo.json', () => {
   const s = seed(NOW);
