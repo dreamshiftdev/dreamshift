@@ -21,6 +21,8 @@ const TEXT = [
 ]
 // Branch names like claude/fix-x (Claude Code's default prefix) or ai/…, as an argument of git or gh.
 const BRANCH = /(^|[\s:'"=])(claude|ai|copilot)\/[\w.-]/i
+// A file's path is not a branch name: the files of git add, rm, mv and restore, and everything after a lone `--`.
+const PATHS = [/\bgit\s+(?:add|rm|mv|restore)\b[^\n|;&]*/g, /\s--(?=\s)[^\n|;&]*/g]
 
 const GIT = /\bgit\b[^\n|;&]*\b(commit|tag|merge|branch|checkout|switch|push)\b/
 const GH = /\bgh\s+(pr|issue|release|api)\b/
@@ -30,6 +32,7 @@ export function check(call) {
   const name = call?.tool_name ?? ''
   const input = call?.tool_input ?? {}
   let text
+  let branchText
   let branchy = false
   if (name === 'Bash') {
     const cmd = String(input.command ?? '')
@@ -44,14 +47,17 @@ export function check(call) {
         text += `\n${fs.readFileSync(f, 'utf8')}`
       } catch {}
     }
+    branchText = PATHS.reduce((t, re) => t.replace(re, ''), text)
   } else if (/^mcp__/.test(name) && /github|slack/i.test(name)) {
     text = JSON.stringify(input)
     branchy = /github/i.test(name)
+    // A file's `path` (create_or_update_file, push_files) is not a branch name either.
+    branchText = JSON.stringify(input, (k, v) => (k === 'path' ? undefined : v))
     // JSON escapes newlines; the patterns work on lines.
     text = text.replace(/\\n/g, '\n')
   } else return []
   const found = TEXT.filter(([re]) => re.test(text)).map(([, label]) => label)
-  if (branchy && BRANCH.test(text)) found.push('branch name with an AI prefix (claude/…)')
+  if (branchy && BRANCH.test(branchText)) found.push('branch name with an AI prefix (claude/…)')
   return found
 }
 
