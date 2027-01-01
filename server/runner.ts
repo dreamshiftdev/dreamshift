@@ -3056,6 +3056,13 @@ function firstUnread(run: Run, started: boolean): Pushed[] {
   return first;
 }
 
+/** The own loop's messages taken between tool calls that no answer followed: out of its session, newest first. */
+function takenUnread(run: Run): Pushed[] {
+  const taken = run.loopTaken?.splice(0) ?? [];
+  if (run.loopMessage?.file) for (const p of [...taken].reverse()) takeBackMessage(run.loopMessage.file, p.text);
+  return taken;
+}
+
 /** Takes every message a stopped turn's engine did not read, to wait for the next turn. Once the engine started,
  *  Claude Code's (and the other engines') own first message is the turn's, not a queued one: it is not sent again,
  *  only the messages it carried (`Run.waited`). Before the engine has it (`!run.got`, engineGot), no session has it, so it
@@ -3071,10 +3078,7 @@ function takeLeft(run: Run): Pushed[] {
       : unreadFirst
         ? (run.waited ?? [])
         : [];
-  // The own loop's messages taken between tool calls that no answer followed: out of its session, newest first.
-  const taken = run.loopTaken?.splice(0) ?? [];
-  if (run.loopMessage?.file) for (const p of [...taken].reverse()) takeBackMessage(run.loopMessage.file, p.text);
-  const left = [...first, ...taken, ...run.inbox.left(run.firstUuid ?? undefined)];
+  const left = [...first, ...takenUnread(run), ...run.inbox.left(run.firstUuid ?? undefined)];
   // Claude Code reads what it still holds while it shuts down, and saves it in the session: it gives these up first.
   if (run.q) {
     const q = run.q as unknown as { cancelAsyncMessage(uuid: string): Promise<boolean> };
@@ -6443,7 +6447,7 @@ async function settleTurn(taskId: string, run: Run) {
   // scheduled run's prompt); else the next turn writes its own.
   // At a limit the queued follow-ups never ran either; the turn's own message stays in the session then. A fresh
   // scheduled run's own message is not the task's: its own retry sends it again (below), never the task.
-  if ((outcome.error || outcome.limit) && !outcome.aborted) keepUnread(taskId, [...(outcome.error ? firstUnread(run, !unreadTurn(outcome)) : []), ...run.inbox.left(run.firstUuid ?? undefined)]);
+  if ((outcome.error || outcome.limit) && !outcome.aborted) keepUnread(taskId, [...(outcome.error ? [...firstUnread(run, !unreadTurn(outcome)), ...takenUnread(run)] : []), ...run.inbox.left(run.firstUuid ?? undefined)]);
   // What waits is in Task.unread now: what is left of Task.unsent (a note the next turn writes again) goes.
   if ((outcome.error || outcome.limit) && !outcome.aborted && getTask(taskId)?.unsent) updateTask(taskId, { unsent: null });
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
