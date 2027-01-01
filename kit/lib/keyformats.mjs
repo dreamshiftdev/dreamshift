@@ -1,7 +1,8 @@
 // The known formats of keys and tokens, by their prefix: the one list for every check that looks for a key in a
-// text. The service's mask (server/secretmask.ts: tool calls, handovers, stderr tails, the sign-in log, bug reports)
-// hides them, the memory store (memstore.mjs secretIn, also the clipboard's check) refuses them and the private scan
-// (privatescan.mjs) keeps them out of the repo. A format added here counts in all three. Pure, no dependencies.
+// text. The one mask (secretmask.mjs, through server/secretmask.ts: tool calls, handovers, stderr tails, the sign-in
+// log, bug reports; and the memory trash) hides them, the memory store (memstore.mjs secretIn, also the clipboard's
+// check) refuses them and the private scan (privatescan.mjs) keeps them out of the repo. A format added here counts in
+// all three. Pure, no dependencies.
 //
 // Each format has two lengths. `any`: the fewest characters after the prefix that are still hidden when a text is
 // masked (a key cut short in a log is still a key). `whole`: the length of a real key, for the checks that refuse or

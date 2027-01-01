@@ -6,7 +6,8 @@
 // That is exactly the format of Claude Code's own auto memory, so Claude Code uses the store natively (Dreamshift points
 // its autoMemoryDirectory here) and the other engines use it through the taskdesk `memory_*` tools (server/memory.ts).
 // A note that goes is moved to .trash/ (undo) and gets a tombstone in .tombstones.json, so memsync deletes it on the
-// other side too and an import does not bring it back.
+// other side too and an import does not bring it back. A note that changes leaves its earlier version in .trash/ too;
+// restore swaps the two. Everything in .trash/ went through the one secret mask (secretmask.mjs, `toTrash`).
 // Only node: built-ins; the server runs it as the person through `taskdesk memory … --json` (kit/bin/taskdesk).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -14,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fold, foldMap } from './fold.mjs'
 import { keyIn, PRIVATE_KEY } from './keyformats.mjs'
+import { maskSecrets } from './secretmask.mjs'
 import { slug } from './util.mjs'
 import { clip as clipText } from './clip.mjs'
 import { writeFileAtomic } from './writeatomic.cjs'
@@ -438,6 +440,9 @@ export class Store {
       source: input.source ?? existing?.source ?? null,
       project: input.project === undefined ? (existing?.project ?? null) : input.project || null,
     }
+    // A change (not the same text saved again) leaves the earlier version in the trash: restore brings it back.
+    const changed = !!existing && (existing.body !== text || existing.description !== description || existing.type !== type || (existing.project ?? null) !== meta.project)
+    if (changed) toTrash(this.dir, existing.file, existing.text, now)
     writeFileAtomic(this.file(name), renderNote(meta, text), { mode: 0o600 })
     // The index: the note's line with its description now (a title given now wins, else the title the line had), so the
     // index agents get never keeps a description the note no longer has.
@@ -459,7 +464,7 @@ export class Store {
       delete stones[f]
       writeFileAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
     }
-    return { name, created: !existing, updated: !!existing }
+    return { name, created: !existing, updated: !!existing, ...(changed ? { trashed: true } : {}) }
   }
 
   /** Move a note to .trash (undo with restore), drop its index line, leave a tombstone. */
@@ -467,46 +472,54 @@ export class Store {
     const p = this.file(name)
     if (!fs.existsSync(p)) throw new Error(`No note named ${name}`)
     const f = path.basename(p)
-    const trash = path.join(this.dir, '.trash')
-    fs.mkdirSync(trash, { recursive: true })
-    fs.renameSync(p, path.join(trash, `${now}-${f}`))
+    toTrash(this.dir, f, fs.readFileSync(p, 'utf8'), now)
+    fs.rmSync(p)
     const stones = this.tombstones()
     stones[f] = now
     writeFileAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
     this.reindex()
-    pruneTrash(trash, now)
     return { name: f.slice(0, -3), forgotten: true }
   }
 
-  /** The newest copy of a note from .trash back. */
-  restore(name) {
+  /** The newest copy of a note from .trash back. When the note is there (the copy is an earlier version), the two swap:
+   *  the current text goes to the trash, so a second restore swaps them back. */
+  restore(name, { now = Date.now() } = {}) {
     const f = name.endsWith('.md') ? name : `${name}.md`
     const trash = path.join(this.dir, '.trash')
     const hit = (fs.existsSync(trash) ? fs.readdirSync(trash) : []).filter((x) => x.replace(/^\d+-/, '') === f).sort().pop()
     if (!hit) throw new Error(`${name} is not in the trash`)
-    if (fs.existsSync(this.file(f))) throw new Error(`A note named ${name} exists again`)
-    fs.renameSync(path.join(trash, hit), this.file(f))
-    // Newer than every tombstone (here and on the other side of the sync, which is never newer than ours, plus the
-    // sync's clock tolerance), so the next sync keeps it and passes it on.
+    const p = this.file(f)
+    const back = fs.readFileSync(path.join(trash, hit), 'utf8')
+    const current = fs.existsSync(p) ? { text: fs.readFileSync(p, 'utf8'), mtimeMs: fs.statSync(p).mtimeMs } : null
+    fs.rmSync(path.join(trash, hit))
+    // Newer than the copy that came back, so it is the one the next restore takes.
+    if (current) toTrash(this.dir, f, current.text, Math.max(now, Number(hit.split('-')[0]) + 1))
+    writeFileAtomic(p, back, { mode: 0o600 })
+    // Newer than every tombstone and than the version it replaces (here and on the other side of the sync, which is
+    // never newer than ours, plus the sync's clock tolerance), so the next sync keeps it and passes it on.
     const stones = this.tombstones()
-    const at = new Date(Math.max(Date.now(), (stones[f] ?? 0) + RESTORE_MARGIN_MS))
-    fs.utimesSync(this.file(f), at, at)
+    const at = new Date(Math.max(now, (stones[f] ?? 0) + RESTORE_MARGIN_MS, current ? Math.ceil(current.mtimeMs) + RESTORE_MARGIN_MS : 0))
+    fs.utimesSync(p, at, at)
     delete stones[f]
     writeFileAtomic(path.join(this.dir, '.tombstones.json'), JSON.stringify(stones, null, 2), { mode: 0o600 })
     this.reindex()
-    return { name: f.slice(0, -3), restored: true }
+    return { name: f.slice(0, -3), restored: true, ...(current ? { swapped: true } : {}) }
   }
 
-  /** The notes in the trash, newest first: { name, at }. */
+  /** The notes in the trash, newest first, each name once (its newest copy, the one restore takes): { name, at }.
+   *  `earlier`: the note is there, the copy is an earlier version (restore swaps them). */
   trash() {
     const dir = path.join(this.dir, '.trash')
     if (!fs.existsSync(dir)) return []
+    const seen = new Set()
     return fs
       .readdirSync(dir)
       .map((x) => /^(\d+)-(.+)\.md$/.exec(x))
       .filter(Boolean)
       .map((m) => ({ name: m[2], at: Number(m[1]) }))
       .sort((a, b) => b.at - a.at)
+      .filter((t) => !seen.has(t.name) && seen.add(t.name))
+      .map((t) => (fs.existsSync(this.file(t.name)) ? { ...t, earlier: true } : t))
   }
 
   /** Notes that match the words of `query` (all words count, more is better), best first. Two-letter words count too ("AI", "Go", "db"), but only as the exact word. */
@@ -646,13 +659,32 @@ const titleOf = (name) => {
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
-/** Keeps the last 200 notes in the trash (and none older than 180 days). */
+/** What the trash keeps: the newest `copies`, none older than `days`, at most `perNote` copies of one note (a note the
+ *  nightly run changes every day does not push the forgotten ones out). */
+export const TRASH = { copies: 200, days: 180, perNote: 10 }
+
 function pruneTrash(dir, now = Date.now()) {
   const items = fs.readdirSync(dir).filter((x) => /^\d+-/.test(x)).sort()
-  const old = now - 180 * 24 * 3600_000
+  const old = now - TRASH.days * 24 * 3600_000
+  const ofNote = new Map()
+  for (const x of [...items].reverse()) {
+    const n = x.replace(/^\d+-/, '')
+    ofNote.set(n, (ofNote.get(n) ?? 0) + 1)
+    if (ofNote.get(n) > TRASH.perNote) fs.rmSync(path.join(dir, x), { force: true })
+  }
   items.forEach((x, i) => {
-    if (i < items.length - 200 || Number(x.split('-')[0]) < old) fs.rmSync(path.join(dir, x), { force: true })
+    if (i < items.length - TRASH.copies || Number(x.split('-')[0]) < old) fs.rmSync(path.join(dir, x), { force: true })
   })
+}
+
+/** A copy of a note into .trash/ as `<at>-<file>`, its text through the one secret mask (secretmask.mjs): nothing in
+ *  the trash keeps a key, token or password in clear, also of a note written by hand or before a check knew its format.
+ *  Every copy the store puts there goes through here. */
+export function toTrash(dir, file, text, at = Date.now()) {
+  const trash = path.join(dir, '.trash')
+  fs.mkdirSync(trash, { recursive: true })
+  writeFileAtomic(path.join(trash, `${at}-${file}`), maskSecrets(text), { mode: 0o600 })
+  pruneTrash(trash, at)
 }
 
 // ---------- Claude Code: import and adopt ----------
@@ -739,11 +771,7 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
         res.skipped++
         continue
       }
-      if (have) {
-        const trash = path.join(store.dir, '.trash')
-        fs.mkdirSync(trash, { recursive: true })
-        fs.copyFileSync(dest, path.join(trash, `${now}-${fname}`))
-      }
+      if (have) toTrash(store.dir, fname, fs.readFileSync(dest, 'utf8'), now)
       const out = renderNote({ name: fname.slice(0, -3), description: meta.description || firstLine(body), type: TYPES.includes(meta.type) ? meta.type : 'reference', updated: meta.updated ?? today(mtime, tz), source, project }, body)
       writeFileAtomic(dest, out, { mode: 0o600, mtimeMs: mtime })
       owners[fname] = src
@@ -936,11 +964,7 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
         res.skipped++
         continue
       }
-      if (have) {
-        const trash = path.join(store.dir, '.trash')
-        fs.mkdirSync(trash, { recursive: true })
-        fs.copyFileSync(dest, path.join(trash, `${now}-${fname}`))
-      }
+      if (have) toTrash(store.dir, fname, fs.readFileSync(dest, 'utf8'), now)
       const description = clipText(oneLine(it.description), LIMITS.description)
       writeFileAtomic(dest, renderNote({ name, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), { mode: 0o600, mtimeMs: it.mtime })
       owners[fname] = key

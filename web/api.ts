@@ -1557,7 +1557,7 @@ const rawApi = {
   memorySearch: (q: string) => call<MemoryHit[]>('GET', `/api/memory/search?q=${enc(q)}`),
   saveMemoryNote: (note: { name?: string; title?: string; type: MemoryType; description: string; body: string; why?: string; project?: string | null; new?: boolean }) => call<{ name: string; created: boolean }>('POST', '/api/memory/notes', note),
   forgetMemoryNote: (name: string) => call<{ name: string }>('DELETE', `/api/memory/notes/${encodeURIComponent(name)}`),
-  restoreMemoryNote: (name: string) => call<{ name: string }>('POST', `/api/memory/notes/${encodeURIComponent(name)}/restore`),
+  restoreMemoryNote: (name: string) => call<{ name: string; swapped?: boolean }>('POST', `/api/memory/notes/${encodeURIComponent(name)}/restore`),
   importMemory: () => call<{ imported: string[]; updated: string[]; skipped: number; from: string[] }>('POST', '/api/memory/import'),
   reindexMemory: () => call<{ index: string }>('POST', '/api/memory/reindex'),
   /** The person's messages of the day across their tasks (the nightly curator reads them). */
@@ -1938,7 +1938,7 @@ export type MemoryNoteMeta = { name: string; file: string; description: string; 
 export type MemoryNote = MemoryNoteMeta & { body: string; text: string };
 export type MemoryHit = { name: string; description: string; type: string | null; updated: string | null; score: number; excerpt: string };
 export type MemoryLint = { notes: number; bytes: number; indexBytes: number; indexOver: boolean; duplicates: { a: string; b: string; score: number }[]; noType: string[]; noDescription: string[]; tooLong: string[]; notInIndex: string[]; indexWithoutNote: string[]; gonePaths: { name: string; path: string }[]; secrets?: string[] };
-export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; notes: MemoryNoteMeta[]; lint: MemoryLint; trash: { name: string; at: number }[] };
+export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; notes: MemoryNoteMeta[]; lint: MemoryLint; trash: { name: string; at: number; earlier?: boolean }[] };
 export type Language = 'en' | 'de' | 'es' | 'fr';
 /** The order of the person's providers (subscriptions and API keys alike) for Automatic and when one runs out (server/fallback.ts). */
 /** `modes`: the person's own switch per provider (missing = the default: subscriptions auto, everything paid per use or local ask first). */

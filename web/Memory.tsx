@@ -251,15 +251,13 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
             <span className="muted">{issues.join(" · ")}</span>
           </SetRow>
         )}
-        {state.trash.length > 0 && <SetRow label={tr("Trash")} tip={tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days.")} />}
+        {state.trash.length > 0 && <SetRow label={tr("Trash")} tip={tr("Forgotten notes and the earlier versions of changed notes: Restore brings one back (an earlier version swaps with the note). The trash keeps the last 200 for 180 days.")} />}
         {state.trash.slice(0, 8).map((t) => (
           <SetRow key={`${t.name}-${t.at}`} label={<span className="mem-trash-name">{t.name}</span>}>
-            <span className="muted">{shortDay(new Date(t.at))}</span>
-            {!state.notes.some((n) => n.name === t.name) && (
-              <Button variant="ghost" size="sm" onClick={() => restore(t.name)}>
-                {tr("Restore")}
-              </Button>
-            )}
+            <span className="muted">{t.earlier ? `${tr("Earlier version")} · ` : ""}{shortDay(new Date(t.at))}</span>
+            <Button variant="ghost" size="sm" onClick={() => restore(t.name)}>
+              {tr("Restore")}
+            </Button>
           </SetRow>
         ))}
       </SetAdvanced>

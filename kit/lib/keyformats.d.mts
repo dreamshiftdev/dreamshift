@@ -1,4 +1,4 @@
-// Types for keyformats.mjs (the service's secret mask imports it).
+// Types for keyformats.mjs (the secret mask, kit/lib/secretmask.mjs, imports it).
 export type KeyFormat = { what: string; any: string; whole: string };
 export const KEY_FORMATS: KeyFormat[];
 export const PRIVATE_KEY: RegExp;

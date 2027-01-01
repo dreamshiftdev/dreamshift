@@ -123,18 +123,28 @@ export function planSync(local, remote, state = {}, localStones = {}, remoteSton
 }
 
 const WRITER_IMPORT = "import { writeFileAtomic } from './writeatomic.cjs'\n"
+const MASK_IMPORT = "import { maskSecrets } from './secretmask.mjs'\n"
+const KEYS_IMPORT = "import { keyPattern } from './keyformats.mjs'\n"
 
 /**
  * memory-io.mjs as one text for `node -e` on the server: its import of the one whole-file write is replaced by
- * writeatomic.cjs itself, run as the CommonJS module it is (it needs only node: built-ins).
+ * writeatomic.cjs itself, run as the CommonJS module it is (it needs only node: built-ins), and its import of the secret
+ * mask by secretmask.mjs and keyformats.mjs in a scope of their own (both are pure, without imports of their own).
  */
 export function remoteSource() {
   const lib = path.dirname(fileURLToPath(import.meta.url))
   const io = fs.readFileSync(path.join(lib, 'memory-io.mjs'), 'utf8')
   if (!io.includes(WRITER_IMPORT)) throw new Error('memory-io.mjs no longer imports writeatomic.cjs as memsync expects')
+  if (!io.includes(MASK_IMPORT)) throw new Error('memory-io.mjs no longer imports secretmask.mjs as memsync expects')
+  const mask = fs.readFileSync(path.join(lib, 'secretmask.mjs'), 'utf8')
+  if (!mask.includes(KEYS_IMPORT)) throw new Error('secretmask.mjs no longer imports keyformats.mjs as memsync expects')
+  const plain = (src) => src.replace(/^export /gm, '')
+  const keys = fs.readFileSync(path.join(lib, 'keyformats.mjs'), 'utf8')
+  if (/^import /m.test(keys)) throw new Error('keyformats.mjs has an import of its own: memsync cannot send it to the server')
+  const masker = `const { maskSecrets } = (() => {\n${plain(keys)}\n${plain(mask.replace(KEYS_IMPORT, ''))}\nreturn { maskSecrets }\n})()\n`
   const writer = fs.readFileSync(path.join(lib, 'writeatomic.cjs'), 'utf8')
   const inline = `const { writeFileAtomic } = ((module, require) => {\n${writer}\nreturn module.exports\n})({ exports: {} }, (await import('node:module')).createRequire(import.meta.url))\n`
-  return io.replace(WRITER_IMPORT, () => inline)
+  return io.replace(WRITER_IMPORT, () => inline).replace(MASK_IMPORT, () => masker)
 }
 
 /** Runs one memory-io operation on the server, as `user` (sudo) or as the ssh user. Status 255: not reachable. */

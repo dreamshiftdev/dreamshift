@@ -374,11 +374,12 @@ export const UNDO_TABLE: Record<string, Entry> = {
   importLinear: { what: () => t("Imported from Linear"), why: () => t("Delete the to-dos you do not want.") },
   importGithub: { what: () => t("Imported from GitHub"), why: () => t("Delete the to-dos you do not want.") },
   importCsv: { what: () => t("Imported a CSV file"), why: () => t("Delete the to-dos you do not want.") },
-  // Settings › Memory: a forgotten note is in the trash, so forget and restore take each other back; a new note goes
-  // again; an edit has no old text here.
+  // Settings › Memory: a forgotten note is in the trash, so forget and restore take each other back, and a restore that
+  // swapped an earlier version in is taken back by another one; a new note goes again; an edit is taken back with
+  // Restore in the trash, which holds its earlier version.
   // Area "memory": the page reloads after their Z; topic `memory:forget:…`: its own "Forgot … Undo" runs that step (undoTopic).
   forgetMemoryNote: { what: () => t("Forgot a memory note"), area: "memory", topic: (a) => `memory:forget:${a[0]}`, inverse: (api, a) => () => api.restoreMemoryNote(...([a[0]] as never[])) },
-  restoreMemoryNote: { what: () => t("Restored a memory note"), area: "memory", topic: (a) => `memory:restore:${a[0]}`, inverse: (api, a) => () => api.forgetMemoryNote(...([a[0]] as never[])) },
+  restoreMemoryNote: { what: () => t("Restored a memory note"), area: "memory", topic: (a) => `memory:restore:${a[0]}`, inverse: (api, a, r) => () => ((r as { swapped?: boolean } | undefined)?.swapped ? api.restoreMemoryNote : api.forgetMemoryNote)(...([a[0]] as never[])) },
   saveMemoryNote: {
     // A note without a name may still go into one that is there (`created: false`): the answer says which.
     what: () => t("Saved a memory note"),

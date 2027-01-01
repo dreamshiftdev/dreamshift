@@ -37,7 +37,7 @@ struct MemoryState: Decodable, Equatable {
         var gonePaths: [Gone]
         var secrets: [String]?
     }
-    struct Trashed: Decodable, Equatable { var name: String; var at: Double }
+    struct Trashed: Decodable, Equatable, Hashable { var name: String; var at: Double; var earlier: Bool? }
     var mode: String
     var setting: String
     var dir: String
@@ -48,6 +48,7 @@ struct MemoryState: Decodable, Equatable {
 /// `created`: a new note (false: it went into one that was there).
 struct MemorySaved: Decodable { var name: String; var created: Bool? }
 private struct MemoryImported: Decodable { var imported: [String]; var updated: [String] }
+private struct MemoryRestored: Decodable { var swapped: Bool? }
 
 extension API {
     private func memPath(_ name: String) -> String {
@@ -63,7 +64,10 @@ extension API {
         return try JSONDecoder().decode(MemorySaved.self, from: await send("/api/memory/notes", method: "POST", body: b, timeout: 20))
     }
     func forgetMemoryNote(_ name: String) async throws { _ = try await send(memPath(name), method: "DELETE", timeout: 20) }
-    func restoreMemoryNote(_ name: String) async throws { _ = try await send(memPath(name) + "/restore", method: "POST", body: [:], timeout: 20) }
+    /// True: an earlier version swapped with the note (another restore swaps them back).
+    @discardableResult func restoreMemoryNote(_ name: String) async throws -> Bool {
+        try JSONDecoder().decode(MemoryRestored.self, from: await send(memPath(name) + "/restore", method: "POST", body: [:], timeout: 20)).swapped ?? false
+    }
     /// The number of notes imported or updated.
     func importMemory() async throws -> Int {
         let r = try JSONDecoder().decode(MemoryImported.self, from: await send("/api/memory/import", method: "POST", body: [:], timeout: 60))
@@ -209,11 +213,11 @@ struct MemoryView: View {
                     }
                     if !state.trash.isEmpty {
                         Text(tr(M.trash)).font(.subheadline.weight(.semibold))
-                        ForEach(state.trash.prefix(8).filter { t in !state.notes.contains { $0.name == t.name } }, id: \.name) { t in
+                        ForEach(Array(state.trash.prefix(8)), id: \.self) { t in
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(t.name).font(.subheadline)
-                                    Text(DateText.day(Date(timeIntervalSince1970: t.at / 1000), year: Calendar.current.component(.year, from: Date(timeIntervalSince1970: t.at / 1000)) != Calendar.current.component(.year, from: Date()))).font(.caption).foregroundStyle(.secondary)
+                                    Text((t.earlier == true ? tr("Earlier version") + " · " : "") + DateText.day(Date(timeIntervalSince1970: t.at / 1000), year: Calendar.current.component(.year, from: Date(timeIntervalSince1970: t.at / 1000)) != Calendar.current.component(.year, from: Date()))).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 Button(tr("Restore")) { Task { await restore(t.name) } }
@@ -221,7 +225,7 @@ struct MemoryView: View {
                         }
                     }
                 } header: { Text(tr(M.advanced)) } footer: {
-                    Text(tr("Bring in what Claude Code, Codex and Antigravity kept in their own memories (also runs every 6 hours)") + (state.trash.isEmpty ? "" : ". " + tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days.")))
+                    Text(tr("Bring in what Claude Code, Codex and Antigravity kept in their own memories (also runs every 6 hours)") + (state.trash.isEmpty ? "" : ". " + tr("Forgotten notes and the earlier versions of changed notes: Restore brings one back (an earlier version swaps with the note). The trash keeps the last 200 for 180 days.")))
                 }
             } else if error == nil {
                 Section { SkeletonRows(count: 3, trailing: .chevron) }
@@ -282,11 +286,15 @@ struct MemoryView: View {
     private func restore(_ name: String, undo: Bool = true) async {
         guard let api = store.api else { return }
         do {
-            try await api.restoreMemoryNote(name)
+            let swapped = try await api.restoreMemoryNote(name)
             if gone == name { gone = nil }
             await load()
             if undo {
-                store.undoable(tr("Restored a memory note")) { try await api.forgetMemoryNote(name); await load() }
+                // A swap is taken back by another one; a note that came back goes to the trash again.
+                store.undoable(tr("Restored a memory note")) {
+                    if swapped { try await api.restoreMemoryNote(name) } else { try await api.forgetMemoryNote(name) }
+                    await load()
+                }
             } else {
                 store.show(tr("\"{name}\" is back.", ["name": name]), undo: nil, reopen: nil)
             }

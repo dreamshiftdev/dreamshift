@@ -29,7 +29,9 @@ import kotlinx.serialization.Serializable
     val duplicates: List<MemoryPair> = emptyList(), val tooLong: List<String> = emptyList(),
     val gonePaths: List<MemoryGonePath> = emptyList(), val secrets: List<String>? = null,
 )
-@Serializable data class MemoryTrash(val name: String = "", val at: Double = 0.0)
+@Serializable data class MemoryTrash(val name: String = "", val at: Double = 0.0, val earlier: Boolean = false)
+/** POST /api/memory/notes/<name>/restore: `swapped`, an earlier version swapped with the note (another restore swaps them back). */
+@Serializable data class MemoryRestored(val swapped: Boolean = false)
 @Serializable data class MemoryState(
     val mode: String = "taskdesk", val setting: String = "taskdesk", val dir: String = "",
     val notes: List<MemoryNoteMeta> = emptyList(), val lint: MemoryLint = MemoryLint(), val trash: List<MemoryTrash> = emptyList(),

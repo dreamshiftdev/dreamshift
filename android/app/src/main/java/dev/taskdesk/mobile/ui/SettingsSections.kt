@@ -62,6 +62,7 @@ import dev.taskdesk.mobile.api.FeatureSettingsView
 import dev.taskdesk.mobile.api.MemoryImport
 import dev.taskdesk.mobile.api.MemoryNote
 import dev.taskdesk.mobile.api.MemoryNoteMeta
+import dev.taskdesk.mobile.api.MemoryRestored
 import dev.taskdesk.mobile.api.MemoryState
 import dev.taskdesk.mobile.api.NameAnswer
 import dev.taskdesk.mobile.api.PeopleAdmin
@@ -401,13 +402,18 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         )
         if (issues.isNotEmpty()) LabeledRow(tr(M.CLEAN_UP), issues.joinToString(" · "))
         if (s.trash.isNotEmpty()) {
-            LabeledRow(tr(M.TRASH), tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days."))
+            LabeledRow(tr(M.TRASH), tr("Forgotten notes and the earlier versions of changed notes: Restore brings one back (an earlier version swaps with the note). The trash keeps the last 200 for 180 days."))
             s.trash.take(8).forEach { t ->
-                LabeledRow(t.name, shortDay(t.at)) {
-                    if (s.notes.none { it.name == t.name }) TextButton(onClick = {
+                LabeledRow(t.name, (if (t.earlier) tr("Earlier version") + " · " else "") + shortDay(t.at)) {
+                    TextButton(onClick = {
                         act {
-                            call("/api/memory/notes/${enc(t.name)}/restore", "POST", emptyMap()); load(); note = Note(true, tr("\"{name}\" is back.", "name" to t.name))
-                            dev.taskdesk.mobile.SettingsUndo.record(tr("Restored a memory note")) { call("/api/memory/notes/${enc(t.name)}", "DELETE", null); load() }
+                            val swapped = call.send<MemoryRestored>("/api/memory/notes/${enc(t.name)}/restore").swapped
+                            load(); note = Note(true, tr("\"{name}\" is back.", "name" to t.name))
+                            // A swap is taken back by another one; a note that came back goes to the trash again.
+                            dev.taskdesk.mobile.SettingsUndo.record(tr("Restored a memory note")) {
+                                if (swapped) call("/api/memory/notes/${enc(t.name)}/restore", "POST", emptyMap()) else call("/api/memory/notes/${enc(t.name)}", "DELETE", null)
+                                load()
+                            }
                         }
                     }, enabled = !offline) { Text(tr("Restore")) }
                 }

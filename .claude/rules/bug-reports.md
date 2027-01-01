@@ -2,6 +2,7 @@
 paths:
   - "server/bugreport.ts"
   - "server/secretmask.ts"
+  - "kit/lib/secretmask.mjs"
   - "kit/lib/keyformats.mjs"
   - "server/routes/reports.ts"
   - "web/BugReport.tsx"

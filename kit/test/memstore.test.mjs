@@ -117,7 +117,7 @@ test('save: a note whose name is not a slug (Claude Code\'s feedback_testing) is
   fs.writeFileSync(path.join(store.dir, 'feedback_testing.md'), renderNote({ name: native.name, description: native.description, type: 'feedback' }, native.body))
   fs.writeFileSync(path.join(store.dir, 'MEMORY.md'), `- [Testing](feedback_testing.md) — ${native.description}\n`)
   const r = store.save({ ...native, body: 'Use the real database, also for the payment tests.\n\n**Why:** a mock hid a broken migration.' })
-  assert.deepEqual(r, { name: 'feedback_testing', created: false, updated: true })
+  assert.deepEqual(r, { name: 'feedback_testing', created: false, updated: true, trashed: true })
   assert.deepEqual(fs.readdirSync(store.dir).filter((f) => f.endsWith('.md')).sort(), ['MEMORY.md', 'feedback_testing.md'], 'no copy next to it')
   assert.equal(store.indexText(), `- [Testing](feedback_testing.md) — ${native.description}\n`, 'its index line stays')
 })
@@ -194,7 +194,7 @@ test('save: a description that starts like another note\'s (the same first 60 ch
   assert.ok(rb.name.length <= 60)
   assert.equal(store.get(ra.name).body, a.body, 'the first note is still there')
   assert.ok(store.indexText().includes(`[${[...b.description].slice(0, 80).join('')}](${rb.name}.md)`), 'the index shows the words, not the hash')
-  for (const [note, name] of [[a, ra.name], [b, rb.name]]) assert.deepEqual(store.save({ ...note, body: 'New text.' }), { name, created: false, updated: true }, 'the same description updates its own note')
+  for (const [note, name] of [[a, ra.name], [b, rb.name]]) assert.deepEqual(store.save({ ...note, body: 'New text.' }), { name, created: false, updated: true, trashed: true }, 'the same description updates its own note')
   store.forget(ra.name)
   assert.equal(store.save(b).name, rb.name, 'also when the plain name is free again')
 })
@@ -241,6 +241,56 @@ test('forget moves to the trash with a tombstone; restore brings it back', () =>
   assert.ok(store.get(name))
   assert.deepEqual(store.tombstones(), {})
   assert.match(store.indexText(), new RegExp(`${name}\\.md`))
+})
+
+test('a changed note leaves its earlier version in the trash; restore swaps the two, again and back', () => {
+  const { store } = fresh()
+  const { name } = store.save(fb, { now: 1000 })
+  assert.equal(store.save(fb, { now: 2000 }).trashed, undefined, 'the same text again: nothing to keep')
+  assert.deepEqual(store.trash(), [])
+  const r = store.save({ ...fb, name, body: 'Merge only after a review.' }, { now: 3000 })
+  assert.equal(r.trashed, true)
+  assert.deepEqual(store.trash(), [{ name, at: 3000, earlier: true }])
+  const before = store.get(name).mtimeMs
+  assert.deepEqual(store.restore(name, { now: 4000 }), { name, restored: true, swapped: true })
+  assert.match(store.get(name).body, /^Merge and deploy after CI is green\./)
+  assert.ok(store.get(name).mtimeMs >= before + RESTORE_MARGIN_MS - 1, 'newer than the version it replaced, so the sync passes it on')
+  assert.deepEqual(store.trash(), [{ name, at: 4000, earlier: true }], 'the text it replaced is the one copy left')
+  store.restore(name, { now: 5000 })
+  assert.match(store.get(name).body, /^Merge only after a review\./, 'a second restore swaps them back')
+  // Forgotten, then restored: no note there, nothing to swap.
+  store.forget(name, { now: 6000 })
+  assert.deepEqual(store.trash()[0], { name, at: 6000 }, 'each name once, its newest copy')
+  assert.deepEqual(store.restore(name, { now: 7000 }), { name, restored: true })
+})
+
+test('the trash keeps no secret in clear: an earlier version, a forgotten note and an import\'s replaced copy are masked', () => {
+  const { store } = fresh()
+  const { name } = store.save(fb, { now: 1000 })
+  const key = 'ghp_' + 'a1B2c3D4e5F6'.repeat(3)
+  const file = path.join(store.dir, `${name}.md`)
+  // Written by hand (or by Claude Code into its own auto memory), past the check of save.
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Merge and deploy', `Deploy with ${key}, then merge and deploy`))
+  store.save({ ...fb, name, body: 'Merge after CI.' }, { now: 2000 })
+  const trashed = () => fs.readdirSync(path.join(store.dir, '.trash')).map((f) => fs.readFileSync(path.join(store.dir, '.trash', f), 'utf8'))
+  assert.ok(trashed().every((t) => !t.includes(key)) && trashed().some((t) => t.includes('Deploy with [hidden]')))
+  store.restore(name, { now: 3000 })
+  assert.match(store.get(name).body, /Deploy with \[hidden\]/, 'what comes back is the masked text')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('[hidden]', key))
+  store.forget(name, { now: 4000 })
+  assert.ok(trashed().length >= 2 && trashed().every((t) => !t.includes(key)))
+})
+
+test('the trash keeps at most 10 copies of one note, so a note changed every night does not push the forgotten ones out', () => {
+  const { store } = fresh()
+  const other = store.save({ type: 'reference', description: 'Where the release notes live', body: 'docs/RELEASING.md.' }, { now: 500 }).name
+  store.forget(other, { now: 600 })
+  const { name } = store.save(fb, { now: 1000 })
+  for (let i = 1; i <= 15; i++) store.save({ ...fb, name, body: `Merge after ${i} green runs.` }, { now: 1000 + i })
+  const files = fs.readdirSync(path.join(store.dir, '.trash'))
+  assert.equal(files.filter((f) => f.endsWith(`-${name}.md`)).length, 10)
+  assert.ok(files.includes(`600-${other}.md`), 'the forgotten note stays')
+  assert.ok(files.includes(`1015-${name}.md`), 'the newest versions stay')
 })
 
 test('save: a note saved again after a forget is dated past the tombstone, so the next sync keeps it (#6154)', () => {

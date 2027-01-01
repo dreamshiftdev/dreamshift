@@ -52,7 +52,9 @@ The four tools are taskdesk tools (`server/tools.ts`), so every engine has them,
 - no near duplicate: a note that says nearly the same is refused with its name, so the agent updates that one (same name = update), unless it says `new: true`;
 - at most 300 notes.
 
-A forgotten note goes to `.trash/` (restore in Settings › Memory; the last 200 for 180 days) and leaves a tombstone in `.tombstones.json`. A restored note gets a time newer than its tombstone, so the sync keeps it and brings it back on the other side too.
+A forgotten note goes to `.trash/` (restore in Settings › Memory) and leaves a tombstone in `.tombstones.json`. A changed note leaves its earlier version there too (saving the same text again leaves nothing); Settings › Memory shows it as "Earlier version", and Restore swaps the two: the earlier text becomes the note and the current one goes to the trash, so a second Restore swaps them back. The trash keeps the last 200 copies for 180 days, at most 10 of one note, and lists each note once (its newest copy, the one Restore takes). A restored note gets a time newer than its tombstone and than the version it replaced, so the sync keeps it and brings it back on the other side too.
+
+Nothing in the trash keeps a secret in clear: every copy the store puts there (an earlier version, a forgotten note, the copy an import replaces, a note the sync forgets on the other side) goes through the one secret mask (`kit/lib/secretmask.mjs`, which the service uses too), also when the note was written by hand past the save check. A key, token or password in it becomes `[hidden]`, and that is what Restore brings back. The trash is per side: the sync does not copy it, so an earlier version is in the trash of the side where the note changed (for the nightly run, the server).
 
 ## Each model's own memory comes in
 
@@ -93,7 +95,7 @@ The nightly retro (server mode, `kit/retro/NIGHTLY.md` step 5) works on the memo
 2. captures: `GET /api/memory/day?since=` gives the person's messages of the day across their chats, each with the agent's text before it; corrections, confirmed ways of working, preferences, decisions and lasting facts become notes (an existing note is updated, not doubled);
 3. cleans up: merges duplicates, fixes contradictions (the newer fact wins), removes stale notes (a path or tool that is gone, a finished one-off), splits notes over the limits; a rule for every project goes to the morning card as a proposal for the person's rules;
 4. keeps the index under 4 KB;
-5. says on the morning card what changed. Every change can be undone (the trash).
+5. says on the morning card what changed. Every change can be undone: a forgotten note and the earlier version of a changed one are in the trash (Restore).
 
 ## Sync between the person's computer and the server
 

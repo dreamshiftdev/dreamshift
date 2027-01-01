@@ -1,7 +1,7 @@
 // The file side of `taskdesk memory sync` (lib/memsync.mjs): list, read and write one memory folder.
 // Only node: built-ins and the one whole-file write (writeatomic.cjs, built-ins only too), because the same source also
-// runs on the server: memsync sends this file's text, with writeatomic.cjs's text in place of its import, to
-// `node --input-type=module -e` over ssh, so the server needs no particular kit version for it.
+// runs on the server: memsync sends this file's text, with writeatomic.cjs's and the secret mask's texts in place of their
+// imports, to `node --input-type=module -e` over ssh, so the server needs no particular kit version for it.
 // Never deletes a memory file. A file it replaces is copied to the backup folder first, and it writes only when the
 // file is still the one the plan saw (sha1), so a file an agent changed in the meantime is left alone.
 import crypto from 'node:crypto'
@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { writeFileAtomic } from './writeatomic.cjs'
+import { maskSecrets } from './secretmask.mjs'
 
 /** Memory files: one folder, *.md, no dot files (writeatomic.cjs's temp files start with a dot). */
 export const MEMORY_NAME = /^[A-Za-z0-9][A-Za-z0-9._ -]*\.md$/
@@ -107,7 +108,7 @@ export function writeMemory(dir, { files, backup }) {
 
 /**
  * A note forgotten on the other side (its tombstone is newer than this copy): moved to .trash here too, with a tombstone,
- * as lib/memstore.mjs's forget does. Only when it is still the file the plan saw (sha1). Returns { name: 'ok'|'changed'|'gone' }.
+ * as lib/memstore.mjs's forget does (its text through the one secret mask, as everything in the trash). Only when it is still the file the plan saw (sha1). Returns { name: 'ok'|'changed'|'gone' }.
  */
 export function removeMemory(dir, { names, at }) {
   dir = expandHome(dir)
@@ -132,7 +133,8 @@ export function removeMemory(dir, { names, at }) {
     }
     const trash = path.join(dir, '.trash')
     fs.mkdirSync(trash, { recursive: true })
-    fs.renameSync(p, path.join(trash, `${at}-${name}`))
+    writeFileAtomic(path.join(trash, `${at}-${name}`), maskSecrets(fs.readFileSync(p, 'utf8')), { mode: 0o600 })
+    fs.rmSync(p)
     stones[name] = at
     results[name] = 'ok'
   }
