@@ -4,6 +4,7 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 ## Unreleased
 
+- A question card where you can tick several options shows them as equal rows, as on the done card: the first one is marked "Recommended" instead of being drawn as a button that hid its tick.
 - After you pick an option on a card, the focus stays at that card's line in the chat, so a screen reader no longer starts again at the top of the page.
 - Connectors: Stop in a chat now also cancels the call that still runs at a local connector reached through the connector gateway; other chats' calls there go on.
 
