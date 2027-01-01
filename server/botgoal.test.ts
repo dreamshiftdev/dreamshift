@@ -286,6 +286,12 @@ test('a percent goal keeps up to two decimals, so its text matches its status', 
   assert.equal(formatGoalValue(2, '%'), '2%');
 });
 
+test('a goal value below one keeps two digits, so its text matches its status', () => {
+  assert.equal(formatGoalValue(0.14, ''), '0.14');
+  assert.equal(formatGoalValue(0.04, 's'), '0.04 s');
+  assert.equal(formatGoalValue(0.5, 's'), '0.5 s');
+});
+
 test('a goal value that rounds to one uses the singular unit', () => {
   assert.equal(formatGoalValue(1, 'runs'), '1 run');
   assert.equal(formatGoalValue(0.96, 'runs'), '1 run');
