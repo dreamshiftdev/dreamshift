@@ -70,7 +70,10 @@ export function readMemory(dir, names) {
  */
 export function writeMemory(dir, { files, backup }) {
   dir = expandHome(dir)
-  fs.mkdirSync(dir, { recursive: true })
+  // The store keeps the folder and its notes private (lib/memstore.mjs, 0o700 and 0o600) and only the person may read
+  // them; a folder this side makes, and every note it brings or replaces, stay as private, also on a server where other
+  // people have an account of their own.
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   const results = {}
   let backupDir = null
   for (const f of files) {
@@ -98,7 +101,7 @@ export function writeMemory(dir, { files, backup }) {
       }
       fs.copyFileSync(p, path.join(backupDir, f.name))
     }
-    writeFileAtomic(p, buf, { mode: 0o644, mtimeMs: f.mtimeMs })
+    writeFileAtomic(p, buf, { mode: 0o600, mtimeMs: f.mtimeMs })
     results[f.name] = 'ok'
   }
   if (backupDir) pruneBackups(path.dirname(backupDir))
