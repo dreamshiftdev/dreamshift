@@ -89,6 +89,13 @@ test("fileUrlPath: a file:// link in a folder with a space, or on Windows, names
   assert.equal(fileUrlPath("https://example.com/report.pdf", "/Users/alice/proj"), null);
 });
 
+test("fileUrlPath: a file:// link names files with brackets, a comma or an apostrophe", () => {
+  const cwd = "/home/u/proj";
+  for (const name of ["Invoice (1).pdf", "Smith, John.pdf", "Bob's notes.md"]) {
+    assert.deepEqual(fileUrlPath(`file://${cwd}/${encodeURIComponent(name)}`, cwd), { path: name }, name);
+  }
+});
+
 test("chatPath: a range of lines opens at its first line", () => {
   const cwd = "/home/u/proj";
   assert.deepEqual(chatPath("web/App.tsx:120-135", cwd), { path: "web/App.tsx", line: 120 });
