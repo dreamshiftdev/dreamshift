@@ -6,6 +6,19 @@ import type { Issue, IssueFields } from './api.ts';
 import { clip, clipDots } from '../shared/text/clip.ts';
 import { matches as searchMatches } from './search.ts';
 import { BUCKETS, bucketOf, byDue, cleanGroupName, DAY_TIME, hasTime, type Bucket } from './todos.ts';
+
+/** Each edit can trigger a full refresh. Only the newest request may update this page or report an error. */
+export function issueLoader<T>(read: () => Promise<T>, show: (list: T) => void, fail: (error: Error) => void) {
+  let latest = 0;
+  return () => {
+    const id = ++latest;
+    return read().then(
+      (list) => { if (id === latest) show(list); },
+      (error: Error) => { if (id === latest) fail(error); },
+    );
+  };
+}
+
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 // The names stay English here (the server uses them); the web translates them where it shows them.
