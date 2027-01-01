@@ -21,17 +21,41 @@ const REGISTRY = 'agentclientprotocol/registry';
 const TARGETS = ['linux-x86_64', 'linux-aarch64'];
 const DAY = 86_400_000;
 
-/** -1, 0 or 1: numeric parts compared as numbers (3000.18.13 > 3000.18.2, 2026.12.23 > 2026.12.04). */
+/** -1, 0 or 1 in SemVer order: numeric parts as numbers (3000.18.13 > 3000.18.2), build metadata (+...) ignored, a release above its own prereleases. */
 export function compareVersions(a, b) {
-  const pa = String(a).split(/[.+-]/);
-  const pb = String(b).split(/[.+-]/);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const x = pa[i] ?? '0';
-    const y = pb[i] ?? '0';
+  const read = (value) => {
+    const version = String(value).split('+')[0];
+    const dash = version.indexOf('-');
+    return dash === -1 ? { core: version, pre: [] } : { core: version.slice(0, dash), pre: version.slice(dash + 1).split('.') };
+  };
+  const pa = read(a);
+  const pb = read(b);
+  const ca = pa.core.split('.');
+  const cb = pb.core.split('.');
+  for (let i = 0; i < Math.max(ca.length, cb.length); i++) {
+    const x = ca[i] ?? '0';
+    const y = cb[i] ?? '0';
     const nx = /^\d+$/.test(x) ? Number(x) : NaN;
     const ny = /^\d+$/.test(y) ? Number(y) : NaN;
-    const c = Number.isNaN(nx) || Number.isNaN(ny) ? x.localeCompare(y) : nx - ny;
+    const c = Number.isNaN(nx) || Number.isNaN(ny) ? (x < y ? -1 : x > y ? 1 : 0) : nx - ny;
     if (c) return c < 0 ? -1 : 1;
+  }
+  if (!pa.pre.length || !pb.pre.length) return pa.pre.length === pb.pre.length ? 0 : pa.pre.length ? -1 : 1;
+  for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i++) {
+    if (i >= pa.pre.length) return -1;
+    if (i >= pb.pre.length) return 1;
+    const x = pa.pre[i];
+    const y = pb.pre[i];
+    const nx = /^\d+$/.test(x);
+    const ny = /^\d+$/.test(y);
+    if (nx && ny) {
+      const d = Number(x) - Number(y);
+      if (d) return d < 0 ? -1 : 1;
+    } else if (nx !== ny) {
+      return nx ? -1 : 1; // numeric identifiers sort before alphanumeric ones
+    } else if (x !== y) {
+      return x < y ? -1 : 1; // ASCII order
+    }
   }
   return 0;
 }
