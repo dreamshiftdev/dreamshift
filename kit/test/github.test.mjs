@@ -86,12 +86,27 @@ test('refresh: renews near the end with the refresh token and the client id only
     'POST /login/oauth/access_token': () => ({ access_token: 'ghu_new', expires_in: 28800, refresh_token: 'ghr_new', refresh_token_expires_in: 15897600 }),
   })
   const given = []
-  assert.equal(await refresh({ fetchImpl, file, now, gh: (t) => given.push(t) }), 'renewed')
+  assert.equal(await refresh({ fetchImpl, file, now, gh: (t) => given.push(t), cli: fakeCli('ghu_old', ['octo']).cli }), 'renewed')
   assert.deepEqual(calls[0].body, { client_id: APP.clientId, grant_type: 'refresh_token', refresh_token: 'ghr_old' })
   assert.deepEqual(given, ['ghu_new'])
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
   assert.equal(saved.refresh_token, 'ghr_new')
   assert.equal(saved.login, 'octo')
+})
+
+test('refresh: a login the person gave gh stays, an older app token in gh is replaced', async () => {
+  const file = tmp()
+  const handed = async (held) => {
+    fs.writeFileSync(file, JSON.stringify({ access_token: 'ghu_old', expires_at: Date.now() + 60_000, refresh_token: 'ghr_old', login: 'octo' }))
+    const { fetchImpl } = fakeGithub({ 'POST /login/oauth/access_token': () => ({ access_token: 'ghu_new', expires_in: 28800, refresh_token: 'ghr_new' }) })
+    const given = []
+    assert.equal(await refresh({ fetchImpl, file, cli: fakeCli(held, ['octo']).cli, gh: (t) => given.push(t) }), 'renewed')
+    return given
+  }
+  assert.deepEqual(await handed('gho_own'), [])
+  // One hand-over failed before: gh still holds the token before the saved one.
+  assert.deepEqual(await handed('ghu_older'), ['ghu_new'])
+  assert.deepEqual(await handed(null), ['ghu_new'])
 })
 
 test('refresh: nothing to do without a file or with a fresh token; a revoked one ends the sign-in', async () => {
@@ -332,7 +347,7 @@ test('login and refresh use the own app\'s client ID and record it with the toke
   assert.match(out, /github\.com\/apps\/acme-agents\/installations\/new/)
   assert.doesNotMatch(out, /Bug reports work now/)
   assert.equal(loadSaved(file).client_id, OWN.clientId)
-  assert.equal(await refresh({ fetchImpl, file, force: true, gh: () => {} }), 'renewed')
+  assert.equal(await refresh({ fetchImpl, file, force: true, gh: () => {}, cli: fakeCli(null, []).cli }), 'renewed')
   for (const c of calls.filter((c) => c.body)) assert.equal(c.body.client_id, OWN.clientId)
   assert.equal(tokenClientId(loadSaved(file)), OWN.clientId)
 })

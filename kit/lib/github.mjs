@@ -372,7 +372,7 @@ async function repoChoice(token, { log, fetchImpl, wait, pause = sleep, app = DE
 }
 
 /** Renews the token when it ends within the hour (or always with `force`). Returns what happened. */
-export async function refresh({ fetchImpl = fetch, file = TOKEN_FILE, force = false, now = Date.now(), gh = giveToGh } = {}) {
+export async function refresh({ fetchImpl = fetch, file = TOKEN_FILE, force = false, now = Date.now(), gh = giveToGh, cli = ghCli } = {}) {
   const t = loadToken(file)
   if (!t) return 'none'
   if (!force && !needsRenewal(t, now)) return 'fresh'
@@ -399,7 +399,10 @@ export async function refresh({ fetchImpl = fetch, file = TOKEN_FILE, force = fa
   // Signed out while GitHub answered (`logout` deleted the file): the new token must not bring the sign-in back.
   if (!loadToken(file)) return 'none'
   saveToken(next, file)
-  gh(next.access_token)
+  // A login the person gave gh themselves (gh auth login) stays. Any app token (ghu_) is replaced, not only the saved
+  // one: gh holds an older one when an earlier renewal did not reach it.
+  const held = cli.token()
+  if (!held || held.startsWith('ghu_')) gh(next.access_token)
   return 'renewed'
 }
 
