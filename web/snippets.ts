@@ -77,10 +77,11 @@ const DIPLOMA = /^dipl\.(?:\s*-?\s*\p{L}{2,}\.)*(?:\s*\((?:fh|ba|th|tu|univ\.?)\
 const ACADEMIC =
   /^(?:(?:med|dent|vet|jur|iur|phil|habil|ing|techn|theol|oec|pharm|agr|paed)\.(?:\s*|$)|-\s*ing\.(?:\s*e\.\s*h\.)?(?:\s*|$)|rer\.\s*(?:nat|soc|pol|hum)\.(?:\s*|$)|sc\.\s*(?:nat|techn|hum|math)\.(?:\s*|$)|h\.\s*c\.(?:\s*|$))/i;
 
-/** A degree or suffix, which may follow a name after a comma. */
-const SUFFIX = /^(?:ph\.?d|mba|md|m\.?sc|b\.?sc|m\.d|d\.d\.s|d\.v\.m|j\.d|m\.b\.a|m\.eng|b\.eng|ll\.m|m\.a|m\.s|b\.a|b\.s|jr|sr)\.?$/i;
+/** A degree or company suffix, which may follow a name after a comma. */
+const SUFFIX = /^(?:ph\.?d|mba|md|m\.?sc|b\.?sc|m\.d|d\.d\.s|d\.v\.m|j\.d|m\.b\.a|m\.eng|b\.eng|ll\.m|m\.a|m\.s|b\.a|b\.s|jr|sr|inc|llc|ltd|corp|gmbh)\.?$/i;
 
-/** A name without the comma parts that are only degrees, so "Doe, Jane" stays and "Jane Doe, PhD" loses ", PhD". */
+/** A name without the comma parts that are only degrees or company suffixes, so "Doe, Jane" stays, "Jane Doe, PhD"
+ *  and "Acme, Inc." lose their suffix. */
 function dropSuffixes(name: string): string {
   return name
     .split(",")
