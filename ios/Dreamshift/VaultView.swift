@@ -170,6 +170,8 @@ struct ConnectorGrantSections<Middle: View>: View {
                 Spacer()
                 Text(g.mode == "write" ? tr("READ AND WRITE") : tr("read only")).font(.caption2.weight(.bold)).foregroundStyle(g.mode == "write" ? Color.red : Color.secondary)
             }
+            // What the yes allows; the asking call below it is one example of it.
+            Text(GrantScope.text(mode: g.mode, account: page.name(g.account), minutes: g.minutes)).font(.subheadline)
             Text(g.reason).font(.body)
             Text("\(g.taskTitle) · \(g.minutes) min").font(.caption).foregroundStyle(.secondary) // i18n-ignore
             HStack {

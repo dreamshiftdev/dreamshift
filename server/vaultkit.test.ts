@@ -194,4 +194,6 @@ test('the web card lists its open request as a connector the phone approves', as
   const r = _phoneOnly('ann').find((x) => x.taskId === t.id);
   assert.equal(r?.kind, 'connector');
   assert.equal(r?.what, 'linear (read and write)');
+  // What a yes allows (web/grantscope.ts): every write of this chat to it for the request's minutes.
+  assert.deepEqual(r && 'mode' in r ? { mode: r.mode, account: r.account, minutes: r.minutes } : null, { mode: 'write', account: 'linear', minutes: 30 });
 });

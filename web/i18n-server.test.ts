@@ -82,8 +82,8 @@ test('German: exact texts, templates and translated parts', () => {
   assert.equal(serverTextIn('de', '2 decisions wait: PR round 2'), '2 Entscheidungen warten: PR round 2');
   assert.equal(serverTextIn('de', '1 decision waits: PR round 2'), '1 Entscheidung wartet: PR round 2');
   assert.equal(serverTextIn('de', 'Use api.stripe.com?'), 'api.stripe.com nutzen?');
-  assert.equal(serverTextIn('de', 'Release: needs a fix · read only, 15 min'), 'Release: needs a fix · nur lesen, 15 Min.');
-  assert.equal(serverTextIn('de', 'Release: needs a fix · read and write, 15 min'), 'Release: needs a fix · lesen und schreiben, 15 Min.');
+  assert.equal(serverTextIn('de', 'Allows all reads of this chat from linear for 15 min · Release: needs a fix'), 'Erlaubt 15 Min. alle Lesezugriffe dieses Chats auf linear · Release: needs a fix');
+  assert.equal(serverTextIn('de', 'Allows all writes of this chat to linear for 15 min · Release: needs a fix'), 'Erlaubt 15 Min. alle Schreibzugriffe dieses Chats auf linear · Release: needs a fix');
   // The chat lines of a task moved from the computer to the server (routes/joinhandover.ts, movedsignin.ts).
   assert.equal(serverTextIn('de', 'Moved over from Mac mini: the chat so far came along'), 'Von Mac mini hierher verschoben: der bisherige Chat ist mitgekommen');
   assert.equal(serverTextIn('de', 'GitHub sign-in did not start: spawn taskdesk ENOENT'), 'GitHub-Anmeldung nicht gestartet: spawn taskdesk ENOENT');

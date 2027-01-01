@@ -394,7 +394,9 @@ struct ApprovalFace {
         switch a {
         case .connector(let g, let page):
             let write = g.mode == "write"
+            // What the yes allows first; the asking call (the reason) below it is one example of it.
             return ApprovalFace(symbol: "lock.shield.fill", kind: tr("Protected account"), headline: page.name(g.account),
+                                lines: [GrantScope.text(mode: g.mode, account: page.name(g.account), minutes: g.minutes)],
                                 rows: [(tr("Access"), write ? tr("Read and write") : tr("Read only")), (tr("Chat"), g.taskTitle), (tr("Lasts"), "\(g.minutes) min")],
                                 reason: g.reason, warning: write ? tr("The agent can also send, change and delete.") : nil, danger: write)
         case .mac(let g):

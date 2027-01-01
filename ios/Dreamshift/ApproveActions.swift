@@ -26,7 +26,7 @@ enum ApproveActions {
         // A connector whose key or sign-in stays on the server: Face ID, then the approval alone (nothing to mint).
         if let acc = page.accounts.first(where: { $0.id == g.account }), acc.isServerConnector {
             let name = acc.connector ?? g.account
-            let reason = (g.mode == "write" ? tr("Read and write access to {name} for {n} min", ["name": name, "n": g.minutes]) : tr("Read access to {name} for {n} min", ["name": name, "n": g.minutes])) + ": \(g.reason)"
+            let reason = GrantScope.text(mode: g.mode, account: name, minutes: g.minutes) + ": \(g.reason)"
             do {
                 try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
             } catch { return nil }
@@ -44,7 +44,7 @@ enum ApproveActions {
         }
         do {
             let write = g.mode == "write"
-            let refresh = try await VaultKeychain.read(acc, reason: (write ? tr("Read and write access to {name} for {n} min", ["name": acc.connector ?? acc.email, "n": g.minutes]) : tr("Read access to {name} for {n} min", ["name": acc.connector ?? acc.email, "n": g.minutes])) + ": \(g.reason)")
+            let refresh = try await VaultKeychain.read(acc, reason: GrantScope.text(mode: g.mode, account: acc.connector ?? acc.email, minutes: g.minutes) + ": \(g.reason)")
             authed()
             // A read approval asks for this app's own read scopes, never the server's, and refuses a token with more.
             let scope = try write ? (p.access?["write"] ?? p.accessScope["read"] ?? "") : VaultOAuth.readScopes(p.id).joined(separator: " ")

@@ -161,8 +161,6 @@
   "SMS code for {site}?": "SMS-Code für {site}?",
   "This account is not set up on this phone.": "Dieses Konto ist auf diesem Handy nicht eingerichtet.",
   "This request needs a newer Dreamshift app. Update the app and try again.": "Für diese Anfrage brauchst du eine neuere Dreamshift-App. Aktualisiere die App und versuch es nochmal.",
-  "Read and write access to {name} for {n} min": "Lese- und Schreibzugriff auf {name} für {n} Min.",
-  "Read access to {name} for {n} min": "Lesezugriff auf {name} für {n} Min.",
   "The provider gave no access token.": "Der Anbieter hat kein Zugriffstoken gegeben.",
   "Approved until {time}.": "Freigegeben bis {time}.",
   "Pay on {sites} with {card}": "Auf {sites} mit {card} bezahlen",
@@ -685,5 +683,7 @@
   "The sign-in changed since it was shown. Look at it again.": "Die Anmeldung hat sich geändert, seit sie angezeigt wurde. Sieh sie dir noch einmal an.",
   "1 key or connector sign-in": "1 Schlüssel oder Konnektor-Anmeldung",
   "{n} keys or connector sign-ins": "{n} Schlüssel oder Konnektor-Anmeldungen",
-  "To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.": "Um die Schlüssel und Konnektor-Anmeldungen zu sehen oder zu entfernen, öffne Einstellungen › Passwörter und Schlüssel › Schlüssel oder Einstellungen › Konnektoren. Der Tresor lässt sich löschen, sobald sie weg sind."
+  "To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.": "Um die Schlüssel und Konnektor-Anmeldungen zu sehen oder zu entfernen, öffne Einstellungen › Passwörter und Schlüssel › Schlüssel oder Einstellungen › Konnektoren. Der Tresor lässt sich löschen, sobald sie weg sind.",
+  "Allows all writes of this chat to {account} for {n} min": "Erlaubt {n} Min. alle Schreibzugriffe dieses Chats auf {account}",
+  "Allows all reads of this chat from {account} for {n} min": "Erlaubt {n} Min. alle Lesezugriffe dieses Chats auf {account}"
 }

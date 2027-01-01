@@ -10,6 +10,12 @@ extension PendingApproval {
         }
     }
 
+    /// A connector request: what its yes allows (GrantScope), before the asking call.
+    @MainActor var scopeLine: String? {
+        if case .connector(let g, let page) = self { return GrantScope.text(mode: g.mode, account: page.name(g.account), minutes: g.minutes) }
+        return nil
+    }
+
     var isChange: Bool {
         if case .login(let g, _) = self { return g.kind == "change" }
         return false
@@ -62,7 +68,7 @@ struct ApprovalsCard: View {
                         .accessibilityLabel(tr("Deny"))
                         .busy(denying == item.id)
                     }
-                    Text([item.isChange ? face.headline : nil, face.reason]
+                    Text([item.isChange ? face.headline : nil, item.scopeLine, face.reason]
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(3)
                     if let failure, failure.id == item.id {

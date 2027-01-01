@@ -354,6 +354,8 @@ private fun ConnectorRequest(vm: VaultModel, g: VaultGrant, name: String, busy: 
     val p = LocalPalette.current
     Panel {
         Row { Text(name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); Text(if (g.mode == "write") tr("READ AND WRITE") else tr("read only"), color = if (g.mode == "write") p.danger else p.inkFaint, style = MaterialTheme.typography.labelSmall) }
+        // What the yes allows; the asking call below it is one example of it.
+        Text(dev.taskdesk.mobile.GrantScope.text(g.mode, name, g.minutes), style = MaterialTheme.typography.bodyMedium)
         Text(g.reason)
         Text(tr("{task} · {n} min", "task" to g.taskTitle, "n" to g.minutes), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         val item = vm.pending().firstOrNull { it.id == "c:" + g.id }
@@ -1170,6 +1172,8 @@ fun ApprovalPopup(vm: VaultModel) {
                     }
                     is Pending.Connector -> {
                         Text("${item.page.name(item.g.account)} · ${if (item.g.mode == "write") tr("READ AND WRITE") else tr("read only")}", color = if (item.g.mode == "write") p.danger else p.inkMuted, style = MaterialTheme.typography.labelMedium) // i18n-ignore: its parts go through tr()
+                        // What the yes allows first; the asking call (the reason) below it is one example of it.
+                        Text(dev.taskdesk.mobile.GrantScope.text(item.g.mode, item.page.name(item.g.account), item.g.minutes), style = MaterialTheme.typography.bodyMedium)
                         Text(item.g.reason)
                         Text(tr("{task} · {n} min", "task" to item.g.taskTitle, "n" to item.g.minutes), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                     }
@@ -1209,7 +1213,7 @@ fun ApprovalsCard(items: List<Pending>, onShow: (String) -> Unit, denyFromCard: 
             }) {
                 Text(when (i) {
                     is Pending.Login -> listOfNotNull(if (i.g.kind == "change") i.g.lines?.firstOrNull() else null, i.g.reason).joinToString(" · ")
-                    is Pending.Connector -> i.g.reason
+                    is Pending.Connector -> "${dev.taskdesk.mobile.GrantScope.text(i.g.mode, i.page.name(i.g.account), i.g.minutes)} · ${i.g.reason}" // i18n-ignore: its parts go through tr()
                     is Pending.Sms -> i.r.reason
                     is Pending.Mac -> i.g.reason
                 }, style = MaterialTheme.typography.bodySmall, maxLines = 3)

@@ -1,0 +1,25 @@
+{
+  "about": "What a yes to a connector request allows (web/grantscope.ts): one approval covers every call of this chat to that account in that mode for its minutes. The web (grantscope.test.ts), the iPhone (GrantScopeTests) and Android (GrantScopeTest) run every case in every language.",
+  "cases": [
+    { "name": "writing", "mode": "write", "account": "Gmail", "minutes": 30, "key": "Allows all writes of this chat to {account} for {n} min",
+      "en": "Allows all writes of this chat to Gmail for 30 min",
+      "de": "Erlaubt 30 Min. alle Schreibzugriffe dieses Chats auf Gmail",
+      "es": "Permite durante 30 min todas las escrituras de este chat en Gmail",
+      "fr": "Autorise pendant 30 min toutes les écritures de cette discussion dans Gmail" },
+    { "name": "reading", "mode": "read", "account": "google-private", "minutes": 30, "key": "Allows all reads of this chat from {account} for {n} min",
+      "en": "Allows all reads of this chat from google-private for 30 min",
+      "de": "Erlaubt 30 Min. alle Lesezugriffe dieses Chats auf google-private",
+      "es": "Permite durante 30 min todas las lecturas de este chat en google-private",
+      "fr": "Autorise pendant 30 min toutes les lectures de cette discussion dans google-private" },
+    { "name": "another length", "mode": "write", "account": "slack", "minutes": 5, "key": "Allows all writes of this chat to {account} for {n} min",
+      "en": "Allows all writes of this chat to slack for 5 min",
+      "de": "Erlaubt 5 Min. alle Schreibzugriffe dieses Chats auf slack",
+      "es": "Permite durante 5 min todas las escrituras de este chat en slack",
+      "fr": "Autorise pendant 5 min toutes les écritures de cette discussion dans slack" },
+    { "name": "an unknown mode reads", "mode": "", "account": "Gmail", "minutes": 30, "key": "Allows all reads of this chat from {account} for {n} min",
+      "en": "Allows all reads of this chat from Gmail for 30 min",
+      "de": "Erlaubt 30 Min. alle Lesezugriffe dieses Chats auf Gmail",
+      "es": "Permite durante 30 min todas las lecturas de este chat en Gmail",
+      "fr": "Autorise pendant 30 min toutes les lectures de cette discussion dans Gmail" }
+  ]
+}

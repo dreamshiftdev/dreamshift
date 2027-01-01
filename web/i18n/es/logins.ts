@@ -867,4 +867,6 @@ export const ES_LOGINS: Record<string, string> = {
   "Account name, like work": "Nombre de cuenta, como work",
   "Account name of {name}": "Nombre de cuenta de {name}",
   "Becomes {name}": "Pasa a ser {name}",
+  "Allows all writes of this chat to {account} for {n} min": "Permite durante {n} min todas las escrituras de este chat en {account}",
+  "Allows all reads of this chat from {account} for {n} min": "Permite durante {n} min todas las lecturas de este chat en {account}",
 };

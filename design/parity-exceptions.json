@@ -80,7 +80,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "2026-12-28 (one holder per sign-in): a claim takes a sealed sign-in over and the older approval's device is never asked to refresh again, on the desktop app, iPhone and Android alike; both phones ask remint-start before a later refresh; unlinked grants and which devices approve sealed credentials are unchanged."
+    "review": "2026-12-29 (grant scope line): every request now says what a yes allows (all writes or reads of the chat to the account for its minutes) on the web card, iPhone and Android alike, and the web's phone-only row gets mode, account and minutes for it; unlinked grants are still approved only on the phone, sealed credentials through the shared key flow."
   },
   "interface.approval.sms": {
     "on": [

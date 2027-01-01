@@ -225,8 +225,9 @@ export type Link = { label: string; url: string };
 export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; reason: string; sites: string[]; items: string[]; createdAt: number; kind?: 'card' | 'change' | 'secret'; amount?: string; onMac?: boolean; /** Why the computer could not show its Touch ID dialog (a 1Password rate limit, most often). */ macError?: string };
 /** A live access the person approved (server/liveaccess.ts LiveAccess): one row with End now. */
 export type LiveAccess = { kind: 'account' | 'login' | 'computer'; id: string; taskId: string; taskTitle: string; what: 'logins' | 'card' | 'key' | 'change' | 'read' | 'write' | 'computer'; name: string; scopes?: string[]; once?: boolean; amount?: string; until?: number; by?: 'phone' | 'mac' };
-/** An open approval only the iPhone can give (a protected account, an SMS code). */
-export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'connector' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
+/** An open approval only the phone can give (a protected account, an SMS code). A connector's (`protected`, `connector`) also has its mode, account and minutes:
+ *  the card says what a yes allows (web/grantscope.ts); an older server sends none. */
+export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'connector' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; mode?: 'read' | 'write'; account?: string; minutes?: number; createdAt: number };
 /** An open Computer guard request (server/macguard.ts), shown on the chat's and global approval card. */
 export type MacGuardRequest = { id: string; kind: 'mac'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number; onMac?: boolean };
 /** A recently failed approval that can be tried again (POST /api/site-logins/retry). */

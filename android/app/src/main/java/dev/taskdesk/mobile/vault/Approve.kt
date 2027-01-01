@@ -54,7 +54,7 @@ object Approve {
         if (acc != null && acc.isServerConnector) {
             val name = acc.connector ?: g.account
             return try {
-                val ok = Auth.confirm(if (g.mode == "write") tr("Read and write access to {name}", "name" to name) else tr("Read access to {name}", "name" to name), tr("{n} min for {task}: {reason}", "n" to g.minutes, "task" to g.taskTitle, "reason" to g.reason))
+                val ok = Auth.confirm(if (g.mode == "write") tr("Read and write access to {name}", "name" to name) else tr("Read access to {name}", "name" to name), "${dev.taskdesk.mobile.GrantScope.text(g.mode, name, g.minutes)} · ${g.taskTitle}: ${g.reason}") // i18n-ignore: its parts go through tr()
                 if (!ok) return null
                 authed()
                 api.call("$path/approve", "POST", emptyMap<String, Any?>())
@@ -72,7 +72,7 @@ object Approve {
         if (p == null) return failed(api, path, tr("This request needs a newer Dreamshift app. Update the app and try again."))
         val write = g.mode == "write"
         return try {
-            Auth.confirm(if (write) tr("Read and write access to {name}", "name" to (acc.connector ?: acc.email)) else tr("Read access to {name}", "name" to (acc.connector ?: acc.email)), tr("{n} min for {task}: {reason}", "n" to g.minutes, "task" to g.taskTitle, "reason" to g.reason))
+            Auth.confirm(if (write) tr("Read and write access to {name}", "name" to (acc.connector ?: acc.email)) else tr("Read access to {name}", "name" to (acc.connector ?: acc.email)), "${dev.taskdesk.mobile.GrantScope.text(g.mode, acc.connector ?: acc.email, g.minutes)} · ${g.taskTitle}: ${g.reason}") // i18n-ignore: its parts go through tr()
             authed()
             val refresh = SecretStore.read(ctx, acc.secretName) ?: throw IllegalStateException(tr("The sign-in is not on this phone. Remove the account and add it again."))
             // A read approval asks for this app's own read scopes, never the server's, and refuses a token with more.

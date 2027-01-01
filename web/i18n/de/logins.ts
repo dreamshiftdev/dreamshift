@@ -928,4 +928,6 @@ export const DE_LOGINS: Record<string, string> = {
   "Account name, like work": "Account-Name, z. B. work",
   "Account name of {name}": "Account-Name von {name}",
   "Becomes {name}": "Wird zu {name}",
+  "Allows all writes of this chat to {account} for {n} min": "Erlaubt {n} Min. alle Schreibzugriffe dieses Chats auf {account}",
+  "Allows all reads of this chat from {account} for {n} min": "Erlaubt {n} Min. alle Lesezugriffe dieses Chats auf {account}",
 };

@@ -504,7 +504,6 @@
   "This request needs a newer Dreamshift app. Update the app and try again.": "Cette demande nécessite une version plus récente de l’app Dreamshift. Mettez l’app à jour et réessayez.",
   "Read and write access to {name}": "Accès en lecture et écriture à {name}",
   "Read access to {name}": "Accès en lecture à {name}",
-  "{n} min for {task}: {reason}": "{n} min pour {task} : {reason}",
   "The sign-in is not on this phone. Remove the account and add it again.": "La connexion n’est pas sur ce téléphone. Supprimez le compte et ajoutez-le à nouveau.",
   "The provider gave no access token.": "Le fournisseur n’a fourni aucun jeton d’accès.",
   "Approved until {time}.": "Approuvé jusqu’à {time}.",
@@ -1020,5 +1019,7 @@
   "The sign-in changed since it was shown. Look at it again.": "La connexion a changé depuis son affichage. Regardez-la à nouveau.",
   "1 key or connector sign-in": "1 clé ou connexion de connecteur",
   "{n} keys or connector sign-ins": "{n} clés ou connexions de connecteurs",
-  "To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.": "Pour voir ou retirer ses clés et connexions de connecteurs, ouvrez Paramètres › Mots de passe et clés › Clés ou Paramètres › Connecteurs. Le coffre pourra être supprimé une fois qu’il n’y en aura plus."
+  "To see or remove its keys and connector sign-ins, open Settings › Passwords and keys › Keys or Settings › Connectors. The vault can be deleted once they are gone.": "Pour voir ou retirer ses clés et connexions de connecteurs, ouvrez Paramètres › Mots de passe et clés › Clés ou Paramètres › Connecteurs. Le coffre pourra être supprimé une fois qu’il n’y en aura plus.",
+  "Allows all writes of this chat to {account} for {n} min": "Autorise pendant {n} min toutes les écritures de cette discussion dans {account}",
+  "Allows all reads of this chat from {account} for {n} min": "Autorise pendant {n} min toutes les lectures de cette discussion dans {account}"
 }

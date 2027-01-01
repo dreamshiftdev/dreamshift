@@ -13,6 +13,7 @@ import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerLabel, computerName } from "./device.ts";
 import { approvalWays, approvalKey } from "./approvalways.ts";
+import { grantScopeText } from "./grantscope.ts";
 import { inOverlay, isTyping, escUsed } from './typing.ts';
 import { Badge, Dot, Notice, Segmented, Select, SetRowsSkeleton, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
 import { getLang, t, useT, useTN, plural } from './i18n.ts';
@@ -193,6 +194,8 @@ export function SiteLoginRequests({ taskId, prompts }: { taskId?: string; prompt
         <div className="login-request" key={r.id}>
           <span className="login-request-main">
             {head(r.id, tr(r.kind === "sms" ? "SMS code?" : r.kind === "connector" ? "Connector access?" : "Protected account?"))}
+            {/* What the yes allows: every call of this chat of that kind for its minutes; the asking call is in the details. */}
+            {r.kind !== "sms" && r.mode && r.account && r.minutes ? <span className="login-request-scope">{grantScopeText(tr, r.mode, r.account, r.minutes)}</span> : null}
             {detail(r.id, `${r.taskTitle} · ${r.what} · ${r.reason}`)}
           </span>
           <span className="hint">{tr(r.kind === "sms" ? "Only your phone can approve this: the code arrives there." : r.kind === "connector" ? "Only your phone can approve this: the connector asks you there." : "Only your phone can approve this: the sign-in lives there.")}</span>

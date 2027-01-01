@@ -259,6 +259,8 @@ targets:
         buildPhase: resources
       - path: ../web/csvtext.cases.json  # the to-do import's file text (CsvText.swift), the same cases as web/csvtext.test.ts
         buildPhase: resources
+      - path: ../web/grantscope.cases.json  # what a yes to a connector request allows (GrantScope.swift), the same cases as web/grantscope.test.ts
+        buildPhase: resources
       - path: ../web/textin.cases.json  # typed text as the app reads it (TextIn.swift), the same cases as web/textin.test.ts
         buildPhase: resources
       - path: ../web/paircode.cases.json  # a phone code typed by hand (PairCode.swift), the same cases as web/paircode.test.ts
