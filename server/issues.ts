@@ -1242,7 +1242,7 @@ const sourceName = (e: IssueExt) => (e.linear ? 'Linear' : e.github ? 'GitHub' :
  *  last run (`seen`), so a change made here stays; an issue from before `seen` was kept follows only a close there. */
 export function followsOutside(seen: IssueStatus | undefined, outside: IssueStatus, here: IssueStatus): boolean {
   if (outside === here) return false;
-  // Older imports saved an unassigned To do there as Backlog: that pair alone never moves one taken further here.
+  // COMPAT-UNTIL 2027-04-01: imports from before #9300 saved an unassigned To do as Backlog; that pair alone never moves one taken further here.
   if (seen === 'backlog' && outside === 'todo') return here === 'backlog';
   return seen === undefined ? closed(outside) && !closed(here) : outside !== seen;
 }
