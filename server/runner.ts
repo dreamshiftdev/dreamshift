@@ -9252,14 +9252,15 @@ export function tick() {
 /**
  * "Run now" for one scheduled job (a Bot's routine on the iPhone or the web): starts its run at once, without the gate
  * (the person asked for it), also after an error, a Stop or in Later. It refuses while a turn runs or waits (a gate,
- * placement, the computer, a usage limit). The job's own schedule stays as it is. Returns an error text.
+ * placement, the computer, a usage limit) or the chat is in Working between turns (a crash retry waiting, a restart
+ * resume). The job's own schedule stays as it is. Returns an error text.
  */
 export function runJobNow(taskId: string, jobId: string): string | null {
   const t = getTask(taskId);
   const job = t?.workflow?.jobs.find((j) => j.id === jobId);
   if (!t || !job) return 'No such scheduled run.';
   if (job.paused && metrics(t.bot).some(g => g.id === jobId)) return 'Resume goal checks before running one.';
-  if (turnHolds(t) || gating.has(t.id) || t.pending === 'limit') return 'It is busy now. Try again when this run has ended.';
+  if (turnHolds(t) || t.status === 'working' || gating.has(t.id) || t.pending === 'limit') return 'It is busy now. Try again when this run has ended.';
   const cur = t.workflow!.jobs;
   // A run its gate already said yes to goes along: its output is not lost, and the run does not start twice.
   const yes = waitingYes(t.id, job);
@@ -9292,11 +9293,12 @@ function quietNight(t: Task, job: WorkflowJob, lastRun: number | undefined, now:
  *  card does not stop it: the run goes on in the background and the card stays (waitsWhileRun). A person's turn that
  *  is being placed or waits for room (placeWait) or for their computer (macWait), or a scheduled run or repair that
  *  is just starting (runJobs), is not busy yet, but it holds the task: another scheduled run started then would take
- *  its place or share its turn. */
+ *  its place or share its turn. A chat in Working with no turn running holds the task too: a crash retry waits for
+ *  its wake-up, or a turn a restart cut off is about to resume. */
 const heldNow = (t: Task) => turnHolds(t) || !!t.remindAt;
 /** heldNow without the reminder: Run now starts in Later too, the person asked for it. */
 const turnHolds = (t: Task) => running.has(t.id) || t.busy || isPlacing(t.id) || runJobs.has(t.id) || !!t.macWait;
-const freeForRun = (t: Task) => !heldNow(t) && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
+const freeForRun = (t: Task) => !heldNow(t) && t.status !== 'working' && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
 
 /** A due run whose gate said yes while the chat got busy (`gated`): the job stays due at its time with its check marked
  *  at that time, and waits like the other due runs (tick: up to 2 h, also over a restart). A new time (an edit, Resume) or a

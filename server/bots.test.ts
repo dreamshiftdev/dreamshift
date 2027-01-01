@@ -286,7 +286,7 @@ test('runJobNow: Run now wakes a Bot at once, skips the gate, keeps the schedule
   assert.match(runJobNow(t.id, 'r1') ?? '', /busy/);
 });
 
-test('runJobNow: a chat that stopped on an error, was stopped or waits in Later runs on Run now, never by the timer; a limit or a wait for the computer still refuses', () => {
+test('runJobNow: a chat that stopped on an error, was stopped or waits in Later runs on Run now, never by the timer; a chat in Working, a limit or a wait for the computer still refuses', () => {
   const chat = (state: Parameters<typeof store.updateTask>[1]) => {
     const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
     store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'r1', cron: '0 9 * * *', prompt: 'x', nextRunAt: Date.now() - 1000, fresh: true }] }, ...state });
@@ -299,7 +299,7 @@ test('runJobNow: a chat that stopped on an error, was stopped or waits in Later 
     assert.equal(runJobNow(id, 'r1'), null, JSON.stringify(state));
     assert.ok(store.getTask(id)!.freshRun, `the run started: ${JSON.stringify(state)}`);
   }
-  for (const state of [{ busy: true }, { pending: 'limit' }, { macWait: Date.now() }] as const) {
+  for (const state of [{ busy: true }, { status: 'working' }, { pending: 'limit' }, { macWait: Date.now() }] as const) {
     const id = chat(state);
     assert.match(runJobNow(id, 'r1') ?? '', /It is busy now/, JSON.stringify(state));
     assert.ok(!store.getTask(id)!.freshRun, `nothing started: ${JSON.stringify(state)}`);
