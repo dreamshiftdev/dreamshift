@@ -149,7 +149,7 @@ import { liveLine, liveName } from "./liveaccess.ts";
 import { clock as approvalClock } from "./approval.ts";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import type { BriefEntry } from "./connectorBrowse.ts";
-import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
+import { NEW_TODO, TODOS_EVENT, useTodoRefresh, YourTodos } from "./Todos.tsx";
 import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
@@ -3750,26 +3750,21 @@ export function App() {
   // The sidebar groups its rows by the person's groups (Personal and the companies): a Bot by its company, any other
   // task by the group of its issue; a task without either ("" here) gets its own "No group" section at the end.
   const [issueGroups, setIssueGroups] = useState<{ names: string[]; byTask: Record<string, string> }>({ names: [], byTask: {} });
+  const loadIssueGroups = useTodoRefresh(
+    api.issues,
+    (d) => {
+      const name = new Map(d.groups.map((g) => [g.id, g.name]));
+      const byTask: Record<string, string> = {};
+      for (const i of d.issues) if (i.agentTask && i.group && name.get(i.group)) byTask[i.agentTask] = name.get(i.group)!;
+      setIssueGroups({ names: d.groups.map((g) => g.name), byTask });
+      setMyTodoCount(openTodoCount(d.issues, d.me));
+    },
+    () => {},
+  );
   useEffect(() => {
-    const load = () =>
-      api.issues().then(
-        (d) => {
-          const name = new Map(d.groups.map((g) => [g.id, g.name]));
-          const byTask: Record<string, string> = {};
-          for (const i of d.issues) if (i.agentTask && i.group && name.get(i.group)) byTask[i.agentTask] = name.get(i.group)!;
-          setIssueGroups({ names: d.groups.map((g) => g.name), byTask });
-          setMyTodoCount(openTodoCount(d.issues, d.me));
-        },
-        () => {},
-      );
-    load();
-    const timer = setInterval(load, 60_000);
-    window.addEventListener(TODOS_EVENT, load);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener(TODOS_EVENT, load);
-    };
-  }, []);
+    const timer = setInterval(loadIssueGroups, 60_000);
+    return () => clearInterval(timer);
+  }, [loadIssueGroups]);
   const groupOfTask = useCallback(
     (t: Task) => {
       // Projects and groups are one: a Bot's company, else the group of the task's issue.

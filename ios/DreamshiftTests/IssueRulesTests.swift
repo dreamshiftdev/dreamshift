@@ -3,6 +3,28 @@ import XCTest
 
 /// The To-dos tab's rules follow the web (web/issues.ts laneOf, dropInto, shownFor, dueSections; web/issues.test.ts).
 final class IssueRulesTests: XCTestCase {
+    @MainActor
+    func testLatePollCannotReplaceNewerIssuesOrHideTheTab() {
+        let store = Store()
+        let done = IssueList(issues: [issue("a", "done", "me"), issue("b", "done", "me")], groups: [], labels: [], people: [], me: "me")
+        var older = done
+        older.issues[1].status = "todo"
+        let poll = store.beginIssuesRead()
+        let failed = store.beginIssuesRead()
+        let edit = store.beginIssuesRead()
+        store.applyIssues(.success((done, "new")), seq: edit)
+        store.applyIssues(.success((older, "old")), seq: poll)
+        store.applyIssues(.failure(APIError.http(403, "")), seq: failed)
+        XCTAssertEqual(store.issueList, done)
+        XCTAssertEqual(store.issuesEtag, "new")
+        XCTAssertFalse(store.issuesUnsupported)
+
+        let current = store.beginIssuesRead()
+        store.applyIssues(.failure(APIError.http(403, "")), seq: current)
+        XCTAssertNil(store.issueList)
+        XCTAssertTrue(store.issuesUnsupported)
+    }
+
     private func issue(_ id: String, _ status: String, _ assignee: String?, order: Double = 0, at: Double = 0, due: String? = nil, doneAt: Double? = nil, priority: Int = 0, text: String? = nil, updatedAt: Double? = nil) -> Issue {
         Issue(id: id, key: id.uppercased(), text: text ?? id, status: status, priority: priority, labels: [], assignee: assignee, creator: "me", due: due, order: order, doneAt: doneAt, at: at, updatedAt: updatedAt ?? at)
     }

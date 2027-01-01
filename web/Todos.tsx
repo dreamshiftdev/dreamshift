@@ -7,11 +7,13 @@
 // the phones; the open app shows a note (App.tsx `todo-due`).
 import { DatePick, TimePick } from "./DatePick.tsx";
 import { inOverlay, ownEsc, escUsed, renameKeys } from "./typing.ts";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { langLocale, useT } from "./i18n.ts";
 import { undoable } from "./undo.ts";
 import { api, type OwnTodo, type Task, type TodoFields, type TodoGroup } from "./api.ts";
 import { I } from "./icons.tsx";
+import { refreshTodos } from "./issues.ts";
+import { useStableHandlers } from "./stable.ts";
 import { getCaps } from "./caps.ts";
 import { BUCKETS, GROUP_COLORS, PRIO_BUCKETS, REMIND_STEPS, bucketOf, byDue, changedFields, cleanGrouping, cleanTodoFilter, dueLabel, hasTime, prioBucketOf, remindLabel, type TodoGrouping } from "./todos.ts";
 import { PriorityIcon } from "./PriorityIcon.tsx";
@@ -48,6 +50,21 @@ export const TODOS_EVENT = "taskdesk:todos";
 /** After an undo: every list of to-dos loads again (this one, the To-dos page). */
 const reload = () => void window.dispatchEvent(new Event(TODOS_EVENT));
 export const NEW_TODO = "taskdesk:new-todo";
+
+/** Initial read, live updates and manual reloads all share one counter per mounted view. */
+export function useTodoRefresh<T>(read: () => Promise<T>, show: (list: T) => void, fail: (error: Error) => void) {
+  const seq = useRef(0);
+  const { load } = useStableHandlers({ load: () => void refreshTodos(seq, read, show, fail) });
+  useEffect(() => {
+    load();
+    window.addEventListener(TODOS_EVENT, load);
+    return () => {
+      seq.current++;
+      window.removeEventListener(TODOS_EVENT, load);
+    };
+  }, [load]);
+  return load;
+}
 
 /** One row of the list: one of my to-dos (an issue; `own.card` when it came from a done card). */
 export type Row = {
@@ -114,35 +131,30 @@ export const YourTodos = memo(function YourTodos({ tasks, all, onOpen, onTick, o
       return n;
     });
 
-  const load = useCallback(() => {
-    api
-      .todos(true)
-      .then((r) => {
-        setOwn(r.todos);
-        setGroups(r.groups);
-        setFilter((f) => {
-          const next = cleanTodoFilter(f, r.groups);
-          if (next !== f) store.set("todos:group", next);
-          return next;
-        });
-        setFlipped(new Map());
-        setRead("ok");
-      })
-      .catch(() => setRead((x) => (x === "ok" ? x : "failed")));
-  }, []);
+  const load = useTodoRefresh(
+    () => api.todos(true),
+    (r) => {
+      setOwn(r.todos);
+      setGroups(r.groups);
+      setFilter((f) => {
+        const next = cleanTodoFilter(f, r.groups);
+        if (next !== f) store.set("todos:group", next);
+        return next;
+      });
+      setFlipped(new Map());
+      setRead("ok");
+    },
+    () => setRead((x) => (x === "ok" ? x : "failed")),
+  );
   useEffect(() => {
-    load();
-    const on = () => load();
     const neu = () => setEditing("new");
-    window.addEventListener(TODOS_EVENT, on);
     if (listen) window.addEventListener(NEW_TODO, neu);
     const tick = setInterval(() => setNow(Date.now()), 60_000);
     return () => {
-      window.removeEventListener(TODOS_EVENT, on);
       window.removeEventListener(NEW_TODO, neu);
       clearInterval(tick);
     };
-  }, [load, listen]);
+  }, [listen]);
 
   const rows: Row[] = useMemo(() => {
     const out: Row[] = own.map((t) => ({ key: `own:${t.id}`, text: t.text, notes: t.notes, priority: t.priority, due: t.due, remind: t.remind, group: t.group, at: t.at, done: !!t.done, doneAt: t.doneAt, own: t, agentTask: t.agentTask }));

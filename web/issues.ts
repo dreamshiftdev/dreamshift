@@ -7,16 +7,13 @@ import { clip, clipDots } from '../shared/text/clip.ts';
 import { matches as searchMatches } from './search.ts';
 import { BUCKETS, bucketOf, byDue, cleanGroupName, DAY_TIME, hasTime, type Bucket } from './todos.ts';
 
-/** Each edit can trigger a full refresh. Only the newest request may update this page or report an error. */
-export function issueLoader<T>(read: () => Promise<T>, show: (list: T) => void, fail: (error: Error) => void) {
-  let latest = 0;
-  return () => {
-    const id = ++latest;
-    return read().then(
-      (list) => { if (id === latest) show(list); },
-      (error: Error) => { if (id === latest) fail(error); },
-    );
-  };
+/** Each reader has its own sequence. A slow refresh must not replace a newer list or report a stale error. */
+export function refreshTodos<T>(seq: { current: number }, read: () => Promise<T>, show: (list: T) => void, fail: (error: Error) => void) {
+  const id = ++seq.current;
+  return read().then(
+    (list) => { if (id === seq.current) show(list); },
+    (error: Error) => { if (id === seq.current) fail(error); },
+  );
 }
 
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;

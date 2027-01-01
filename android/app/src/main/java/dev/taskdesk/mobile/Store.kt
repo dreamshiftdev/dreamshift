@@ -148,6 +148,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The issue tracker (GET /api/issues); null: this Dreamshift has none for the phone (404/403), so no Issues tab. */
     val issues = MutableStateFlow<IssueList?>(null)
     private var issuesChecked = false
+    private var issuesSeq = 0
     /** The To-dos tab's choices, kept on this phone: Mine · Everyone (an old saved Agents reads as Mine), Ordering and
      *  Grouping for each layout. */
     val issueView = MutableStateFlow(IssueView(
@@ -802,6 +803,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         SavedServers.setCurrent(ctx, id)
         servers.value = SavedServers.list(ctx)
         currentServer.value = id
+        issuesSeq++
         browserChecked = false; hasBrowser.value = false; issuesChecked = false; issues.value = null; if (tab.value in setOf(Tab.BOTS, Tab.ISSUES, Tab.INBOX)) tab.value = Tab.TASKS
         inboxChannels.value = false
         openTask.value = null
@@ -1945,11 +1947,17 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     /** A server without the tracker (404), or a phone listener that does not allow it (403), hides the tab. */
-    private suspend fun readIssues(api: Api) {
+    private suspend fun readIssues(api: Api) = readIssues(api::issues)
+
+    internal suspend fun readIssues(read: suspend () -> IssueList) {
+        val seq = ++issuesSeq
         try {
-            issues.value = api.issues()
+            val list = read()
+            if (seq != issuesSeq) return
+            issues.value = list
             issuesChecked = true
         } catch (e: ApiException) {
+            if (seq != issuesSeq) return
             if (e.code == 404 || e.code == 403) {
                 issues.value = null
                 issuesChecked = true
@@ -1957,13 +1965,15 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             // Else offline or slow: keep what was there, and ask again at the next poll.
         } catch (e: Exception) {
-            ErrorLog.add("Reading to-dos failed", e)
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (seq == issuesSeq) ErrorLog.add("Reading to-dos failed", e)
         }
     }
 
     /** Shows the change at once, then the server's version (or the truth again on an error). */
     private fun localIssue(id: String, change: (Issue) -> Issue) {
         val l = issues.value ?: return
+        issuesSeq++
         issues.value = l.copy(issues = l.issues.map { if (it.id == id) change(it) else it })
     }
 
