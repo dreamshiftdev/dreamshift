@@ -60,8 +60,8 @@ const typedWords = (text) =>
     .trim()
 
 /** A Claude Code user line that is not the person's own words (command output, notes on background tasks, side
- *  sessions and CI runs, reminders, interrupt notes). */
-const CLAUDE_NOISE = /^\s*(<command-name>|<command-message>|<local-command-stdout>|<local-command-stderr>|<local-command-caveat>|<bash-input>|<bash-stdout>|<bash-stderr>|<task-notification>|<side-sessions-event>|<ci-monitor-event>|<system-reminder>|\[Request interrupted)/
+ *  sessions and CI runs, the prompt of a scheduled task, reminders, interrupt notes). */
+const CLAUDE_NOISE = /^\s*(<command-name>|<command-message>|<local-command-stdout>|<local-command-stderr>|<local-command-caveat>|<bash-input>|<bash-stdout>|<bash-stderr>|<task-notification>|<scheduled-task name="|<side-sessions-event>|<ci-monitor-event>|<system-reminder>|\[Request interrupted)/
 
 /** `s` cut to MAX_TEXT (one more for the "…" it ends with when cut). */
 const cut = (s, n = MAX_TEXT) => clipDots(s, n + 1)
