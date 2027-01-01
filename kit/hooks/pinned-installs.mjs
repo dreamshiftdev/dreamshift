@@ -14,6 +14,7 @@
 //   uvx PKG, uv tool install PKG, pipx install|run PKG, pip install PKG / uv pip install PKG → PKG@x.y.z or PKG==x.y.z
 //   (uvx/uv tool: --from PKG and every --with PKG too)
 //   curl|wget … | sh|bash|zsh|python                                                   → download, read, then run
+//   (python3 -m json.tool reads the download as data, so that one pipe is allowed)
 // Not checked: installs from a lockfile (pnpm/npm ci, `pnpm install`, `pip install -r`), `pnpm add` (pnpm's own
 // minimumReleaseAge guards it), local paths and git URLs, apt (the distribution's signed archive).
 //
@@ -190,8 +191,10 @@ export function check(call) {
   py('pipx', String.raw`pipx\s+(?:install|run)\s+`, true)
   py('pip install', String.raw`(?:uv\s+)?pip3?\s+install\s+`, false)
   py('python -m pip install', String.raw`python3?\s+-m\s+pip\s+install\s+`, false)
-  // Install scripts piped straight into a shell.
-  if (new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b`).test(cmd) || new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*python3?\b`).test(cmd)) loose.push('curl … | sh')
+  // Install scripts piped straight into a shell. A python that only reads the download as data (`-m json.tool`)
+  // runs none of it, so that pipe is not one of these; a python that runs the download, or reads it as code
+  // (`python3`, `python3 -`, `python3 -c`, `-m pip`), still is.
+  if (new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b`).test(cmd) || new RegExp(AT + String.raw`(?:curl|wget)\b[^\n;&]*\|\s*python3?\b(?!\s+-m\s+json\.tool\b)`).test(cmd)) loose.push('curl … | sh')
   return { loose, pinned }
 }
 
