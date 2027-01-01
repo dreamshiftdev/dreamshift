@@ -15,6 +15,8 @@ process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
+// No real agent answers a message of these tests.
+process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 // The fake Bot API: one bot, updates queued by the test, every call recorded.
 const TOKEN = '123456789:AAtesttokentesttokentesttokentest01';
@@ -27,6 +29,8 @@ const api = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (d) => (raw += d));
   req.on('end', () => {
+    const dl = /^\/file\/bot([^/]+)\/(.+)$/.exec(req.url ?? '');
+    if (dl && dl[1] === TOKEN) return res.end(`contents:${dl[2]}`);
     const m = /^\/bot([^/]+)\/(\w+)$/.exec(req.url ?? '');
     const send = (j: unknown) => res.end(JSON.stringify(j));
     if (!m || m[1] !== TOKEN) return (res.statusCode = 401), send({ ok: false, description: 'Unauthorized' });
@@ -37,6 +41,7 @@ const api = http.createServer((req, res) => {
     const no = m[2] === 'sendPhoto' && file ? refusedPhotos.get(file) : undefined;
     if (no) return (res.statusCode = no.status), send({ ok: false, error_code: no.status, description: no.description });
     if (m[2] === 'getMe') return send({ ok: true, result: { id: 42, username: 'test_bot' } });
+    if (m[2] === 'getFile') return send({ ok: true, result: { file_path: String(body.file_id) } });
     if (m[2] === 'getUpdates') {
       const ups = queue;
       queue = [];
@@ -51,6 +56,7 @@ process.env.TASKDESK_TELEGRAM_API = `http://127.0.0.1:${(api.address() as { port
 
 const tg = await import('./telegram.ts');
 const ch = await import('./channels.ts');
+const { readChat } = await import('./chatlog.ts');
 
 after(() => {
   tg.telegramUnlink(null);
@@ -117,6 +123,26 @@ test('a round video message is read like a video (#9172)', async () => {
   Object.assign(round.message, { text: undefined, video_note: { file_id: 'n', file_size: 30_000_000 } });
   queue.push(round);
   await until('the file limit is said', () => calls.some((c) => c.method === 'sendMessage' && /up to 20 MB/.test(String(c.body.text))), 3000);
+});
+
+test('a selected quote or a reply from another chat reaches the agent with its quote and files', async () => {
+  calls.length = 0;
+  const picked = msg(1001, 'Change this line');
+  Object.assign(picked.message, {
+    reply_to_message: { message_id: 9, chat: { id: 1001, type: 'private' }, text: `${'Intro '.repeat(80)}\nDeploy to Ashburn instead.` },
+    quote: { text: 'Deploy to Ashburn instead.' },
+  });
+  const across = msg(1001, 'Check section 3');
+  Object.assign(across.message, {
+    quote: { text: 'Draft v2 attached' },
+    external_reply: { document: { file_id: 'spec.pdf', file_name: 'spec.pdf', file_size: 17 } },
+  });
+  queue.push(picked, across);
+  const has = (re: RegExp) => readChat(null).find((e) => e.from === 'person' && re.test(e.text));
+  await until('selected quote arrived', () => Boolean(has(/^\(Replying to: "Deploy to Ashburn instead\."\)\nChange this line$/)), 3000);
+  await until('cross-chat quote and file arrived', () => Boolean(has(/^\(Replying to: "Draft v2 attached"\)\nCheck section 3\n\nAttached files[\s\S]*spec\.pdf$/)), 3000);
+  const fileLine = /- (.+spec\.pdf)$/.exec(has(/Check section 3/)!.text);
+  assert.equal(fs.readFileSync(fileLine![1], 'utf8'), 'contents:spec.pdf');
 });
 
 const upload = (name: string) => {

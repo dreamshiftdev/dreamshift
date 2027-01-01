@@ -172,12 +172,7 @@ async function waitUp(person: string | null) {
 
 type TgUser = { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string };
 type TgFile = { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
-type TgMsg = {
-  message_id: number;
-  from?: TgUser;
-  chat: { id: number; type: string };
-  text?: string;
-  caption?: string;
+type TgMedia = {
   voice?: TgFile;
   audio?: TgFile;
   photo?: (TgFile & { width: number })[];
@@ -185,6 +180,17 @@ type TgMsg = {
   video?: TgFile;
   /** A round video message; it comes without a caption. */
   video_note?: TgFile;
+};
+type TgMsg = TgMedia & {
+  message_id: number;
+  from?: TgUser;
+  chat: { id: number; type: string };
+  text?: string;
+  caption?: string;
+  /** A passage the person selected to reply to, or the quoted text of a reply from another chat. */
+  quote?: { text?: string };
+  /** The message replied to when it comes from another chat or channel ("Reply in Another Chat"): its files, if any. */
+  external_reply?: TgMedia;
   reply_to_message?: TgMsg;
 };
 type TgUpdate = { update_id: number; message?: TgMsg; callback_query?: { id: string; from: TgUser; data?: string; message?: TgMsg } };
@@ -301,16 +307,22 @@ async function update(person: string | null, token: string, u: TgUpdate) {
   };
   const voice = m.voice ?? m.audio;
   if (voice) audio = await load(voice);
-  const photo = m.photo?.length ? m.photo[m.photo.length - 1] : undefined;
+  const filesOf = (src: TgMedia, tag: string) =>
+    [
+      [src.photo?.length ? src.photo[src.photo.length - 1] : undefined, `${tag}.jpg`],
+      [src.document, src.document?.file_name ?? 'telegram-file'],
+      [src.video ?? src.video_note, `${tag}.mp4`],
+    ] as const;
+  // A reply from another chat ("Reply in Another Chat") brings its files here; an in-chat reply's files are in the chat already.
+  const ext = m.external_reply;
   for (const [f, name] of [
-    [photo, `telegram-${m.message_id}.jpg`],
-    [m.document, m.document?.file_name ?? 'telegram-file'],
-    [m.video ?? m.video_note, `telegram-${m.message_id}.mp4`],
-  ] as const) {
+    ...filesOf(m, `telegram-${m.message_id}`),
+    ...(ext ? [...filesOf(ext, `telegram-reply-${m.message_id}`), [ext.audio ?? ext.voice, ext.audio?.file_name ?? `telegram-reply-${m.message_id}.ogg`] as const] : []),
+  ]) {
     const data = f && (await load(f));
     if (data) got.push(saveFile(data, name, 'tg', person));
   }
-  const quoted = m.reply_to_message ? (m.reply_to_message.text ?? m.reply_to_message.caption ?? '') : undefined;
+  const quoted = m.quote?.text?.trim() || (m.reply_to_message ? (m.reply_to_message.text ?? m.reply_to_message.caption ?? '') : undefined);
   await inbound(person, 'telegram', { text: text.replace(/^\/start(@\w+)?\s*$/i, '/help'), audio, files: got, quoted, native: { chat: m.chat.id, id: m.message_id }, lostFile: lost });
 }
 
