@@ -843,6 +843,18 @@ const codexLoginPrefix = (account: string | undefined) => (account && !perPerson
 
 const codexFolder = (account: string) => path.join(os.homedir(), '.codex-accounts', account);
 
+/** Does the Codex folder of `account` on this computer hold a sign-in? One in the keyring leaves no file, so a config
+ *  that asks for the keyring counts as one. */
+export function codexSignInHere(account: string | undefined): boolean {
+  const home = account ? codexFolder(account) : process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+  if (fs.existsSync(path.join(home, 'auth.json'))) return true;
+  try {
+    return /^\s*cli_auth_credentials_store\s*=\s*["'](keyring|auto)["']/m.test(fs.readFileSync(path.join(home, 'config.toml'), 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
 /** This computer: the Codex folder of another account (made when missing). */
 function codexHomeHere(account: string): string {
   const dir = codexFolder(account);

@@ -128,7 +128,7 @@ import { streamTexts } from './streamtext.ts';
 import { Acp, Updates, acpExited, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentAuthEnv, agentSpec, askingCalls, pinnedFileEnv, keyAuth, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, agyAccountEnv, cannotRunText, dropModelNotice, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
+import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, agyAccountEnv, cannotRunText, dropModelNotice, refusedModel, codexAccountEnv, codexSignInHere, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
 import { freshAgyBeforeCopy, freshAgyBeforeTurn } from './agyfresh.ts';
 import { blocksReloginProvider, codexReloginTargets, reloginRunner } from './relogin.ts';
 import { LimitBook, firstLive, replacementsFor, byRoom, cappedUntil, exhaustedUntil, limitMarkOf, limitNote, moveUpTarget, walkOrder, quotaText, limitOf, roomOf, signedOutError } from './fallback.ts';
@@ -3638,20 +3638,32 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
 /** The URL of one of the task's connectors for engines that are not the Claude Agent SDK. */
 const engineUrl = (taskId: string, name: string) => `http://127.0.0.1:${PORT}/mcp/${taskId}/${encodeURIComponent(name)}`;
 
-function codexEnv(useServiceKey: boolean, task: Task) {
+/** The env of a Codex CLI here. `owner`: who it runs as on a shared server; `key`: the API key it gets, null for none. */
+function codexEnv(owner: Person | null, key: string | null, task: Task) {
   const env = Object.fromEntries(Object.entries(cleanEnv(sessionZoneEnv(task))).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$/.test(k)));
   delete env.TASKDESK_MCP_TOKEN;
-  // A single-user service can use its own OpenAI key if no provider key is set.
-  if (useServiceKey && process.env.OPENAI_API_KEY) env.OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+  // A single-user service can use its own OpenAI key if no provider key is set. It stays under this name too: a custom
+  // model provider in the person's Codex config reads it (env_key).
+  const service = process.env.OPENAI_API_KEY;
+  if (!owner && service && (!key || key === service.trim())) env.OPENAI_API_KEY = service;
   return env;
 }
 
 type CodexAccount = { owner: Person | null; key: string | null; sharedFrom?: string; account?: string; noCopy?: boolean };
 
+/** A one-person service's own OPENAI_API_KEY, for a task that runs here with no sign-in in its Codex folder. Codex reads
+ *  no OPENAI_API_KEY itself, so it goes in like a saved key. A sign-in stays in use, and another place keeps its own. */
+function codexServiceKey(task: Task, p: Provider): string | null {
+  const key = isMultiplayer() ? undefined : process.env.OPENAI_API_KEY?.trim();
+  if (!key) return null;
+  const where = placeOf(task);
+  return isRemote(where) || isMacPlace(where) || codexSignInHere(accountOf(p)) ? null : key;
+}
+
 // Exec and the app server need the same Codex home to see the same threads.
 function codexAccount(task: Task, p: Provider): CodexAccount {
   const owner = isMultiplayer() ? taskOwner(task) : null;
-  const key = readSharedKeyFor(p, owner?.id ?? null).key;
+  const key = readSharedKeyFor(p, owner?.id ?? null).key ?? codexServiceKey(task, p);
   // An incognito task has its own CODEX_HOME in the box. Only the API key goes in.
   if (task.incognito) return { owner, key };
   const sharedFrom = owner && !key ? sharedLinux(p, owner.id) : undefined;
@@ -3694,7 +3706,7 @@ function codexLaunch(task: Task, p: Provider, config: Record<string, unknown> = 
   // The target may have changed while a turn or a one-shot was preparing its prompt.
   if (blocksReloginProvider(task, p)) throw new Error(`${p.name} is being repaired by this re-login chat. The chat needs another provider.`);
   const { owner, key, sharedFrom, account } = selected;
-  const env = codexEnv(!owner && !key, task);
+  const env = codexEnv(owner, key, task);
   if (broker) {
     // Another place (codexAwayFor): the SDK starts codexlaunch.ts, which hands its CLI call to the broker; the CLI runs
     // there with that machine's own Codex and sign-in. Nothing of this service's Codex home or hooks goes along.
@@ -4199,7 +4211,7 @@ async function codexProcess(task: Task, provider: Provider, args: string[], oper
   if (owner && task.incognito) return runAs(owner, 'incognito', args, { cwd: INCOGNITO_HOME, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials, box: boxFor(task.id), engine: 'codex' });
   return owner
     ? runAs(owner, 'codex', args, { cwd: task.cwd, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials, tmp: tmpKeyForTask(task.id), account, sharedFrom, ...(noCopy ? { noCopy: true } : {}) })
-    : spawn(bin, args, { cwd: task.cwd, env: { ...codexEnv(!key, task), ...codexAccountEnv(account), ...credentials }, stdio: ['pipe', 'pipe', 'pipe'] });
+    : spawn(bin, args, { cwd: task.cwd, env: { ...codexEnv(owner, key, task), ...codexAccountEnv(account), ...credentials }, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
 /** The names of the MCP servers a `codex mcp list --json` child prints (every entry, enabled or not: a disabled one
