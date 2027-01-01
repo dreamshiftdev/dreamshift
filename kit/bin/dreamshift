@@ -868,7 +868,8 @@ async function main() {
         return
       }
       // The store itself (lib/memstore.mjs), for Dreamshift's server (server/memory.ts) and by hand: JSON in, JSON out.
-      const OPS = ['list', 'get', 'search', 'brief', 'save', 'forget', 'restore', 'reindex', 'lint', 'import']
+      // adopt and unadopt too: on a shared server the service runs them so (server/memory.ts applyMode).
+      const OPS = ['list', 'get', 'search', 'brief', 'save', 'forget', 'restore', 'reindex', 'lint', 'import', 'adopt', 'unadopt']
       if (OPS.includes(sub)) {
         let input = {}
         if (!process.stdin.isTTY) {

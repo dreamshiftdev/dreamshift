@@ -101,7 +101,7 @@ The nightly retro (server mode, `kit/retro/NIGHTLY.md` step 5) works on the memo
 
 ## Where it is in the code
 
-- `kit/lib/memstore.mjs`: the store and its rules (no dependencies; also the command `taskdesk memory list|get|search|brief|save|forget|restore|reindex|lint|import --json`). Tests `kit/test/memstore.test.mjs`.
+- `kit/lib/memstore.mjs`: the store and its rules (no dependencies; also the command `taskdesk memory list|get|search|brief|save|forget|restore|reindex|lint|import|adopt|unadopt --json`). Tests `kit/test/memstore.test.mjs`.
 - `server/memory.ts`: the mode, what a Claude Code session gets, the index for other engines, the import timer; on a shared server every operation runs as the person (`taskdesk memory <op> --json` through the wrapper), since only they may read their home. Tests `server/memory.test.ts`.
 - `server/routes/memory.ts`: `/api/memory` (list, search, notes, day, import, reindex), the person's own or their agents'.
 - `server/memoryday.ts`: the day's messages for the curator.
