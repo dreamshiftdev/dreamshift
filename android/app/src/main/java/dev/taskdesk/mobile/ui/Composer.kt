@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -419,7 +420,7 @@ private fun PasteField(text: String, onText: (String) -> Unit, placeholder: Stri
             if (files.isNotEmpty()) pasted.value(files)
             rest
         },
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.ink),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.ink, textDirection = TextDirection.Content),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(p.ink),
         lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
         interactionSource = interaction,

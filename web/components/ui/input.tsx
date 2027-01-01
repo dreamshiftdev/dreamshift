@@ -7,5 +7,5 @@ export const inputClass = "h-control-sm w-full min-w-0 rounded-sm border border-
 export const bareInputClass = "w-full min-w-0 border-0 bg-transparent p-0 text-inherit outline-none placeholder:text-ink-faint focus-visible:outline-none";
 
 export function Input({ className, type = "text", bare = false, ...props }: ComponentProps<"input"> & { bare?: boolean }) {
-  return <input type={type} data-slot="input" className={cn(bare ? bareInputClass : inputClass, className)} {...props} />;
+  return <input type={type} dir="auto" data-slot="input" className={cn(bare ? bareInputClass : inputClass, className)} {...props} />;
 }

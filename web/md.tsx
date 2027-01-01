@@ -6,6 +6,7 @@ import { copyLine } from './copyline.ts';
 import { calloutOf, linkLine, linkPlace, quoteCopy, quoteSources, siteOf } from './cardparts.ts';
 import { t as tr, useLang } from './i18n.ts';
 import { agoShort } from './ago.ts';
+import { dirOf } from './bidi.ts';
 import { appPage } from './links.ts';
 import { FORBID_ATTR, FORBID_TAGS, keptClasses, keptInput, textTags } from './mdclean.ts';
 import { SHARE_HREF } from './netlinks.ts';
@@ -244,12 +245,36 @@ function cardParts(frag: DocumentFragment, md: string) {
   }
 }
 
+/** A block's text without its code: code reads left to right and does not decide the block's direction. */
+function plainText(el: Element): string {
+  let s = '';
+  for (const n of el.childNodes) {
+    if (n.nodeType === Node.TEXT_NODE) s += n.textContent ?? '';
+    else if (n instanceof Element && n.tagName !== 'CODE' && n.tagName !== 'PRE') s += plainText(n);
+  }
+  return s;
+}
+
+/** Each block of a message reads in the direction of its first letter (bidi.ts): an Arabic paragraph, list, quote or
+ *  table takes its bullets, numbers, bar and columns to the right, and an English one in the same message stays left
+ *  to right. A code block stays left to right. */
+function markDirection(frag: DocumentFragment) {
+  for (const el of frag.children) {
+    if (el.tagName === 'PRE') el.setAttribute('dir', 'ltr');
+    else {
+      const dir = dirOf(plainText(el));
+      if (dir) el.setAttribute('dir', dir);
+    }
+  }
+}
+
 /** `onRun`: shell blocks (```bash, sh, zsh, console) get a Run button that hands their command to it. */
 /** `card`: the markdown of a card, with its card parts (cardparts.ts): link rows, steps, callouts, quotes, facts. */
 /** The sanitized HTML of a message's markdown (with its copy and Run buttons; `card`: its card parts). */
 function mdHtml(text: string, runs: boolean, card: boolean | undefined): string {
   // Add the copy button to the sanitized DOM, not to the HTML string (a "<pre>" inside text stays text).
   const frag = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, { RETURN_DOM_FRAGMENT: true, FORBID_TAGS, FORBID_ATTR }) as DocumentFragment;
+  markDirection(frag);
   for (const pre of frag.querySelectorAll('pre')) {
     const code = pre.querySelector('code');
     const shell = !!code && SHELL_LANGS.has(langOf(code.getAttribute('class')));

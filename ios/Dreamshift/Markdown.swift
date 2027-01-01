@@ -271,6 +271,7 @@ private struct BlocksView: View {
                 CopyLineView(line: line)
             } else {
                 Text(Markdown.inline(t)).lineSpacing(3).selectableUnless(!selectable)
+                    .textDirection(TextDir.ofMarkdown(t))
             }
         case let .list(items) where card && items.first?.marker.hasSuffix(".") == true && items.allSatisfy({ $0.level == 0 }):
             CardSteps(items: items)
@@ -290,6 +291,7 @@ private struct BlocksView: View {
                         }
                     }
                     .padding(.leading, CGFloat(it.level) * 20)
+                    .textDirection(TextDir.ofMarkdown(it.text))
                 }
             }
         case let .table(head, rows):

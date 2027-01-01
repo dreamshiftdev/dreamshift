@@ -40,6 +40,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -191,7 +192,9 @@ fun Markdown(text: String, modifier: Modifier = Modifier, muted: Boolean = false
         for (b in blocks) when (b) {
             is MdBlock.Text -> {
                 // Lines that are copy lines get their own row; the other lines stay one text, as before.
-                val style = if (muted) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
+                // Each line reads in the direction of its first letter, as in the web app and the iPhone app.
+                val style = (if (muted) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge)
+                    .copy(textDirection = TextDirection.Content)
                 val color = if (muted) p.inkMuted else p.ink
                 val run = StringBuilder()
                 @Composable fun flushRun() {
