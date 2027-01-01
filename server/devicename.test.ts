@@ -61,3 +61,10 @@ test('French puts the owner after the model, elided before a vowel or h', () => 
   assert.equal(deviceLabel({ name: 'Max-MacBook-Pro.local' }, 'Alex', 'fr'), 'MacBook Pro d’Alex');
   assert.equal(deviceLabel({ name: 'Max-MacBook-Pro.local' }, null, 'fr'), 'Votre MacBook Pro');
 });
+
+test('Simplified Chinese formats owned and generic device labels naturally', () => {
+  assert.equal(deviceLabel({ name: 'iphone-18-3' }, 'Alex', 'zh-CN'), 'Alex 的 iPhone 17');
+  assert.equal(deviceLabel({ name: 'build-box' }, '张三', 'zh-CN'), '张三的电脑');
+  assert.equal(deviceLabel({ name: 'build-box' }, null, 'zh-CN'), '你的电脑');
+  assert.equal(deviceLabel({ name: 'android-pixel-7-pro' }, null, 'zh-CN'), '你的 Pixel 7 Pro');
+});

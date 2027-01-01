@@ -1,0 +1,15 @@
+{
+  "Clear search": "清除搜索",
+  "No {things} match “{q}”.": "没有匹配“{q}”的{things}。",
+  "to-dos": "待办事项",
+  "chats": "对话",
+  "folders": "文件夹",
+  "items": "条目",
+  "languages": "语言",
+  "models": "模型",
+  "No languages to add.": "没有可添加的语言。",
+  "providers and agents": "提供商和智能体",
+  "Search models, or type an ID": "搜索模型，或输入 ID",
+  "Search passwords": "搜索密码",
+  "sites": "网站"
+}

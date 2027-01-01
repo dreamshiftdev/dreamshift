@@ -45,7 +45,7 @@
       "Key.MetaLeft"
     ],
     "decision": "Main interface review 2026-12-16, exc-palette / search.palette",
-    "review": "2026-12-28 (phone audit): the iPhone's hardware-keyboard shortcuts (.keyboardShortcut, the done card, the Inbox tab and others) only press buttons that are on screen on every app; neither phone has a command menu, so the palette stays on the computer."
+    "review": "2026-12-29 (Simplified Chinese): watch-word hits are only Simplified Chinese dictionary entries; neither phone gained a command menu, so the palette stays on the computer."
   },
   "interface.chat.share": {
     "on": [
@@ -80,7 +80,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "2026-12-28 (one holder per sign-in): a claim takes a sealed sign-in over and the older approval's device is never asked to refresh again, on the desktop app, iPhone and Android alike; both phones ask remint-start before a later refresh; unlinked grants and which devices approve sealed credentials are unchanged."
+    "review": "2026-12-29 (Simplified Chinese): watch-word hits are only Simplified Chinese dictionary entries; unlinked grants and which devices approve sealed credentials are unchanged."
   },
   "interface.approval.sms": {
     "on": [
@@ -257,7 +257,7 @@
       "Load it now"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-28 (compat-until): electron/updater.cjs only drops the universal Mac bridge (MAC_ZIP, MAC_FEED) from its exports, and the phones' Care code only gains end-date markers on Update now's answer of older servers; Update Now and Restart to update are unchanged on the desktop app and the web page, and the phone apps still update through their store."
+    "review": "2026-12-29 (Simplified Chinese): watch-word hits are only Simplified Chinese dictionary entries; Update Now and Restart to update are unchanged on the desktop app and the web page, and the phone apps still update through their store."
   },
   "settings.notifications.system-sound": {
     "on": [

@@ -12,6 +12,8 @@ import { ES } from './es.ts';
 import { ES_SERVER } from './es/server.ts';
 import { FR } from './fr.ts';
 import { FR_SERVER } from './fr/server.ts';
+import { ZH_CN } from './zh-CN.ts';
+import { ZH_CN_SERVER } from './zh-CN/server.ts';
 import { LANGUAGES, languageOf, withFallbacks } from '../../shared/i18n/languages.ts';
 
 /** Every language's dictionaries, the UI's (web/i18n/<lang>.ts) and the server texts' (web/i18n/<lang>/server.ts): the
@@ -20,6 +22,7 @@ const OWN = {
   de: { server: DE_SERVER, ui: DE },
   es: { server: ES_SERVER, ui: ES },
   fr: { server: FR_SERVER, ui: FR },
+  'zh-CN': { server: ZH_CN_SERVER, ui: ZH_CN },
 };
 /** A UI language: English (the keys) or one with dictionaries. */
 export type Lang = 'en' | keyof typeof OWN;
@@ -52,7 +55,12 @@ export const DEVICE_WORDS: Record<Lang, { computer: string; windows: string; lin
   de: { computer: 'Computer', windows: 'Windows-PC', linux: 'Linux-Computer', android: 'Android-Handy', iphone: 'iPhone', ipad: 'iPad', your: 'Dein' },
   es: { computer: 'ordenador', windows: 'PC con Windows', linux: 'ordenador Linux', android: 'móvil Android', iphone: 'iPhone', ipad: 'iPad', your: 'Tu' },
   fr: { computer: 'ordinateur', windows: 'PC Windows', linux: 'ordinateur Linux', android: 'téléphone Android', iphone: 'iPhone', ipad: 'iPad', your: 'Votre' },
+  'zh-CN': { computer: '电脑', windows: 'Windows 电脑', linux: 'Linux 电脑', android: 'Android 手机', iphone: 'iPhone', ipad: 'iPad', your: '你的' },
 };
+
+/** Chinese "<owner> 的 <noun>" with a space only next to Latin letters or digits ("Alex 的 MacBook Pro", "你的电脑"). */
+export const zhOwned = (owner: string, noun: string) =>
+  `${owner}${/[A-Za-z0-9]$/.test(owner) ? ' ' : ''}的${/^[A-Za-z0-9]/.test(noun) ? ' ' : ''}${noun}`;
 
 /** Spanish capitalizes the first word ("Ordenador de Alex") but keeps a brand's casing ("iPad de Alex", "iMac de Alex"). */
 export const capModel = (s: string) => (/^[a-zà-öø-ÿ][a-zà-öø-ÿ]/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s);
@@ -70,6 +78,10 @@ function ownedPlace(s: string, lang: Exclude<Lang, 'en'>): string | null {
     const model = m[2] === 'server' ? 'Serveur' : word ? DEVICE_WORDS.fr[word] : m[2];
     const ofFr = /^[aeiouyhàâéèêëîïôöùûü]/i.test(m[1]) ? `d’${m[1]}` : `de ${m[1]}`;
     return `${model} ${ofFr}${m[3] ?? ''}`;
+  }
+  if (lang === 'zh-CN') {
+    const model = m[2] === 'server' ? '服务器' : word ? DEVICE_WORDS['zh-CN'][word] : m[2];
+    return `${zhOwned(m[1], model)}${m[3] ?? ''}`;
   }
   const model = m[2] === 'server' ? 'Server' : word ? DEVICE_WORDS.de[word] : m[2];
   return `${possessive(m[1], 'de')} ${model}${m[3] ?? ''}`;
@@ -117,7 +129,7 @@ function deep(lang: Exclude<Lang, 'en'>, dict: Record<string, string>, ui: Recor
   if (whole !== null) return whole;
   if (s.includes(', ')) {
     const parts = s.split(', ').map((p) => translateIn(lang, dict, ui, p, depth + 1, true));
-    if (parts.every((p) => p !== null)) return parts.join(', ');
+    if (parts.every((p) => p !== null)) return parts.join(lang === 'zh-CN' ? '、' : ', ');
   }
   return s;
 }

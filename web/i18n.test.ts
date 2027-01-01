@@ -6,6 +6,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DE, DE_CORE } from './i18n/de.ts';
 import { FR, FR_CORE } from './i18n/fr.ts';
+import { ZH_CN, ZH_CN_CORE } from './i18n/zh-CN.ts';
 import { PARTS } from './i18n/de/index.ts';
 import { langOf, plural, serverText, translate } from './i18n.ts';
 // @ts-ignore: plain .mjs script
@@ -68,10 +69,11 @@ test('a key that starts with a Markdown ## heading keeps its headings', () => {
   assert.equal(translate('en', 'Intro\n## Archive'), 'Intro\n## Archive');
 });
 
-test('langOf: only en, de, es and fr', () => {
+test('langOf: only en, de, es, fr and zh-CN', () => {
   assert.equal(langOf('de'), 'de');
   assert.equal(langOf('es'), 'es');
   assert.equal(langOf('fr'), 'fr');
+  assert.equal(langOf('zh-CN'), 'zh-CN');
   assert.equal(langOf('ja'), 'en');
   assert.equal(langOf(undefined), 'en');
 });
@@ -104,6 +106,17 @@ test('translate: French text, English fallback, placeholders filled', () => {
   assert.equal(translate('fr', 'Archive##verb'), 'Archiver');
   // A key French has not reached yet shows the English, never the German.
   assert.equal(translate('fr', 'Not in the list'), 'Not in the list');
+});
+
+test('Simplified Chinese keeps placeholders, covers German and translates', () => {
+  const marks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
+  for (const [en, zh] of Object.entries(ZH_CN)) assert.equal(marks(zh), marks(en), en);
+  for (const key of Object.keys(ZH_CN)) assert.ok(Object.hasOwn(DE, key), key);
+  assert.deepEqual(Object.keys(DE_CORE).filter((k) => !Object.hasOwn(ZH_CN_CORE, k)), []);
+  assert.deepEqual(Object.keys(DE).filter((k) => !(k in ZH_CN)), []);
+  assert.equal(translate('zh-CN', 'Settings'), '设置');
+  assert.equal(translate('zh-CN', 'Next run {when}', { when: '明天' }), '下次运行：明天');
+  assert.equal(translate('zh-CN', 'Not in the list'), 'Not in the list');
 });
 
 test('every UI text in web/ goes through t() (node scripts/i18n-scan.mjs lists the rest)', () => {

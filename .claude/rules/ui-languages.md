@@ -15,8 +15,9 @@ paths:
 The app's languages are `shared/i18n/languages.json`, in the order the language pickers show them: per language its
 `code` (BCP 47, a region only where the language needs one, `zh-CN`), `name` in English (search, and what agents are
 told to write in, `languageName`), `native` and `switchTo` in the language itself (the pickers, ⌘K), `locale` for
-dates and numbers, `script` (the font family it needs: `latin`, later `cjk` or `arabic`) and `fallback` (the language
-a missing text is taken from before English; `null` only for English). No other file lists the languages:
+dates and numbers, `script` (the font family it needs: `latin`, later `cjk` or `arabic`), `fallback` (the language
+a missing text is taken from before English; `null` only for English) and optional `systemTags` (extra OS/locale tag
+prefixes that map to this language when the OS uses another tag, e.g. `zh-Hans`). No other file lists the languages:
 
 - Web and server: `shared/i18n/languages.ts` reads it (`LANGUAGES`, `languageOf`, `withFallbacks`);
   `web/i18n/server.ts` registers each language's dictionaries (`OWN`: `web/i18n/<lang>.ts` and

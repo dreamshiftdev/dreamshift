@@ -30,6 +30,7 @@ struct Lang: Hashable, RawRepresentable {
         let locale: String
         let script: String
         let fallback: String?
+        let systemTags: [String]?
     }
 
     private struct File: Decodable { let languages: [Entry] }
@@ -44,6 +45,19 @@ struct Lang: Hashable, RawRepresentable {
 
     /// Every language of the list.
     static var allCases: [Lang] { list.map { Lang(code: $0.code) } }
+
+    /// The app language matching a system preferred language tag (each entry's `code` and optional `systemTags` in languages.json).
+    static func device(for preferred: String) -> Lang {
+        let norm = preferred.replacingOccurrences(of: "_", with: "-").lowercased()
+        func matches(_ tag: String) -> Bool {
+            let t = tag.lowercased()
+            return norm == t || norm.hasPrefix(t + "-")
+        }
+        if let hit = list.first(where: { matches($0.code) || ($0.systemTags ?? []).contains(where: matches) }) {
+            return Lang(code: hit.code)
+        }
+        return .en
+    }
 
     private var entry: Entry? { Lang.list.first { $0.code == rawValue } }
 
@@ -86,7 +100,7 @@ final class L10n: ObservableObject {
         // Nothing saved (the notification and AutoFill extensions have no App Group, a fresh install before /api/me):
         // the phone's own language.
         let preferred = Locale.preferredLanguages.first ?? ""
-        let device = Lang.allCases.first { preferred.hasPrefix($0.rawValue) } ?? .en
+        let device = Lang.device(for: preferred)
         lang = Lang(rawValue: shared ?? own ?? "") ?? device
         // A language saved before the App Group had it (an older build): copy it over, so the extensions see it too.
         if shared == nil, let own { L10n.groupDefaults?.set(own, forKey: L10n.key) }

@@ -2,7 +2,7 @@
 // (.claude/rules/ui-languages.md). The dictionaries stay with each app; this knows only the list.
 import data from './languages.json' with { type: 'json' };
 
-export type Language = { code: string; name: string; native: string; switchTo: string; locale: string; script: string; fallback: string | null };
+export type Language = { code: string; name: string; native: string; switchTo: string; locale: string; script: string; fallback: string | null; systemTags?: readonly string[] };
 
 export const LANGUAGES: readonly Language[] = data.languages;
 

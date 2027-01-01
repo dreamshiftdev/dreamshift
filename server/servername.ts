@@ -8,7 +8,7 @@ import { isServer } from './mode.ts';
 import { RESERVED_NAMES, cleanName, isMultiplayer, listPeople } from './people.ts';
 import { getSettings, type Language } from './settings.ts';
 // One copy of the German rule ("Max' Server"), shared with the translator, so an activity row names the server the same.
-import { possessive } from '../web/i18n/server.ts';
+import { possessive, zhOwned } from '../web/i18n/server.ts';
 
 /** French "de <name>", elided before a vowel or h: "d’Alex", "de Sina" ("Serveur d’Alex", "MacBook Pro de Sina"). */
 export const ofFr = (name: string) => `${/^[aeiouyhàâéèêëîïôöùûü]/i.test(name) ? 'd’' : 'de '}${name}`;
@@ -18,6 +18,7 @@ const LABEL: Record<Language, { by: (name: string) => string; none: string }> = 
   de: { by: (name) => `${possessive(name, 'de')} Server`, none: 'Dein Server' },
   es: { by: (name) => `Servidor de ${name}`, none: 'Tu servidor' },
   fr: { by: (name) => `Serveur ${ofFr(name)}`, none: 'Votre serveur' },
+  'zh-CN': { by: (name) => zhOwned(name, '服务器'), none: '你的服务器' },
 };
 
 /** A login or service name is no person's name ("root", "taskdesk", "ubuntu"): then the label has none. */

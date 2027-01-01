@@ -1,0 +1,23 @@
+// Simplified Chinese translations for the slack area.
+export const ZH_CN_SLACK: Record<string, string> = {
+  "Direct message with {who}": "与 {who} 的私信",
+  "Group DM with {who}": "与 {who} 的群组私信",
+  "Thread": "话题串",
+  "also sent to the channel": "同时已发送至频道",
+  "Open in Slack": "在 Slack 中打开",
+  "(edited)": "（已编辑）",
+  "{name} is no longer there": "{name} 已不存在",
+  "Reacted with :{name}: in Slack": "已在 Slack 中回应 :{name}:",
+  "Took back :{name}: in Slack": "已在 Slack 中撤回 :{name}:",
+  "Search emoji": "搜索表情",
+  "No emoji found": "未找到表情",
+  "Also send as a direct message": "同时作为私信发送",
+  "Also send to the group": "同时发送至群组",
+  "Also send to #{channel}": "同时发送至 #{channel}",
+  "Also send to the channel": "同时发送至频道",
+  "People to mention": "要提及的人",
+  "Loading people…": "正在加载人员…",
+  "How it looks in Slack": "在 Slack 中的显示效果",
+  "Emoji": "表情",
+  "Loading the conversation from Slack…": "正在从 Slack 加载对话…",
+};

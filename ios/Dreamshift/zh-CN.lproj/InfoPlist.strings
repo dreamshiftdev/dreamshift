@@ -1,0 +1,7 @@
+/* The permission prompts in Simplified Chinese: the English is INFOPLIST_KEY_* in ios/project.yml (web/i18n-phone.test.ts keeps them in step). */
+"NSLocalNetworkUsageDescription" = "应用将通过 Dreamshift 网络连接到你的 Dreamshift 服务器。";
+"NSFaceIDUsageDescription" = "当你批准智能体的请求时，使用面容 ID 解锁受保护账号或网站登录信息。";
+"NSCameraUsageDescription" = "扫描来自 Dreamshift 的配对二维码，或拍摄照片添加到对话中。";
+"NSMicrophoneUsageDescription" = "语音听写会录制你的声音并在本设备或 Dreamshift 中将其转为文字。";
+"NSSpeechRecognitionUsageDescription" = "语音听写会在你说话时实时显示文字，并可在本设备上生成最终文本。";
+"NSPhotoLibraryAddUsageDescription" = "将对话中的图片和视频保存到你的照片中。";

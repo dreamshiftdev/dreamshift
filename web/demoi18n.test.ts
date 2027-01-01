@@ -8,6 +8,7 @@ import { localize } from './demo.ts';
 import { DE } from './i18n/de.ts';
 import { ES } from './i18n/es.ts';
 import { FR } from './i18n/fr.ts';
+import { ZH_CN } from './i18n/zh-CN.ts';
 
 /** Words the demo shows as they are in every language: a command and a product word. */
 const SAME = new Set(['pnpm test login --repeat 50', 'API']);
@@ -34,7 +35,7 @@ test('localize translates the words of the rule and nothing else', () => {
   assert.deepEqual(marked.practice, data.practice);
 });
 
-for (const [code, dict] of [['de', DE], ['es', ES], ['fr', FR]] as const) {
+for (const [code, dict] of [['de', DE], ['es', ES], ['fr', FR], ['zh-CN', ZH_CN]] as const) {
   test(`every word of the demo has ${code} on the web`, () => {
     assert.deepEqual([...said].filter((s) => !SAME.has(s) && !(s in dict)), []);
   });

@@ -1,0 +1,17 @@
+{
+  "Clear search": "清除搜索",
+  "No {things} match “{q}”.": "没有匹配“{q}”的{things}。",
+  "to-dos": "待办事项",
+  "chats": "对话",
+  "folders": "文件夹",
+  "languages": "语言",
+  "models": "模型",
+  "password managers": "密码管理器",
+  "passwords": "密码",
+  "Pick Other (CSV) when your app exports a CSV file.": "如果你的应用导出的是 CSV 文件，请选择“Other (CSV)”。",
+  "providers or agents": "提供商或智能体",
+  "Search models or type an ID": "搜索模型或输入 ID",
+  "Search passwords": "搜索密码",
+  "Search services, or paste a connector URL": "搜索服务，或粘贴连接器 URL",
+  "services": "服务"
+}

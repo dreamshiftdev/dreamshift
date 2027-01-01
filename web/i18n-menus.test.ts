@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { DE } from './i18n/de.ts';
 import { ES } from './i18n/es.ts';
 import { FR } from './i18n/fr.ts';
+import { ZH_CN } from './i18n/zh-CN.ts';
 // @ts-ignore: plain .mjs script
 import { dictOf } from '../scripts/i18n-phone-scan.mjs';
 
@@ -61,8 +62,9 @@ const SOURCES: { where: string; lang: string; dict: Record<string, string> }[] =
   { where: 'web', lang: 'de', dict: DE },
   { where: 'web', lang: 'es', dict: ES },
   { where: 'web', lang: 'fr', dict: FR },
-  ...['ios', 'android'].flatMap((app) => ['de', 'es', 'fr'].map((lang) => ({ where: app, lang, dict: dictOf(app, lang) as Record<string, string> }))),
-  ...['de', 'es', 'fr'].map((lang) => ({ where: 'desktop', lang, dict: desktop.DICTS[lang] })),
+  { where: 'web', lang: 'zh-CN', dict: ZH_CN },
+  ...['ios', 'android'].flatMap((app) => ['de', 'es', 'fr', 'zh-CN'].map((lang) => ({ where: app, lang, dict: dictOf(app, lang) as Record<string, string> }))),
+  ...['de', 'es', 'fr', 'zh-CN'].map((lang) => ({ where: 'desktop', lang, dict: desktop.DICTS[lang] })),
 ];
 
 test('a text that names the desktop menu uses the words that menu shows, in every language and app', () => {

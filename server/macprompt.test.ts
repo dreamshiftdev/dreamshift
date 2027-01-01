@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardLine, changeLine, loginLine, repeatsSite, secretLine, sourceOf } from './macprompt.ts';
+import { cardLine, changeLine, loginLine, macLangFor, repeatsSite, secretLine, sourceOf } from './macprompt.ts';
 
 const source = sourceOf([{ name: 'Work', manager: 'onepassword' }]);
 
@@ -24,6 +24,14 @@ test('a card, a key and a change', () => {
   assert.equal(cardLine({ sites: ['bahn.de'], amount: '€89.90', card: 'Visa', taskTitle: '', source: '' }, 'fr').title, 'Dreamshift\u00a0: payer €89.90 sur bahn.de\u202f?');
   assert.equal(secretLine({ sites: ['google-work'], taskTitle: '', minutes: 0, source: '' }, 'fr').title, 'Dreamshift\u00a0: autoriser un agent à utiliser google-work\u202f?');
   assert.equal(changeLine({ lines: [], taskTitle: '' }, 'fr').title, 'Dreamshift\u00a0: modifier votre 1Password\u202f?');
+  assert.equal(loginLine({ sites: ['salesforce.com'], items: [], taskTitle: '', minutes: 0, source: '' }, 'zh-CN').title, 'Dreamshift：允许为你登录 salesforce.com 吗？');
+  assert.equal(cardLine({ sites: ['bahn.de'], amount: '€89.90', card: 'Visa', taskTitle: '', source: '' }, 'zh-CN').title, 'Dreamshift：允许在 bahn.de 支付 €89.90 吗？');
+  assert.equal(secretLine({ sites: ['google-work'], taskTitle: '', minutes: 0, source: '' }, 'zh-CN').title, 'Dreamshift：允许智能体使用 google-work 吗？');
+  assert.equal(changeLine({ lines: [], taskTitle: '' }, 'zh-CN').title, 'Dreamshift：允许更改你的 1Password 吗？');
+  assert.equal(macLangFor('zh-Hans-CN'), 'zh-CN');
+  assert.equal(macLangFor('zh_CN.UTF-8'), 'zh-CN');
+  assert.equal(macLangFor('zh-Hant-TW'), 'en');
+  assert.equal(macLangFor('de-DE'), 'de');
 });
 
 test('the site rule and the source line match the phones (ApprovalFaceTests, ApprovalFaceTest)', () => {

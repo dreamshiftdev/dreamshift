@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DE_SERVER } from './i18n/de/server.ts';
 import { ES_SERVER } from './i18n/es/server.ts';
 import { FR_SERVER } from './i18n/fr/server.ts';
+import { ZH_CN_SERVER } from './i18n/zh-CN/server.ts';
 import { serverTextIn, templateOf } from './i18n/server.ts';
 
 const marks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
@@ -17,6 +18,9 @@ test('every server text has German, Spanish and French that keep their placehold
     const fr = FR_SERVER[en];
     assert.ok(fr && fr.trim(), `missing French server text: ${en}`);
     assert.equal(marks(fr), marks(en), `French placeholder mismatch: ${en}`);
+    const zh = ZH_CN_SERVER[en];
+    assert.ok(zh && zh.trim(), `missing Simplified Chinese server text: ${en}`);
+    assert.equal(marks(zh), marks(en), `Simplified Chinese placeholder mismatch: ${en}`);
   }
 });
 
@@ -130,4 +134,16 @@ test('French: server texts translate and unknown text stays English', () => {
   assert.equal(serverTextIn('fr', 'Archived'), 'Archivé');
   assert.equal(serverTextIn('fr', 'Moved to server-1'), 'Déplacé vers server-1');
   assert.equal(serverTextIn('fr', 'Something an agent wrote'), 'Something an agent wrote');
+});
+
+test('Simplified Chinese: server texts and owned places translate, unknown text stays English', () => {
+  assert.equal(serverTextIn('zh-CN', 'Done'), '完成');
+  assert.equal(serverTextIn('zh-CN', 'Archived'), '已归档');
+  assert.equal(serverTextIn('zh-CN', 'Moved to server-1'), '已移至 server-1');
+  assert.equal(serverTextIn('zh-CN', "Moved to Max's server"), '已移至 Max 的服务器');
+  assert.equal(serverTextIn('zh-CN', "Moved to Alex's MacBook Pro"), '已移至 Alex 的 MacBook Pro');
+  assert.equal(serverTextIn('zh-CN', "Moved to Bea's Windows PC (2)"), '已移至 Bea 的 Windows 电脑 (2)');
+  assert.equal(serverTextIn('zh-CN', 'set the status to Doing'), '将状态设为“进行中”');
+  assert.equal(serverTextIn('zh-CN', 'Asked for the computer (commands and files, a chat session): run a build'), '已请求访问电脑（命令和文件、一次对话会话）：run a build');
+  assert.equal(serverTextIn('zh-CN', 'Something an agent wrote'), 'Something an agent wrote');
 });

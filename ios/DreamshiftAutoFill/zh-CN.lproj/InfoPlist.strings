@@ -1,0 +1,2 @@
+/* The permission prompts in Simplified Chinese: the English is INFOPLIST_KEY_* in ios/project.yml (web/i18n-phone.test.ts keeps them in step). */
+"NSFaceIDUsageDescription" = "在 Dreamshift 自动填充前，使用面容 ID 解锁你选择的登录信息。";

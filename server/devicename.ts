@@ -8,7 +8,7 @@
 import { cleanName, getPerson, isMultiplayer } from './people.ts';
 import { NOT_A_NAME, ofFr } from './servername.ts';
 // The possessive and the device words are shared with the translator (an activity row about the device says the same).
-import { DEVICE_WORDS as WORDS, capModel, possessive } from '../web/i18n/server.ts';
+import { DEVICE_WORDS as WORDS, capModel, possessive, zhOwned } from '../web/i18n/server.ts';
 import { getSettings, type Language } from './settings.ts';
 
 /** The hardware model of an iPhone (uname's machine, "iPhone18,3") as Apple sells it. Unknown ones are "iPhone". */
@@ -81,6 +81,7 @@ export function personName(person: string | null): string | null {
 /** "Alex's MacBook Pro" / "Alex' MacBook Pro" / "MacBook Pro d’Alex"; "Your", "Dein", "Votre MacBook Pro" without a name. Pure. */
 export function deviceLabel(d: DeviceHint, owner: string | null, lang: Language = 'en'): string {
   const model = deviceModel(d, lang);
+  if (lang === 'zh-CN') return zhOwned(owner ?? '你', model);
   // Spanish and French have no 's: the model comes first ("MacBook Pro de Alex", "MacBook Pro d'Alex").
   if (owner) return lang === 'es' ? `${capModel(model)} de ${owner}` : lang === 'fr' ? `${model} ${ofFr(owner)}` : `${possessive(owner, lang)} ${model}`;
   return `${(WORDS[lang] ?? WORDS.en).your} ${model}`;
