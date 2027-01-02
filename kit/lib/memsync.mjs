@@ -4,7 +4,8 @@
 //     ~/.claude/backups/memory-sync/<time>/ on that side first.
 //   - MEMORY.md (the index) is merged instead: the server's lines in the server's order, a line for the same file
 //     from the side with the newer note (or from the newer index when the notes are the same), then the lines only the
-//     Mac has, appended; no line for a forgotten note (forgottenNames).
+//     Mac has, appended; no line for a forgotten note (forgottenNames), and none that one side took out since the last
+//     sync (the index of then is in the state), unless its note is still there.
 //   - A deletion is never copied: a file that was on both sides at the last sync and is now gone on one side is
 //     logged once and left alone on the other (delete it there by hand, or copy it back). A file changed on the other
 //     side after the last sync is copied back, so no edit is lost.
@@ -57,16 +58,20 @@ export const forgottenNames = (tombstones, files) => new Set(tombstones.flatMap(
 
 /**
  * MEMORY.md of both sides → one: server order; per file the line from the side with the newer note (or newer index
- * when the notes are the same); Mac-only lines appended; no line for a forgotten name (forgottenNames).
+ * when the notes are the same); Mac-only lines appended; no line for a forgotten name (forgottenNames). `base`: the
+ * index both sides had at the last sync; its line that one side no longer has was taken out there, so it goes, unless it
+ * is the line of a note in `files`.
  */
-export function mergeIndex(serverText, macText, macNewer = false, forgotten = new Set(), { push = [], pull = [] } = {}) {
-  const mac = lines(macText)
+export function mergeIndex(serverText, macText, macNewer = false, forgotten = new Set(), { push = [], pull = [], base = '', files = new Set() } = {}) {
+  const before = new Set(lines(base).filter(l => l.trim()))
+  const kept = (text, other) => lines(text).filter(l => !before.has(l) || lines(other).includes(l) || files.has(indexKey(l)))
+  const mac = kept(macText, serverText)
   const macBy = new Map()
   for (const l of mac) if (indexKey(l) && !macBy.has(indexKey(l))) macBy.set(indexKey(l), l)
   const out = []
   const keys = new Set()
   const seen = new Set()
-  for (let l of lines(serverText)) {
+  for (let l of kept(serverText, macText)) {
     const k = indexKey(l)
     if (k) {
       if (keys.has(k) || forgotten.has(k)) continue
@@ -241,15 +246,23 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
   if (removed.size) plan.index = true
   if (plan.conflicts.length) out.push(`changed on both sides, the newer one kept (the other in ~/.claude/backups/memory-sync/${stamp}): ${plan.conflicts.join(', ')}`)
   const after = new Set([...Object.keys(L.files), ...Object.keys(R.files)].filter(n => !removed.has(n)))
+  // The index both sides have after this run: the next one tells a line taken out on one side from a new one by it.
+  let index = state.index
   if (plan.index) {
     const s = server.read([INDEX])[INDEX]
     const m = mac.read([INDEX])[INDEX]
-    const merged = mergeIndex(Buffer.from(s?.content ?? '', 'base64').toString('utf8'), Buffer.from(m?.content ?? '', 'base64').toString('utf8'), !!m && !!s && m.mtimeMs > s.mtimeMs + TOLERANCE_MS, forgottenNames([L.tombstones, R.tombstones], after), plan)
+    const merged = mergeIndex(Buffer.from(s?.content ?? '', 'base64').toString('utf8'), Buffer.from(m?.content ?? '', 'base64').toString('utf8'), !!m && !!s && m.mtimeMs > s.mtimeMs + TOLERANCE_MS, forgottenNames([L.tombstones, R.tombstones], after), { ...plan, base: s && m ? state.index : '', files: after })
     const file = expect => [{ name: INDEX, content: Buffer.from(merged).toString('base64'), mtimeMs: started.getTime(), expect }]
     const rs = server.write(file(s?.sha ?? null), stamp)[INDEX]
     const rm = mac.write(file(m?.sha ?? null), stamp)[INDEX]
     if (rs === 'changed' || rm === 'changed') out.push(`${INDEX} changed during the sync, next run`)
-    else out.push(`${INDEX}: merged`)
+    else {
+      out.push(`${INDEX}: merged`)
+      index = merged
+    }
+  } else if (L.files[INDEX] && L.files[INDEX].sha === R.files[INDEX]?.sha) {
+    const m = mac.read([INDEX])[INDEX]
+    if (m?.sha === L.files[INDEX].sha) index = Buffer.from(m.content, 'base64').toString('utf8')
   }
   const logged = new Set(state.logged ?? [])
   for (const d of plan.deleted) {
@@ -260,7 +273,7 @@ export function syncSides(mac, server, { stateFile = STATE_FILE(), target = null
   }
   // A deletion logged before and since done on both sides (or copied back) is forgotten.
   const pending = new Set(plan.deleted.map(d => `${d.on}:${d.name}`))
-  writeJson(stateFile, { target, lastSync: started.getTime(), known: [...after].sort(), logged: [...logged].filter(k => pending.has(k)).sort() })
+  writeJson(stateFile, { target, lastSync: started.getTime(), known: [...after].sort(), index, logged: [...logged].filter(k => pending.has(k)).sort() })
   return out
 }
 
