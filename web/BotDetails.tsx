@@ -9,7 +9,7 @@ import {
   type CSSProperties,
   type MouseEvent,
 } from "react";
-import { charts, formatGoalChange, metrics, type Chart, type Goal } from "../server/goaltypes.ts";
+import { charts, formatGoalChange, metrics, readingChange, type Chart, type Goal } from "../server/goaltypes.ts";
 import { api, type AiLimit, type Bot, type BotStats, type Task, type WorkflowJob } from "./api.ts";
 import {
   BentoSparkline,
@@ -514,9 +514,8 @@ function GoalDetailView({
             <div className="bento-list">
               {visibleRows.map((reading, idx) => {
                 const origIdx = goal.readings.length - 1 - idx;
-                const prev = origIdx > 0 ? goal.readings[origIdx - 1]?.value : null;
-                const dd = reading.value != null && prev != null ? reading.value - prev : null;
-                const better = dd != null && (goal.direction === "down" ? dd < 0 : dd > 0);
+                const dd = readingChange(goal.readings, origIdx);
+                const better = typeof dd === "number" && (goal.direction === "down" ? dd < 0 : dd > 0);
                 return (
                   <div key={`${reading.at}-${origIdx}`} className="bento-li">
                     <span className="bento-hist-date">{shortDay(reading.at)}</span>
@@ -526,9 +525,9 @@ function GoalDetailView({
                       </span>
                       {reading.note && <span className="bento-li-s bento-li-note">{reading.note}</span>}
                     </span>
-                    {dd == null ? (
+                    {dd === "start" ? (
                       <span className="bento-delta flat">{tr("Start")}</span>
-                    ) : (
+                    ) : dd != null && (
                       <span className={`bento-delta ${dd === 0 ? "flat" : better ? "ok" : "off"}`}>
                         {dd === 0
                           ? "±0"

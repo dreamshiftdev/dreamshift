@@ -36,6 +36,15 @@ export function goalLatest(goal: Goal): number | null {
   return null;
 }
 
+/** What a reading says in the history: how much it changed since the last reading with a value, 'start' for the first
+ *  value, or null for a failed check. */
+export function readingChange(readings: Goal['readings'], i: number): number | 'start' | null {
+  const { value } = readings[i];
+  if (value == null) return null;
+  const before = readings.slice(0, i).findLast((r) => r.value != null)?.value;
+  return before == null ? 'start' : value - before;
+}
+
 /** Whether the newest reading with a value is at or past the target. */
 export function goalOnTarget(goal: Goal): boolean {
   const latest = goalLatest(goal);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { changeGoal, goalRun, reached, trackingJob } from './botgoal.ts';
-import { formatGoalChange, formatGoalValue } from './goaltypes.ts';
+import { formatGoalChange, formatGoalValue, readingChange } from './goaltypes.ts';
 
 const proposal = { action: 'propose', metric: 'Duration', target: 5, direction: 'down', source: 'CI · 24 h', unit: 'min', value: 13 };
 const ok = (result: ReturnType<typeof changeGoal>) => {
@@ -60,6 +60,11 @@ test('a failed check after the target is met keeps the goal reached and allows n
   const failed = ok(changeGoal(met, [], { action: 'read', id, value: null, note: 'source offline' }, false, 'UTC')).goal!;
   assert.equal(reached(failed), true);
   assert.ok('error' in changeGoal(failed, [], { action: 'approve', id }, true, 'UTC'));
+});
+
+test('a reading after a failed check still shows its change, and only the first value is the start', () => {
+  const readings = [10, 8, null, 7].map((value, at) => ({ at, value }));
+  assert.deepEqual(readings.map((_, i) => readingChange(readings, i)), ['start', -2, null, -1]);
 });
 
 test('the Bot can restyle a metric without touching measurements, schedules or permissions', () => {
