@@ -106,7 +106,7 @@ import { findSecret, pw } from './secrets.ts';
 import { summarize as summarizeLogins, withSeal, withVaultLevels } from './logins.ts';
 import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, engineSafeAnswer, handleEngineMcp, registerEngineServers, setDreamshiftHandler, type SdkServer } from './enginemcp.ts';
-import { WATCH_EVERY_MS, stalledFor, stalledText, turnClock } from './turnwatch.ts';
+import { WATCH_EVERY_MS, sleptSince, stalledFor, stalledText, turnClock } from './turnwatch.ts';
 import { CRASH_RETRIES, ENGINE_MISSING, LIMIT_ERROR, LIMIT_TEXT, NOT_YOUR_LIMIT, SESSION_LOST, TRANSIENT_ERROR, UNIT_BUSY, acpFailure, claudeAssistantFailure, claudeResultFailure, codexFailure, crashRetryDelay, failureFromText, failurePolicy, httpFailure, localFailure, retryDelay, type TurnFailure } from './turnfailure.ts';
 import { LoopHttpError, apiMessage, askOnce, lineCount, orAbort, runLoop, takeBackMessage, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { recordRawEvent } from './engines/rawrecord.ts';
@@ -2988,13 +2988,18 @@ onChange((m) => {
  * and the turn never ended (an agent that dropped its answer to the prompt, a hung CLI), it ends the turn like a Stop,
  * and `driveTurn` turns that end into an error. The clock starts at the turn's start: a turn attached again after a
  * restart keeps its start, so restarts never reset it. Not while the session only waits for background subagents
- * (`idle`), while the service lets go of it, or while the task waits for its computer to come back.
+ * (`idle`), while the service lets go of it, while the task waits for its computer to come back, or while this
+ * computer sleeps (`sleptSince`).
  */
 function watchSilence(taskId: string, run: Run, provider: Provider): ReturnType<typeof setInterval> {
   const start = Date.now();
-  // The end of the last pause (idle between turns, the computer away): the clock goes on from there.
+  // The end of the last pause (idle between turns, the computer away or asleep): the clock goes on from there.
   let pausedAt = 0;
+  let checkedAt = start;
   const timer = setInterval(() => {
+    const now = Date.now();
+    if (sleptSince(checkedAt, now)) pausedAt = now;
+    checkedAt = now;
     if (run.stalled !== undefined || run.parked || run.detaching || run.abort.signal.aborted || running.get(taskId) !== run) return;
     const t = getTask(taskId);
     if (!t) return;
@@ -9212,7 +9217,7 @@ const nextTime = (t: Task, j: WorkflowJob, now: number) => nextCron(j.cron, Math
 
 export function tick() {
   const now = Date.now();
-  if (now - lastTick > 5 * 60_000) wokeAt = now;
+  if (sleptSince(lastTick, now)) wokeAt = now;
   lastTick = now;
   checkCappedAccounts();
   void checkWaitingSignIns().catch(logSignInCheckError);
