@@ -1911,7 +1911,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     // Shown now, read by the agent after the transcript (and the voice messages before it).
     const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
     const typed = text;
-    const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.voice ? { voice: voiceMeta(opts.voice) } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}), ...(opts.resume ? { resume: true } : {}), ...(opts.origin ? { origin: opts.origin } : {}) });
+    const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.voice ? { voice: voiceMeta(opts.voice) } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}), ...(opts.resume ? { resume: true } : {}), ...(opts.origin ? { origin: opts.origin } : {}), ...(!opts.voice && opts.explain === undefined ? { waiting: true } : {}) });
     const was = { status: task.status, pending: task.pending };
     const showedWorking = !!(opts.voice && mode === 'continue' && !running.has(taskId) && task.status !== 'archived');
     if (showedWorking) updateTask(taskId, { status: 'working', pending: null });
@@ -1931,6 +1931,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     // messages a stop keeps in a turn (#3324), it stays "Queued" and the next message or Resume hands it to the agent
     // first. A card it answers is answered now, as by a message a turn reads. A task still Working for it stops now.
     if (stoppedSince(taskId, ev.at)) {
+      if (ev.kind === 'user' && ev.waiting) patchEvent(taskId, ev.id, { waiting: undefined });
       if (forAgent.trim()) keepStopped(task, [ev.id], text, opts.context ? `${opts.context}\n${forAgent}` : forAgent, by, askId, from, opts.explain);
       if (!running.has(taskId) && task.status === 'working' && !task.busy) {
         stoppedRow(taskId);
@@ -1940,6 +1941,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     }
     // Nothing was said and nothing typed: nothing for the agent.
     if (!forAgent.trim()) {
+      if (ev.kind === 'user' && ev.waiting) patchEvent(taskId, ev.id, { waiting: undefined });
       if (!running.has(taskId) && task.status === 'working' && !task.busy) updateTask(taskId, was);
       return;
     }
@@ -1964,6 +1966,40 @@ async function resumeVoice(taskId: string, ev: Extract<ChatEvent, { kind: 'user'
   const task = getTask(taskId);
   if (!task || !forAgent.trim()) return;
   return deliver(task, ev, text, forAgent, ev.mode, ev.by, undefined, ev.person ?? null, {});
+}
+
+/** After a restart: a message that was waiting behind a pending voice message or new-task setup (voiceGate). */
+async function resumeWaiting(taskId: string, ev: Extract<ChatEvent, { kind: 'user' }>) {
+  const gate = voiceGate(taskId);
+  if (gate.before) await gate.before;
+  const task = getTask(taskId);
+  if (!task || task.status === 'archived') {
+    if (task) patchEvent(taskId, ev.id, { waiting: undefined });
+    return;
+  }
+  const latest = getEvents(taskId).find((e) => e.id === ev.id);
+  if (!latest || latest.kind !== 'user' || latest.hidden || !latest.waiting) return;
+  if (stoppedSince(taskId, ev.at)) {
+    patchEvent(taskId, ev.id, { waiting: undefined });
+    if (ev.text.trim()) keepStopped(task, [ev.id], ev.text, ev.text, ev.by, undefined, ev.person ?? null, undefined);
+    if (!running.has(taskId) && task.status === 'working' && !task.busy) {
+      stoppedRow(taskId);
+      updateTask(taskId, { status: 'input', pending: 'stopped' });
+    }
+    return;
+  }
+  if (!ev.text.trim()) {
+    patchEvent(taskId, ev.id, { waiting: undefined });
+    return;
+  }
+  return deliver(task, ev, ev.text, ev.text, ev.mode, ev.by, undefined, ev.person ?? null, {});
+}
+
+function resumePending(taskId: string, messages: Extract<ChatEvent, { kind: 'user' }>[]) {
+  for (const ev of messages) {
+    if (ev.voice?.state === 'pending') void resumeVoice(taskId, ev);
+    else void resumeWaiting(taskId, ev);
+  }
 }
 
 /** Cancel on a voice message that is still transcribing (#1238): the engine stops, the bubble turns failed and the
@@ -2053,6 +2089,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
   const startTurn = (p: Promise<void>) => (release(), p);
   return asPerson(task.owner ?? null, async () => {
     if (prior) await prior;
+    if (ev.kind === 'user' && ev.waiting) patchEvent(taskId, ev.id, { waiting: undefined });
     if (stopped()) return keepStopped(task, ids, text, agentText, by, askId, from, opts.explain);
     // A slash command of the session (web/slash.ts) goes as typed: Claude Code runs it only when the message is the
     // command alone (no note of who wrote it, no "still open" lines after it). It answers no card. While a turn runs it
@@ -3111,10 +3148,17 @@ function stillShown<T extends { text: string; evIds: string[] }>(taskId: string,
   return msgs.filter((m) => m.text.trim() && (!m.evIds.length || m.evIds.some((id) => shown.has(id))));
 }
 
-/** The events "the conversation so far" leaves out: the ones the turn's message carries (`evIds`) and the messages that
- *  still wait (Task.unread) while a turn runs that reads none, like a slash command. The agent reads each once, as a
- *  message of its own. */
-const undelivered = (taskId: string, evIds: string[] = []) => new Set([...evIds, ...(getTask(taskId)?.unread ?? []).flatMap((m) => m.evIds)]);
+/** The events "the conversation so far" leaves out: the ones the turn's message carries (`evIds`), the messages that
+ *  still wait (Task.unread) while a turn runs that reads none, like a slash command, and messages still waiting on
+ *  voiceGate (`waiting` or pending voice). The agent reads each once, as a message of its own. */
+const undelivered = (taskId: string, evIds: string[] = []) =>
+  new Set([
+    ...evIds,
+    ...(getTask(taskId)?.unread ?? []).flatMap((m) => m.evIds),
+    ...getEvents(taskId)
+      .filter((e) => e.kind === 'user' && (e.waiting || e.voice?.state === 'pending'))
+      .map((e) => e.id),
+  ]);
 
 /** The conversation so far for a new session. */
 const conversationFor = (taskId: string, run: Run, maxChars = HANDOVER_CHARS, since = 0) => transcript(taskId, maxChars, since, undelivered(taskId, run.first?.evIds));
@@ -8608,11 +8652,11 @@ async function recoverIdleAsync(ids: string[]) {
     if (draining) return;
     const t = getTask(id);
     if (!t || t.status === 'archived' || running.has(id)) continue;
-    const { pendingVoice } = await scanTaskRecoveryAsync(id, false, t.owner);
+    const { pendingSend } = await scanTaskRecoveryAsync(id, false, t.owner);
     if (draining) return;
     const after = getTask(id);
     if (!after || after.status === 'archived') continue;
-    for (const ev of pendingVoice) void resumeVoice(id, ev);
+    resumePending(id, pendingSend);
   }
 }
 
@@ -8621,7 +8665,7 @@ export function recover() {
   // Active, pending-ask, and mid-startup chats are scanned synchronously with a filtered line reader (skipping bulky
   // tool/assistant lines and without triggering compaction or LRU churn). Idle chats are reconciled asynchronously
   // after listening so the server can serve Chats and To-dos right away.
-  const voiced = new Map<string, Extract<ChatEvent, { kind: 'user' }>[]>();
+  const pending = new Map<string, Extract<ChatEvent, { kind: 'user' }>[]>();
   const idleIds: string[] = [];
   // The wake-ups of waiting chats (wakeups.ts) are armed again from their records: a crash retry, a limit's reset, a
   // way back. One that came due while the service was down fires at once.
@@ -8639,12 +8683,10 @@ export function recover() {
       continue;
     }
     // A chat in a turn, in Working or waiting on a card (needsSyncRecovery): its cards are checked.
-    const { undecided, pendingVoice } = scanTaskRecovery(t.id, true, t.owner);
+    const { undecided, pendingSend } = scanTaskRecovery(t.id, true, t.owner);
     for (const row of undecided) openUndecided(t.id, row);
-    if (pendingVoice.length) voiced.set(t.id, pendingVoice);
+    if (pendingSend.length) pending.set(t.id, pendingSend);
   }
-  // Restore every card before starting transcriptions, in each chat's original order.
-  for (const [id, messages] of voiced) for (const ev of messages) void resumeVoice(id, ev);
   if (idleIds.length) setImmediate(() => void recoverIdleAsync(idleIds));
   // Tasks that waited for the person's Mac: on when it connects (onMacReady), under Needs you after the wait.
   for (const t of listTasks())
@@ -8656,14 +8698,20 @@ export function recover() {
   for (const t of listTasks()) {
     // Between turns no message is on its way to an engine: an old Task.unsent would hand a read one over again.
     if (t.unsent && !t.busy && !waitingForRetry(t)) updateTask(t.id, { unsent: null });
-    if (voiced.has(t.id) && !t.busy) continue;
     // Its crash retry waits for its time: the wake-up armed above goes on with it, as without the restart.
     if (retryWaits(t)) continue;
     if (neverStarted(t) && t.ownerFrom) {
       // Moved to another person (handover.ts), with no turn or session since: it ran for its old owner before, so it is no
       // new task, and its first prompt (theirs) must not go again. It waits for its new owner.
+      pending.delete(t.id);
       addEvent(t.id, { kind: 'status', text: `Dreamshift restarted before this task went on after ${getPerson(t.ownerFrom.person)?.name ?? t.ownerFrom.person} handed it over, so it waits for you. Check where it stopped and continue.` });
       updateTask(t.id, { status: 'input', pending: 'stopped' });
+      continue;
+    }
+    if (pending.has(t.id) && !t.busy) {
+      if (neverStarted(t) && !pending.get(t.id)!.some((e) => e.voice?.state === 'pending')) {
+        addEvent(t.id, { kind: 'status', text: 'Dreamshift restarted before this chat started: it starts in the folder it has now.' });
+      }
       continue;
     }
     if (neverStarted(t) && !t.prompt.trim()) {
@@ -8694,8 +8742,20 @@ export function recover() {
       continue;
     }
     updateTask(t.id, { busy: false });
-    const queued = t.queue;
+    let queued = t.queue;
     updateTask(t.id, { queue: [] });
+    if (pending.has(t.id)) {
+      const msgs = pending.get(t.id)!;
+      const firstVoice = msgs.findIndex((e) => e.voice?.state === 'pending');
+      const leading = firstVoice < 0 ? msgs : msgs.slice(0, firstVoice);
+      const rest = firstVoice < 0 ? [] : msgs.slice(firstVoice);
+      if (leading.length) {
+        queued = [...queued, ...leading.map((e) => ({ text: e.text, mode: e.mode, evIds: [e.id] }))];
+        for (const e of leading) patchEvent(t.id, e.id, { waiting: undefined });
+      }
+      if (rest.length) pending.set(t.id, rest);
+      else pending.delete(t.id);
+    }
     // Read before send(): the task object is live and send() sets it to working.
     const asked = t.status === 'input' && t.pending === 'ask' && openAsks(t.id).length > 0;
     // The session went on in its relay while the service restarted: attach again, the turn goes on where it is.
@@ -8706,6 +8766,8 @@ export function recover() {
     const unread = (snap?.run.unread ?? []).filter(([uuid]) => uuid !== snap?.run.firstUuid).map(([, p]) => p);
     resumeAfterRestart(t, [...waitingQueue(t.id, unread, snap?.run.mode ?? 'continue'), ...queued], asked);
   }
+  // Restore every card and register reattach/resumeAfterRestart before starting pending voice or waiting messages.
+  for (const [id, messages] of pending) resumePending(id, messages);
 }
 
 /** A stop whose orchestrator check a restart interrupted: only when Dreamshift actually marked the stop-check in

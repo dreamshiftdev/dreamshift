@@ -415,7 +415,7 @@ export type NoteFields = Partial<NoteItem>;
 
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' | 'replaced'; /** emoji reactions (web/reactions.ts) */ reactions?: Reaction[] } & (
   /** Events written before multiplayer say `by: 'tim'` for 'person'; getEvents reads them through normalizeEvent. */
-  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; /** engines without file checkpoints: the git snapshot of the task's checkout from before the turn this message started (gitsnap.ts), for a code rewind */ snapshot?: { commit: string; top: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; /** who or what made it, finer than `by` (a scheduled job, another task's agent); chatitem.ts */ origin?: Origin; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** a question on a card (cardqa.ts): the card shows it with the answer, the chat leaves the bubble out */ cardQ?: CardQRef; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** Dreamshift's note of a person's act that hands this task new work (a merge, streams.ts mergeMessage): it moves the work on like the person's own message, so an open done card closes (web/dock.ts movesOn) */ handover?: boolean; /** Dreamshift's note that only resumes a turn a limit, a sign-in, a provider switch or a failed request stopped ("Continue where you stopped"): it gives no new work, so the message before it still started the turn (handover.ts recipientsTurn) */ resume?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef & NoteFields)
+  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; /** engines without file checkpoints: the git snapshot of the task's checkout from before the turn this message started (gitsnap.ts), for a code rewind */ snapshot?: { commit: string; top: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; /** who or what made it, finer than `by` (a scheduled job, another task's agent); chatitem.ts */ origin?: Origin; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** a question on a card (cardqa.ts): the card shows it with the answer, the chat leaves the bubble out */ cardQ?: CardQRef; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** Dreamshift's note of a person's act that hands this task new work (a merge, streams.ts mergeMessage): it moves the work on like the person's own message, so an open done card closes (web/dock.ts movesOn) */ handover?: boolean; /** Dreamshift's note that only resumes a turn a limit, a sign-in, a provider switch or a failed request stopped ("Continue where you stopped"): it gives no new work, so the message before it still started the turn (handover.ts recipientsTurn) */ resume?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta; /** waiting behind a pending voice message or new-task setup (voiceGate); cleared once delivered */ waiting?: boolean } & SessionRef & NoteFields)
   | { kind: 'assistant'; text: string; /** Claude: `commentary` (a text before more tool calls), `final_answer` (the turn's last text); chatitem.ts */ phase?: Phase }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; /** where the call stands, as the engine said (shared/items/chatitem.ts); none: from result and isError */ status?: ItemStatus; /** a shell command's exit code, as the engine said */ exitCode?: number; file?: string; added?: number; removed?: number; /** a subagent's step: its progress, copied from task.subagents (web/stepsub.ts) */ sub?: StepSub; /** edits: the branch the file's checkout was on at the edit (null: detached or unknown; streams.ts) */ branch?: string | null } & ToolItemFields
   /** A decision stack (stack.ts, docs/cards.md "Decision stack"): many prepared decisions the person goes through one after the other. */
@@ -1685,20 +1685,20 @@ export function syncAsking(taskId: string) {
 
 export type RecoveryScan = {
   undecided: Extract<ChatEvent, { kind: 'ask' | 'done' }>[];
-  pendingVoice: Extract<ChatEvent, { kind: 'user' }>[];
+  pendingSend: Extract<ChatEvent, { kind: 'user' }>[];
 };
 
 function recoveryFromRows(rows: readonly ChatEvent[], checkCards: boolean, owner: string | undefined): RecoveryScan {
   const undecided: Extract<ChatEvent, { kind: 'ask' | 'done' }>[] = [];
-  const pendingVoice: Extract<ChatEvent, { kind: 'user' }>[] = [];
+  const pendingSend: Extract<ChatEvent, { kind: 'user' }>[] = [];
   for (const row of rows) {
     if (row.hidden) continue;
     if (checkCards && (row.kind === 'ask' || row.kind === 'done') && row.deciding) undecided.push(row);
-    if (row.kind !== 'user' || row.voice?.state !== 'pending') continue;
+    if (row.kind !== 'user' || (row.voice?.state !== 'pending' && !(row.waiting === true && !row.explain))) continue;
     const ev = normalizeEvent(row, owner);
-    if (ev.kind === 'user') pendingVoice.push(ev);
+    if (ev.kind === 'user') pendingSend.push(ev);
   }
-  return { undecided, pendingVoice };
+  return { undecided, pendingSend };
 }
 
 /** The `at` of the file's last complete event line (events are appended in order): read from the end, past a patch
@@ -1720,8 +1720,8 @@ function lastLineAt(text: string): number {
 
 function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>) {
   if (!line) return;
-  // Cards, voice messages, their updates, and a done card the orchestrator still decided on (it opens after a restart).
-  if (!line.includes('"ask"') && !line.includes('"stack"') && !line.includes('"voice"') && !line.includes('"patch"') && !line.includes('"deciding":true')) return;
+  // Cards, voice messages, waiting messages, their updates, and a done card the orchestrator still decided on (it opens after a restart).
+  if (!line.includes('"ask"') && !line.includes('"stack"') && !line.includes('"voice"') && !line.includes('"patch"') && !line.includes('"deciding":true') && !line.includes('"waiting":true')) return;
   let rec: Record<string, unknown>;
   try {
     rec = JSON.parse(line) as Record<string, unknown>;
@@ -1732,7 +1732,7 @@ function applyRecoveryLine(line: string, seen: Map<string, ChatEvent>) {
     const ev = seen.get(rec.patch);
     if (ev && rec.fields && typeof rec.fields === 'object') Object.assign(ev, rec.fields);
     if (ev && Array.isArray(rec.unset)) for (const k of rec.unset) delete (ev as unknown as Record<string, unknown>)[String(k)];
-  } else if ((rec.kind === 'ask' || rec.kind === 'stack' || (rec.kind === 'user' && rec.voice) || (rec.kind === 'done' && rec.deciding === true)) && typeof rec.id === 'string' && !seen.has(rec.id)) {
+  } else if ((rec.kind === 'ask' || rec.kind === 'stack' || (rec.kind === 'user' && (rec.voice || rec.waiting === true)) || (rec.kind === 'done' && rec.deciding === true)) && typeof rec.id === 'string' && !seen.has(rec.id)) {
     seen.set(rec.id, rec as unknown as ChatEvent);
   }
 }
@@ -1783,7 +1783,7 @@ export function scanTaskRecovery(taskId: string, checkCards: boolean, owner?: st
     text = readEventsText(taskId);
   } catch (e) {
     console.error(`[store] could not read the events of ${taskId}: ${(e as Error).message}`);
-    return { undecided: [], pendingVoice: [] };
+    return { undecided: [], pendingSend: [] };
   }
   const seen = new Map<string, ChatEvent>();
   for (let pos = 0; pos < text.length; ) {
@@ -1810,10 +1810,10 @@ export async function scanTaskRecoveryAsync(taskId: string, checkCards: boolean,
     text = await readEventsTextAsync(taskId);
   } catch (e) {
     console.error(`[store] could not read the events of ${taskId}: ${(e as Error).message}`);
-    return { undecided: [], pendingVoice: [] };
+    return { undecided: [], pendingSend: [] };
   }
   const taskNow = getTask(taskId);
-  if (!taskNow || taskNow.status === 'archived') return { undecided: [], pendingVoice: [] };
+  if (!taskNow || taskNow.status === 'archived') return { undecided: [], pendingSend: [] };
   const loadedNow = events.get(taskId);
   if (loadedNow) {
     syncAsking(taskId);
@@ -1833,7 +1833,7 @@ export async function scanTaskRecoveryAsync(taskId: string, checkCards: boolean,
     applyRecoveryLine(line, seen);
   }
   const taskAfter = getTask(taskId);
-  if (!taskAfter || taskAfter.status === 'archived') return { undecided: [], pendingVoice: [] };
+  if (!taskAfter || taskAfter.status === 'archived') return { undecided: [], pendingSend: [] };
   return finalizeRecoveryScan(taskId, seen, text, checkCards, owner, eventsRev(taskId) !== rev);
 }
 
