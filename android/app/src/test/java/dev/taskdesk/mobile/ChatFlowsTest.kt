@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import dev.taskdesk.mobile.api.ChatEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -155,5 +156,30 @@ class ChatFlowsTest {
         drain()
         assertEquals("the chat does not recompose while typing", 0, ChatPerf.composes(ChatPerf.Scope.CHAT))
         assertEquals("the root does not recompose while typing", 0, ChatPerf.composes(ChatPerf.Scope.ROOT))
+    }
+
+    @Test
+    fun leavingDemoForgetsRepliesAndEditedUndoDrafts() {
+        val app = store.getApplication<android.app.Application>()
+        compose.runOnUiThread { store.tryDemo() }
+        drain()
+        compose.runOnUiThread {
+            Drafts.set(app, "chat", "Unsent reply")
+            store.waitingDrafts.value = listOf(NewTaskRules.undoDraft("Original", emptyList(), "launch", null, false))
+            store.loadNewTask("launch")
+            store.closeNewTask(NewTaskRules.Box("Edited", emptyList(), null, null, false, false))
+            assertEquals("Edited", store.waitingDrafts.value.single().text)
+        }
+        drain()
+        compose.runOnUiThread {
+            store.unpair()
+            assertEquals("", Drafts.get(app, "chat"))
+            assertTrue(store.waitingDrafts.value.isEmpty())
+            store.tryDemo()
+            store.loadNewTask("launch")
+            assertEquals("", Drafts.get(app, "chat"))
+            assertNull(store.shared.value)
+        }
+        drain()
     }
 }
