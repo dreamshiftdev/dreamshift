@@ -57,6 +57,8 @@ Who signs and curates an update decides how long it waits:
 | What Dreamshift itself installs from npm, PyPI or GitHub (Claude Code, connectors, Trivy) | pinned in this repository, at least 3 days old (CLAUDE.md, "Supply chain"; Trivy 7 days) | goes through review here |
 | Your own projects, containers and images | never touched | they are yours: the scan only reports them |
 
+A daily job (`.github/workflows/shipped-programs.yml`) scans the programs Dreamshift installs in a pinned version (Headscale, wireproxy, Trivy, the password managers' tools) and keeps an issue open in the Dreamshift repository while one of them needs a newer version.
+
 The server installer applies npm's `--before` cutoff to the pinned pnpm bootstrap. The app, Codex and shared Claude Code use the pnpm lockfile and repository release-age policy.
 
 How: each hourly run asks apt what a full upgrade would install without Dreamshift's pins, remembers when it first saw each new version (`/var/lib/taskdesk-security/first-seen.json`) and writes `/etc/apt/preferences.d/90-taskdesk-security-delay`: one pin per update that must still wait, holding the package at its installed version. The `apt-daily-upgrade.service` hook recalculates the pins immediately before unattended-upgrades. If that calculation fails, systemd skips the install and retries at the next scheduled run. Nothing new is ever added as a package source. What waits and what may go in: `/var/lib/taskdesk-security/updates.json`. With Server Security off, the pin file is removed and updates go in as before.
