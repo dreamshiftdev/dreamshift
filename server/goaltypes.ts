@@ -52,12 +52,17 @@ export function goalOnTarget(goal: Goal): boolean {
   return goal.direction === 'down' ? latest <= goal.target : latest >= goal.target;
 }
 
+const COUNTED = /^(runs|jobs|tests|builds|metrics)$/;
+
 /** A goal number with its unit, as the web shows it. */
 export function formatGoalValue(value: number, unit: string, short = false): string {
   const rounded = Math.abs(value) >= 10 || Number.isInteger(value)
     ? Math.round(value * 10) / 10
     : Number(value.toFixed(1));
-  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  // Below 1, one decimal would hide the number (a layout shift of 0.14 is not 0.1, 0.04 s is not 0.0): two digits stay.
+  const text = Math.abs(value) < 1 && !COUNTED.test(unit)
+    ? String(Number(value.toPrecision(2)))
+    : Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   if (unit === '%') return `${Math.round(value * 100) / 100}%`;
   if (unit === '$') {
     const amount = Math.abs(value).toFixed(2);
@@ -65,7 +70,7 @@ export function formatGoalValue(value: number, unit: string, short = false): str
   }
   if (!unit) return text;
   if (short) return text;
-  if (Math.abs(rounded) === 1 && /^(runs|jobs|tests|builds|metrics)$/.test(unit)) return `${text} ${unit.slice(0, -1)}`;
+  if (Math.abs(rounded) === 1 && COUNTED.test(unit)) return `${text} ${unit.slice(0, -1)}`;
   return `${text} ${unit}`;
 }
 
