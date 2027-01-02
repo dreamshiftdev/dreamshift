@@ -294,9 +294,42 @@ function oauthKey(item: Record<string, unknown> | null, name: string, url: strin
   return Object.keys(all).find((k) => k.split('|')[0] === name && norm(all[k].serverUrl) === norm(url)) ?? null;
 }
 
+type InFlightRefresh = { promise: Promise<void>; beforeAccess?: string };
+const refreshing = new Map<string, InFlightRefresh>();
+
+function refreshTokenFromBody(init?: RequestInit): string | null {
+  if ((init?.method ?? 'GET').toUpperCase() !== 'POST') return null;
+  if (!(init?.body instanceof URLSearchParams)) return null;
+  if (init.body.get('grant_type') !== 'refresh_token') return null;
+  return init.body.get('refresh_token') || null;
+}
+
+const isFresh = (e: OAuthEntry | null): e is OAuthEntry => Boolean(e?.accessToken && (!e.expiresAt || e.expiresAt - Date.now() > 60_000));
+
+const tokenResponse = (e: OAuthEntry) =>
+  new Response(
+    JSON.stringify({
+      access_token: e.accessToken,
+      token_type: 'Bearer',
+      ...(e.refreshToken ? { refresh_token: e.refreshToken } : {}),
+      ...(e.expiresAt ? { expires_in: Math.max(0, Math.round((e.expiresAt - Date.now()) / 1000)) } : {}),
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+
 /** OAuth for an HTTP connector with this computer's Claude Code login (the Keychain on a Mac, ~/.claude/.credentials.json
- *  elsewhere: readLive). A refresh is written back, so Claude Code here keeps working. */
-export function keychainAuth(name: string, url: string): OAuthClientProvider {
+ *  elsewhere: readLive). A refresh is written back, so Claude Code here keeps working. One refresh runs per connector
+ *  (matching kit/lib/gateway.mjs): waiting callers read the stored login again before posting to the token endpoint. */
+function keychainAuthWithFetch(name: string, url: string): { authProvider: OAuthClientProvider; fetch: typeof globalThis.fetch } {
+  const key = `${name}|${url.replace(/\/+$/, '')}`;
+  let active: { entry: InFlightRefresh; resolve: () => void } | null = null;
+  const releaseRefresh = () => {
+    if (!active) return;
+    const a = active;
+    active = null;
+    if (refreshing.get(key) === a.entry) refreshing.delete(key);
+    a.resolve();
+  };
   let kept: OAuthEntry | null = null; // a refresh the Keychain did not take
   // The SDK reads redirectUrl and clientMetadata sync, after it awaited clientInformation(): the last read's value.
   let redirectUri: string | undefined;
@@ -312,7 +345,7 @@ export function keychainAuth(name: string, url: string): OAuthClientProvider {
   // A refresh token the provider refused for good (invalid_grant): the SDK drops it (invalidateCredentials) and tries
   // again, which then ends in redirectToAuthorization: the call says to sign in again. A new sign-in brings another.
   let refused: string | null = null;
-  return {
+  const authProvider: OAuthClientProvider = {
     get redirectUrl() {
       return redirect();
     },
@@ -336,6 +369,10 @@ export function keychainAuth(name: string, url: string): OAuthClientProvider {
     async saveTokens(t) {
       const fresh = { accessToken: t.access_token, ...(t.refresh_token ? { refreshToken: t.refresh_token } : {}), ...(t.expires_in ? { expiresAt: Date.now() + t.expires_in * 1000 } : {}) };
       try {
+        const cur = await entry();
+        if (cur?.accessToken === fresh.accessToken && (!fresh.refreshToken || cur.refreshToken === fresh.refreshToken)) {
+          return;
+        }
         await updateLive((item) => {
           const k = oauthKey(item, name, url);
           if (!k) return;
@@ -346,6 +383,8 @@ export function keychainAuth(name: string, url: string): OAuthClientProvider {
       } catch (e) {
         kept = { ...((await entry()) ?? {}), ...fresh };
         console.error(`taskdesk: ${name}: the refreshed login could not be saved to the Keychain (${(e as Error).message}); it is kept in memory`);
+      } finally {
+        releaseRefresh();
       }
     },
     redirectToAuthorization() {
@@ -359,6 +398,49 @@ export function keychainAuth(name: string, url: string): OAuthClientProvider {
       throw new Error(`${name} needs a new login on ${isServer() ? 'the server' : 'this computer'}.`);
     },
   };
+  const fetchFn: typeof globalThis.fetch = async (input, init) => {
+    const rt = refreshTokenFromBody(init);
+    if (!rt) return globalThis.fetch(input, init);
+    let waitedBefore: string | undefined;
+    while (refreshing.has(key)) {
+      const running = refreshing.get(key)!;
+      waitedBefore ??= running.beforeAccess;
+      await running.promise;
+    }
+    // Read again: another refresh may have just finished.
+    const now = await entry();
+    if (isFresh(now) && (now.refreshToken !== rt || (waitedBefore !== undefined && now.accessToken !== waitedBefore))) {
+      return tokenResponse(now);
+    }
+    let resolve!: () => void;
+    const inFlight: InFlightRefresh = {
+      promise: new Promise<void>((r) => {
+        resolve = r;
+      }),
+      beforeAccess: now?.accessToken,
+    };
+    refreshing.set(key, inFlight);
+    active = { entry: inFlight, resolve };
+    try {
+      const res = await globalThis.fetch(input, init);
+      if (!res.ok) {
+        releaseRefresh();
+        return res;
+      }
+      // Keep the refresh slot held until saveTokens writes the renewed login, unless the answer has no access_token.
+      const data = (await res.clone().json().catch(() => null)) as { access_token?: unknown } | null;
+      if (typeof data?.access_token !== 'string' || !data.access_token) releaseRefresh();
+      return res;
+    } catch (err) {
+      releaseRefresh();
+      throw err;
+    }
+  };
+  return { authProvider, fetch: fetchFn };
+}
+
+export function keychainAuth(name: string, url: string): OAuthClientProvider {
+  return keychainAuthWithFetch(name, url).authProvider;
 }
 
 /**
@@ -443,8 +525,9 @@ async function openTransport(name: string, cfg: Cfg, cwd: string): Promise<Trans
     Object.assign(headers, checkHelperHeaders(name, cfg.fixedHeaders ?? {}), await helperHeaders(name, cfg));
     const hasAuth = Object.keys(headers).some((h) => h.toLowerCase() === 'authorization');
     // Multiplayer: the service's logins belong to nobody; never lend them to a session.
-    const authProvider = hasAuth || isMultiplayer() ? undefined : keychainAuth(name, url.toString());
-    return type === 'sse' ? new SSEClientTransport(url, { requestInit: { headers }, authProvider }) : new StreamableHTTPClientTransport(url, { requestInit: { headers }, authProvider });
+    const auth = hasAuth || isMultiplayer() ? null : keychainAuthWithFetch(name, url.toString());
+    const opts = auth ? { requestInit: { headers }, authProvider: auth.authProvider, fetch: auth.fetch } : { requestInit: { headers } };
+    return type === 'sse' ? new SSEClientTransport(url, opts) : new StreamableHTTPClientTransport(url, opts);
   }
   throw new Error(`${name}: connector type "${type}" is not supported on another place`);
 }
