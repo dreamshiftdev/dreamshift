@@ -8,6 +8,8 @@ pkg=dev.dreamshift.mobile
 activity="$pkg/dev.taskdesk.mobile.MainActivity"
 mkdir -p "$out"
 adb wait-for-device
+# A slow runner can raise "Pixel Launcher isn't responding" over the app, which hides it from the UI dump.
+adb shell settings put global hide_error_dialogs 1
 adb install -r "$apk"
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
