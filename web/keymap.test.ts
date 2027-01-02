@@ -61,29 +61,36 @@ const LIST: KeyAction[] = [
   { id: "reply.send", group: "Reply", label: "Send", keys: ["↵"], inText: true, where: "reply" },
 ] as KeyAction[];
 
-function harness(opts: { typing?: boolean; where?: string[]; actions?: KeyAction[] } = {}) {
+function harness({ mac = true, ...opts }: { typing?: boolean; where?: string[]; actions?: KeyAction[]; used?: boolean; mac?: boolean } = {}) {
   const sent: string[] = [];
+  const keyCodes: (number | undefined)[] = [];
+  const prevented: string[] = [];
   let now = 1000;
   const remap = makeRemap({
     actions: opts.actions ?? LIST,
-    mac: true,
+    mac,
     now: () => now,
     active: (a) => !a.where || (opts.where ?? []).includes(a.where),
     typing: () => !!opts.typing,
-    send: (_t, init) => sent.push(seqText([stepOf(init as KeyboardEvent, true)!])),
+    send: (_t, init) => {
+      sent.push(`${init.repeat ? "held " : ""}${seqText([stepOf(init as KeyboardEvent, mac)!])}`);
+      keyCodes.push(init.keyCode);
+      return opts.used ?? true;
+    },
   });
-  const press = (t: string, after = 50) => {
+  // `prints`: the character of the layout in use on that key (с on the C key of a Russian one).
+  const press = (t: string, after = 50, prints?: string, repeat = false) => {
     now += after;
-    const init = eventInit(parseSeq(t)![0], true);
+    const init = eventInit(parseSeq(t)![0], mac);
     let stopped = false;
-    const e = { ...init, target: null, isComposing: false, preventDefault() {}, stopImmediatePropagation() { stopped = true; } } as unknown as KeyboardEvent;
+    const e = { ...init, key: prints ?? init.key, keyCode: init.code?.charCodeAt(3), repeat, target: null, isComposing: false, preventDefault() { prevented.push(t); }, stopImmediatePropagation() { stopped = true; } } as unknown as KeyboardEvent;
     remap.onKey(e);
     return stopped;
   };
   const advance = (ms: number) => {
     now += ms;
   };
-  return { sent, press, advance, remap };
+  return { sent, keyCodes, prevented, press, advance, remap };
 }
 
 test("the person's key sends the action's default key; the default key itself is stopped", () => {
@@ -343,4 +350,53 @@ test('stepOf ignores unsupported shifted symbols while keeping supported digits 
   assert.equal(stepOf(ev({ key: '~', code: 'Backquote', shiftKey: true }), true), null);
   assert.equal(stepOf(ev({ key: '@', code: 'Digit2', shiftKey: true }), true), null);
   assert.equal(seqText([stepOf(ev({ key: '1', code: 'Digit1', shiftKey: true }), true)!]), '⇧1', 'AZERTY shifted digit stays valid');
+});
+
+test("a Russian layout: an action's key works by its position, also a sequence", () => {
+  setCustomKeys({});
+  const h = harness();
+  assert.equal(h.press("C", 50, "с"), true);
+  assert.equal(h.press("⌘K", 50, "л"), true);
+  assert.equal(h.press("G", 2000, "п"), true);
+  assert.equal(h.press("T", 50, "е"), true);
+  assert.equal(h.press("E", 2000, "у", true), true);
+  assert.deepEqual(h.sent, ["C", "⌘K", "G", "T", "held E"]);
+  assert.deepEqual(h.keyCodes, [..."CKGTE"].map((c) => c.charCodeAt(0)), "the terminal reads keyCode");
+});
+
+test("a Russian layout: typing in a text field stays text", () => {
+  setCustomKeys({});
+  const h = harness({ actions: KEYMAP, typing: true, where: [actionById("inbox.remind")!.where!] });
+  assert.equal(h.press("C", 50, "с"), false);
+  assert.equal(h.press("⇧H", 50, "Р"), false, "also where ⇧H is a key made for fields");
+  assert.deepEqual([...h.sent, ...h.prevented], []);
+});
+
+test("a Russian layout: Ctrl+C and Ctrl+V (⌘ on the Mac) stay copy and paste, in a text field and outside", () => {
+  setCustomKeys({});
+  for (const mac of [false, true])
+    for (const typing of [false, true]) {
+      const h = harness({ actions: KEYMAP, mac, typing });
+      assert.equal(h.press("⌘C", 50, "с"), false);
+      assert.equal(h.press("⌘V", 50, "м"), false);
+      assert.deepEqual([...h.sent, ...h.prevented], []);
+    }
+});
+
+test("a Russian layout: a key no handler used keeps its own effect", () => {
+  setCustomKeys({});
+  const h = harness({ used: false });
+  assert.equal(h.press("C", 50, "с"), true, "the handlers saw it as C");
+  assert.equal(h.press("⌘K", 50, "л"), false, "the browser gets its own key");
+  assert.deepEqual(h.prevented, [], "the reply box gets the letter");
+});
+
+test("German and French layouts: their own characters stay as they are", () => {
+  setCustomKeys({});
+  const h = harness({ actions: KEYMAP, where: [actionById("connectors.level-ask")!.where!] });
+  assert.equal(h.press("Y", 50, "z"), false, "QWERTZ: z on the Y key");
+  assert.equal(h.press("⌘[", 50, "ü"), false, "QWERTZ: ü on the [ key");
+  assert.equal(h.press("M", 50, ","), false, "AZERTY: a comma on the M key");
+  assert.equal(h.press("2", 50, "é"), false, "AZERTY: é on the 2 key");
+  assert.deepEqual(h.sent, []);
 });

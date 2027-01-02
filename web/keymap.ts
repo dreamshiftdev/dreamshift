@@ -43,6 +43,8 @@ const CODE_SYMBOL: Record<string, string> = Object.fromEntries(Object.entries(SY
 const commandMods = (s: { cmd: boolean; ctrl: boolean; alt: boolean }) => s.cmd || s.ctrl || s.alt;
 
 const isBindableChar = (k: string) => /^[0-9]$/.test(k) || (k.length === 1 && !!SYMBOL[k]);
+// A letter of another alphabet (Cyrillic, Greek, Hebrew …), not one of a layout that types a–z too (ü, é, ł).
+const OTHER_ALPHABET = /^(?!\p{Script=Latin})\p{L}$/u;
 
 /** One step from its text ("⇧⌘K", "G", "↵"), or null when it is no key (a range, a word, a click). */
 export function parseStep(text: string): Step | null {
@@ -260,7 +262,7 @@ export function reassignKeys(a: KeyAction, keys: string | null, map: CustomKeys,
 
 // ---------- the listener in front of every key handler ----------
 
-type Env = { actions?: KeyAction[]; active: (a: KeyAction) => boolean; typing: (e: KeyboardEvent) => boolean; send: (target: EventTarget, init: KeyboardEventInit) => void; now: () => number; mac: boolean };
+type Env = { actions?: KeyAction[]; active: (a: KeyAction) => boolean; typing: (e: KeyboardEvent) => boolean; send: (target: EventTarget, init: KeyboardEventInit) => boolean; now: () => number; mac: boolean };
 
 /** `recording`: while Settings records a key, every key goes to it alone (no shortcut runs, Esc included). */
 export type Remap = { onKey: (e: KeyboardEvent) => void; recording: (fn: ((e: KeyboardEvent) => void) | null) => void };
@@ -278,12 +280,16 @@ export function makeRemap(env: Env): Remap {
   let rec: ((e: KeyboardEvent) => void) | null = null;
 
   const firstSeq = (a: KeyAction) => a.keys.map(parseSeq).find(Boolean) as Seq | undefined;
-  const send = (target: EventTarget, q: Seq) => {
+  // Returns whether a handler used the key. `e`: the pressed key that goes out again as another letter. It keeps `repeat`
+  // (held down) and `keyCode`: the terminal reads that one, without it ⌃K would open the palette and never reach the shell.
+  const send = (target: EventTarget, q: Seq, e?: KeyboardEvent) => {
+    let used = false;
     for (const s of q) {
       const init = eventInit(s, env.mac);
       // Marked through the init object: the event the Env makes from it is the one we skip.
-      env.send(target, Object.assign(init, { __keymap: true }));
+      used = env.send(target, Object.assign(init, { repeat: e?.repeat, keyCode: e?.keyCode, __keymap: true }));
     }
+    return used;
   };
   // In a text field or an open menu a key without ⌘/⌃/⌥ is text or the menu's own, except for actions made for it.
   const usable = (a: KeyAction, q: Seq, typing: boolean) => !typing || hasMod(q[0]) || !!a.inText;
@@ -395,6 +401,15 @@ export function makeRemap(env: Env): Remap {
       return;
     }
     last = { step, at: now };
+
+    // 3. A letter of another alphabet on the key of an action that works here (Cyrillic С on the C key): the handlers read
+    // a–z, so it is sent as on a US layout. Without ⌘/⌃/⌥ a letter in a field is text.
+    if (!OTHER_ALPHABET.test(e.key) || (typing && !hasMod(step))) return;
+    if (!LIST.some((a) => keysOf(a).some((k) => pq(k)?.some((s) => sameStep(s, step))) && env.active(a))) return;
+    const used = send(target, [step], e);
+    // Not used: a letter still goes into the reply box that just took the focus, and ⌘F stays the browser's.
+    if (used) e.preventDefault();
+    if (used || !hasMod(step)) e.stopImmediatePropagation();
   };
   return { onKey, recording: (on) => (rec = on) };
 }
@@ -413,7 +428,7 @@ export function installKeymap(): Remap {
     send: (target, init) => {
       const ev = new KeyboardEvent('keydown', init);
       Object.defineProperty(ev, '__keymap', { value: true });
-      (target as Element).dispatchEvent?.(ev) ?? window.dispatchEvent(ev);
+      return !((target as Element).dispatchEvent?.(ev) ?? window.dispatchEvent(ev));
     },
   });
   window.addEventListener('keydown', remap.onKey, true);
