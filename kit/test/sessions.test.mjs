@@ -414,3 +414,13 @@ test('Claude Code: the desktop app\'s reminders in front of a message are cut of
   const r = readClaude([u('Fix the footer'), u('<side-sessions-event>\nDone.\n</side-sessions-event>'), u('<ci-monitor-event>\nCI failed.\n</ci-monitor-event>')], 'x')
   assert.deepEqual(r?.messages.map((m) => m.text), ['Fix the footer'])
 })
+
+test('Claude Code: the prompt of a scheduled task is not the person\'s words; a run they never wrote in is left out', () => {
+  const e = (type, text) => j({ type, entrypoint: 'claude-desktop', cwd: '/x', message: { role: type, content: [{ type: 'text', text }] } })
+  const run = [e('user', '<scheduled-task name="daily-report" file="/x/SKILL.md">\nThis is an automated run of a scheduled task.\n</scheduled-task>'), e('assistant', 'Report ready.')]
+  assert.equal(readClaude(run, 'x'), null)
+  const r = readClaude([...run, e('user', 'Send it to Ana')], 'x')
+  assert.deepEqual(r.messages.map((m) => m.text), ['Report ready.', 'Send it to Ana'])
+  assert.equal(r.meta.title, 'Send it to Ana')
+  assert.equal(readClaude([e('user', 'What does <scheduled-task name="x"> mean?')], 'x')?.messages.length, 1)
+})
