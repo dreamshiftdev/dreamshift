@@ -170,6 +170,23 @@ test('the shim is one script that parses, and goes in whatever shape the page ha
   // No closing '>': linear, not quadratic (a 200k page of "<head" took seconds before).
   { const t = Date.now(); pv.withShim('<head'.repeat(40_000), 'S'); assert.ok(Date.now() - t < 500); }
   assert.equal(pv.withShim('<HEAD><title>t</title>', 'S'), '<HEAD>S<title>t</title>');
+  // Only the document prologue counts: never a <head> inside a comment, script string, or custom element (#9350).
+  assert.equal(
+    pv.withShim('<!-- <head> note -->\n<!doctype html><html><head><title>App</title></head><body>Hi</body></html>', 'S'),
+    '<!-- <head> note -->\n<!doctype html><html><head>S<title>App</title></head><body>Hi</body></html>',
+  );
+  assert.equal(
+    pv.withShim('<!doctype html><html><body><script>const tpl = "<head></head>";</script></body></html>', 'S'),
+    '<!doctype html><html>S<body><script>const tpl = "<head></head>";</script></body></html>',
+  );
+  assert.equal(
+    pv.withShim('<html><body><head-bar>Nav</head-bar></body></html>', 'S'),
+    '<html>S<body><head-bar>Nav</head-bar></body></html>',
+  );
+  assert.equal(
+    pv.withShim('<!-- <head> note -->\n<p>x</p>', 'S'),
+    '<!-- <head> note -->\nS<p>x</p>',
+  );
 });
 
 test('a video or a sound opens in a player that does not start by itself and can be quieted', async () => {
