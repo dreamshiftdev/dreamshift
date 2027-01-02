@@ -26,6 +26,7 @@ struct ModelPicker: View {
     @State private var models: [ModelItem]?
     @State private var providers: [ProviderUsage] = []
     @State private var favs: [ModelRows.Pick] = []
+    @State private var favRevision = 0
     @State private var recents = ModelRows.recents()
     @State private var failed: String?
     @State private var q = ""
@@ -138,7 +139,10 @@ struct ModelPicker: View {
         if let rm = (try? await personal)?.routeMode { loadedPersonMode = rm }
         if let fresh { models = fresh }
         if let freshProviders { providers = freshProviders }
-        if let freshFavs { favs = freshFavs }
+        if let freshFavs {
+            favRevision += 1
+            favs = freshFavs
+        }
         if let fresh { Self.cache[key] = (fresh, freshProviders ?? providers, freshFavs ?? favs) }
         if tab == nil, let startTab { tab = startTab }
         if tab == nil {
@@ -373,10 +377,14 @@ struct ModelPicker: View {
 
     private func toggleFav(_ f: ModelRows.Pick) {
         let was = favs
+        favRevision += 1
+        let revision = favRevision
         favs = was.contains(f) ? was.filter { $0 != f } : was + [f]
         let next = favs
         Task {
-            do { try await api.setFavorites(next) } catch { favs = was }
+            do { try await api.setFavorites(next) } catch {
+                if revision == favRevision { favs = was }
+            }
         }
     }
 }

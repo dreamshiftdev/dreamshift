@@ -12,7 +12,8 @@ import { useT } from './i18n.ts';
 import { Logo } from './Logo.tsx';
 import { barOptions, claudeOptions, columnOptions, currentValue, levelLabel, nextTraits, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
 import { providerRank } from './vendors.ts';
-import { FAV, favKey, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
+import { FAV, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
+import { getFavorites, loadFavorites, subscribeFavorites, toggleFavorite } from './modelfavorites.ts';
 import { isAutoPick, useModels, type Pick } from './Models.tsx';
 import { taskPick } from './defaultModel.ts';
 import { onUndone } from './undo.ts';
@@ -54,40 +55,21 @@ function usePersonRouteMode(): RouteMode {
   return mode;
 }
 
-/** The person's favourite models (Settings: `favorites`, the same on every device). */
-let favCache: Fav[] | null = null;
-const favSubs = new Set<() => void>();
-const loadFavorites = () =>
-  api.settings().then(
-    (s) => ((favCache = (s as { favorites?: Fav[] }).favorites ?? []), favSubs.forEach((g) => g())),
-    () => {},
-  );
 // Z of a star (undoapi.ts setFavorites) puts the service's list back: read it again.
 onUndone('favorites', () => void loadFavorites());
 function useFavorites(): [Fav[], (f: Fav) => void] {
   const [, tick] = useState(0);
   useEffect(() => {
-    const f = () => tick((n) => n + 1);
-    favSubs.add(f);
-    if (favCache === null) void loadFavorites();
+    const unsubscribe = subscribeFavorites(() => tick((n) => n + 1));
+    if (getFavorites() === null) void loadFavorites();
     const refresh = () => void loadFavorites();
     window.addEventListener(SETTINGS_EVENT, refresh);
     return () => {
-      favSubs.delete(f);
+      unsubscribe();
       window.removeEventListener(SETTINGS_EVENT, refresh);
     };
   }, []);
-  const toggle = (f: Fav) => {
-    const was = favCache ?? [];
-    const next = was.some((x) => favKey(x) === favKey(f)) ? was.filter((x) => favKey(x) !== favKey(f)) : [...was, f];
-    favCache = next;
-    favSubs.forEach((g) => g());
-    void api.setFavorites(next, was).catch(() => {
-      favCache = was;
-      favSubs.forEach((g) => g());
-    });
-  };
-  return [favCache ?? [], toggle];
+  return [getFavorites() ?? [], toggleFavorite];
 }
 
 /** The options of a model: what the service says, else Claude's own table. */

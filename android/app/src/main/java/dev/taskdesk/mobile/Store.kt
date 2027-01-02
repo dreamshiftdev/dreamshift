@@ -172,6 +172,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val inUse = MutableStateFlow(InUseState.UNKNOWN)
     /** The model picker's favourites (GET /api/settings/favorites, the same list on every device). */
     val favorites = MutableStateFlow<List<ModelRows.Pick>>(emptyList())
+    private var favoritesRevision = 0
     /** What New task opens with: a share sent to New task ("Share to…"), or a new task that did not start. */
     val shared = MutableStateFlow<Shared?>(null)
     /** What another app shared to Dreamshift (the share sheet), while "Share to…" (ui/SharePickerScreen.kt) asks where it goes. */
@@ -1755,16 +1756,26 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
         // COMPAT-UNTIL 2027-07-12: older servers without the favourites route
         // An older server has no favourites route: the picker works without them.
-        viewModelScope.launch { runCatching { favorites.value = Api(p).favorites() } }
+        viewModelScope.launch {
+            runCatching { Api(p).favorites() }.onSuccess {
+                favoritesRevision++
+                favorites.value = it
+            }
+        }
     }
 
-    /** ♥ on a model row: add or remove it, the whole list saved; back as it was when the save fails. */
+    /** ♥ on a model row: add or remove it, the whole list saved. */
     fun toggleFavorite(f: ModelRows.Pick) {
         val p = pairing.value ?: return
         val was = favorites.value
         val next = if (f in was) was - f else was + f
+        val revision = ++favoritesRevision
         favorites.value = next
-        viewModelScope.launch { runCatching { Api(p).setFavorites(next) }.onFailure { favorites.value = was } }
+        viewModelScope.launch {
+            runCatching { Api(p).setFavorites(next) }.onFailure {
+                if (revision == favoritesRevision) favorites.value = was
+            }
+        }
     }
 
     /** Shared server: the people and the broken logins (read with /api/me and when Settings opens). */
