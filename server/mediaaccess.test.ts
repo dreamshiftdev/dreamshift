@@ -172,3 +172,37 @@ test('a chat that could not be read is read again at the next look', () => {
   fs.renameSync(`${log}.away`, log);
   assert.equal(mayView(ann, { file: f }), true);
 });
+
+test('a deleted chat shares nothing any more, also when a new chat gets its id', () => {
+  const t = bobTask();
+  const f = file('deleted.png');
+  // As after a restart: the chat is on disk and nothing in it changed in this process.
+  fs.writeFileSync(path.join(data, 'events', `${t.id}.jsonl`), `${JSON.stringify({ id: 'e1', at: Date.now(), kind: 'assistant', text: `See ${f}.` })}\n`);
+  assert.equal(mayView(ann, { file: f }), true);
+  store.deleteTask(t.id);
+  store.createTask({ id: t.id, prompt: 'p', cwd: path.join(people, 'td-bob'), model: 'opus', owner: 'bob' } as never);
+  assert.equal(mayView(ann, { file: f }), false);
+});
+
+test('an event whose write waits for a retry shares its picture, also once the chat was read again', (ctx) => {
+  const t = bobTask();
+  const f = file('waiting.png');
+  store.addEvent(t.id, { kind: 'assistant', text: 'Start.' } as never);
+  store.sweepEvents(0);
+  const log = path.join(data, 'events', `${t.id}.jsonl`);
+  const [read, append] = [fs.readFileSync, fs.appendFileSync];
+  const fail = (real: (...a: never[]) => unknown) => (...a: unknown[]) => {
+    if (a[0] === log) throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' });
+    return real(...(a as never[]));
+  };
+  const r = ctx.mock.method(fs, 'readFileSync', fail(read as never) as never);
+  const w = ctx.mock.method(fs, 'appendFileSync', fail(append as never) as never);
+  store.addEvent(t.id, { kind: 'assistant', text: `See ${f}.` } as never);
+  r.mock.restore();
+  assert.equal(mayView(ann, { file: f }), true, 'while the line waits');
+  w.mock.restore();
+  store.flushTasks();
+  store.sweepEvents(0);
+  assert.equal(mayView(ann, { file: f }), true, 'once it is on disk');
+  assert.equal(store.getEvents(t.id).length, 2);
+});

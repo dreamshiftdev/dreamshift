@@ -9,7 +9,7 @@ import { openSafe, type Opened } from '../safefile.ts';
 import { safeFileName } from '../filenames.ts';
 import type { Router } from './router.ts';
 import { allowedHost, json, readCapped, route } from './router.ts';
-import { DATA_DIR, eventPatches, eventsLoaded, eventsRev, getTask, listTasks, rawEvents, type ChatEvent, type Task } from '../store.ts';
+import { DATA_DIR, eventPatches, eventsLoaded, eventsRev, getTask, listTasks, onChange, rawEvents, type ChatEvent, type Task } from '../store.ts';
 import { can, personHome } from '../authz.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { voiceAudio, voiceOf, voiceTask } from '../voice.ts';
@@ -237,6 +237,10 @@ type Mention = { by: string | null; at: number };
  *  chat itself is not read: a look goes over every chat the person may read, and big Bot chats together are larger than
  *  the events cache, so each picture read them all from disk again and held the service for seconds. */
 const mentions = new Map<string, { n: number; patches: number; owners: string; rev?: number; refs: Map<string, Mention[]> }>();
+// A chat made later with a deleted chat's id starts with no paths.
+onChange((m) => {
+  if (m.type === 'task-deleted') mentions.delete(m.id);
+});
 const MEDIA_EXT = /\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?!\w|\.\w)/gi;
 
 /** Every non-overlapping `/….<ext>` span in a JSON-stringified text, in linear time (no regex backtracking on `/`). */

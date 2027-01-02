@@ -1136,6 +1136,9 @@ function storedEvents(taskId: string, preloadedText?: string): ChatEvent[] {
   try {
     text = preloadedText ?? readEventsText(taskId);
     if (!text || text.endsWith('\n')) broken.delete(taskId);
+    // Lines whose write failed and waits for a retry belong to the chat too (one already on disk counts once, below).
+    const waiting = unwritten.get(taskId);
+    if (waiting) text = `${text}${broken.has(taskId) ? '\n' : ''}${waiting}`;
   } catch (e) {
     // Not cached and no index changed: a short-lived error (EMFILE, EIO) must not pass as an empty chat for good,
     // which would close the task's cards and to-dos. The caller gets nothing this time; the next read tries again.
