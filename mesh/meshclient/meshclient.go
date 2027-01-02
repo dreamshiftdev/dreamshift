@@ -631,9 +631,10 @@ func pageHeaders(in, out http.Header, self, origin string) {
 // extOrigin is the Origin Chrome sends for an extension. No web page can send it.
 var extOrigin = regexp.MustCompile(`^chrome-extension://[a-p]{32}$`)
 
-// keepExtensionOrigin passes the Dreamshift Chrome extension's own Origin on to the two addresses of the Chrome bridge
-// (the desktop app's relay forwards them here, electron/chromerelay.cjs), which take only that Origin and answer 403 to
-// the "null" of pageHeaders. On every other path an extension is a foreign site like any other.
+// keepExtensionOrigin passes a Chrome extension's Origin on to the two addresses of the Chrome bridge (the desktop
+// app's relay forwards them here, electron/chromerelay.cjs), which take only such an Origin and answer 403 to the
+// "null" of pageHeaders. It does not check which extension asks: the connect code or the v2 proof does that. On every
+// other path an extension is a foreign site like any other.
 func keepExtensionOrigin(in, out *http.Request) {
 	if in.URL.Path != "/chromebridge" && in.URL.Path != "/chromebridge/pair" {
 		return
