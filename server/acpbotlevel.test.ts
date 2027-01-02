@@ -68,7 +68,8 @@ cmd=$1; shift
 if [ "$cmd" != start ]; then echo "$cmd $*" >> "$L/calls"; exit 0; fi
 echo "start $*" >> "$L/calls"
 user=$1 mode=$2 unit=$3; shift 3
-while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+# The secret lines come first on stdin and are the wrapper's, not the agent's.
+while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && for ((i = 0; i < $2; i++)); do read -r _; done; shift; done
 [ "$1" = -- ] && shift
 if [ "$mode" = pty ]; then exec bash "$@"; fi
 FAKE_LOG=$L exec '${process.execPath}' '${fakeAgent}'

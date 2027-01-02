@@ -366,7 +366,7 @@ test('shared Codex: a Node script running bash -c takes the heavy-job slot', { s
   // Bash can exec the last command directly. Leave the inner shell's stdin at Node's default (a socket).
   const command = 'tsc() { test -f "$TASKDESK_HEAVY_DIR/run.$$"; }; tsc --noEmit';
   fs.writeFileSync(path.join(cwd, 'run.cjs'), `require('node:child_process').execFileSync('bash', ['-c', ${JSON.stringify(command)}]);`);
-  const env = heavyEngineEnv('abababab', { sharedCodex: true });
+  const env = { ...heavyEngineEnv({ sharedCodex: true }), TASKDESK_TASK: 'abababab' };
   const r = spawnSync('bash', ['-c', 'node run.cjs'], {
     cwd, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'],
     env: { PATH: process.env.PATH, HOME: cwd, ...env, BASH_ENV: ENVFILE, TASKDESK_HEAVY_SLOTS: '1', TASKDESK_HEAVY_DIR: process.env.TASKDESK_HEAVY_DIR },
@@ -375,21 +375,21 @@ test('shared Codex: a Node script running bash -c takes the heavy-job slot', { s
   assert.deepEqual(heavyMarks(), []);
 });
 
-test('heavyEngineEnv: BASH_ENV, the slots and the task on Linux, nothing when off', async () => {
+test('heavyEngineEnv: BASH_ENV and the slots on Linux, nothing when off', async () => {
   const { heavyEngineEnv } = await import('./heavy.ts');
   const old = process.env.TASKDESK_HEAVY_SLOTS;
   try {
     process.env.TASKDESK_HEAVY_SLOTS = '3';
-    const env = heavyEngineEnv('t1');
+    const env = heavyEngineEnv();
     if (process.platform === 'linux') {
       assert.equal(env.TASKDESK_HEAVY_SLOTS, '3');
-      assert.equal(env.TASKDESK_TASK, 't1');
+      assert.equal(env.TASKDESK_TASK, undefined);
       assert.match(env.BASH_ENV, /kit\/bin\/heavy-env$/);
       assert.equal(env.SHLVL, undefined);
     } else assert.deepEqual(env, {});
     process.env.TASKDESK_HEAVY_SLOTS = 'off';
-    assert.deepEqual(heavyEngineEnv('t1'), {});
-    assert.deepEqual(heavyEngineEnv('t1', { sharedCodex: true }), {});
+    assert.deepEqual(heavyEngineEnv(), {});
+    assert.deepEqual(heavyEngineEnv({ sharedCodex: true }), {});
   } finally {
     if (old === undefined) delete process.env.TASKDESK_HEAVY_SLOTS;
     else process.env.TASKDESK_HEAVY_SLOTS = old;

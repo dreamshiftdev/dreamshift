@@ -77,7 +77,8 @@ if [ "$cmd" = stop ]; then
 fi
 user=$1 mode=$2 unit=$3; shift 3
 echo "start $mode $unit" >> "$L/calls"
-while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+# The secret lines come first on stdin and are the wrapper's, not the agent's.
+while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && for ((i = 0; i < $2; i++)); do read -r _; done; shift; done
 [ "$1" = -- ] && shift
 # A script as the person (the code snapshot before a turn, gitsnap.ts): plain bash.
 [ "$mode" = pty ] && exec bash "$@"
