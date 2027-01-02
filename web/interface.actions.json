@@ -234,6 +234,7 @@
     {"id": "todos.no-group", "what": "Filter ungrouped to-dos", "find": {"web": "setGroup\\(\"none\"", "ios": "groupFilter = \"none\"", "android": "group = \"none\""}, "on": ["web", "ios", "android"], "area": "todos"},
     {"id": "todos.search", "what": "Search", "find": "Search to-dos", "on": ["web", "ios", "android"], "area": "todos"},
     {"id": "todos.style", "what": "Simple or Advanced", "find": "Simple checklist", "on": ["web", "ios", "android"], "area": "todos"},
+    {"id": "todos.fold-dates", "what": "Fold a date section of the Simple list (Later, …)", "find": {"web": "simple:\\$\\{x\\.bucket\\}", "ios": "foldDate\\(", "android": "foldDate\\("}, "on": ["web", "ios", "android"], "area": "todos"},
     {"id": "todos.board", "what": "Board or List", "find": {"web": "\"board\"", "ios": "\\$board\\)", "android": "view\\.copy\\(board = true"}, "on": ["web", "ios", "android"], "area": "todos"},
     {"id": "todos.display", "what": "Display: grouping, ordering, reset", "find": "Reset to default", "on": ["web", "ios", "android"], "area": "todos"},
     {"id": "todos.done-window", "what": "How long done to-dos show (Settings › To-dos)", "find": {"*": "doneWindow"}, "on": ["web", "ios", "android"], "area": "todos"},

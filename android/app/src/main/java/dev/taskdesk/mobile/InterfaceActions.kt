@@ -210,6 +210,7 @@ object InterfaceActions {
         "todos.no-group",
         "todos.search",
         "todos.style",
+        "todos.fold-dates",
         "todos.board",
         "todos.display",
         "todos.done-window",

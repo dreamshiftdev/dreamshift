@@ -3,6 +3,12 @@
 .is-simple .is-sec:first-child .is-simple-head { margin-top: 6px; }
 .is-simple .is-simple-head.late { color: var(--danger); }
 .is-simple .is-simple-head .n { font-weight: 400; color: var(--ink-faint); }
+/* The head folds its section: a click anywhere on the line. */
+.is-simple-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 0; margin: -4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.is-simple-toggle .chev { display: inline-grid; transition: transform .12s; color: var(--ink-faint); }
+.is-simple-toggle .chev.down { transform: rotate(90deg); }
+.is-simple-toggle .chev svg { width: 12px; height: 12px; }
+.is-simple-toggle:hover .chev { color: var(--ink); }
 .is-simple-row .is-row-title { font-size: var(--fs-md); }
 .is-check { flex: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1.5px solid var(--line-soft); background: transparent; color: transparent; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
 .is-check svg { width: 12px; height: 12px; }
