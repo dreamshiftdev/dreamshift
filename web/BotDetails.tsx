@@ -1490,7 +1490,7 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
                         onClick={() => {
                           record(
                             tr("Moved “{title}” to {status}", { title: w.title.slice(0, 40), status: tr(STATUS_LABEL[nextStatus]) }),
-                            () => api.setWork(task.id, { id: w.id, status: w.status }),
+                            () => api.setWork(task.id, { id: w.id, status: w.status, doneAt: w.doneAt }),
                           );
                           void api.setWork(task.id, { id: w.id, status: nextStatus }).catch((e: Error) => flash(e.message));
                         }}
@@ -1503,7 +1503,7 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
                         onClick={() => {
                           record(
                             tr("Removed “{title}”", { title: w.title.slice(0, 40) }),
-                            () => api.setWork(task.id, { title: w.title, status: w.status, note: w.note, url: w.url }),
+                            () => api.setWork(task.id, { title: w.title, status: w.status, note: w.note, url: w.url, doneAt: w.doneAt }),
                           );
                           void api.setWork(task.id, { id: w.id, remove: true }).catch((e: Error) => flash(e.message));
                         }}

@@ -102,6 +102,11 @@ class IssueRulesTest {
         assertEquals(listOf("d2", "d1"), s[3].second.map { it.key })
     }
 
+    @Test fun undoOfAReopenSendsTheOldDoneDate() {
+        assertEquals(mapOf("status" to "done", "doneAt" to 5.0), IssueRules.previousFields(i("a", "done", doneAt = 5.0), setOf("status")))
+        assertEquals(mapOf("status" to "todo"), IssueRules.previousFields(i("b", "todo"), setOf("status")))
+    }
+
     /** web/issues.cases.json: the Display rules, shared with the web and the iPhone. */
     @Test fun sharedDisplayCases() {
         val root = json.parseToJsonElement(javaClass.classLoader!!.getResource("issues.cases.json")!!.readText()).jsonObject

@@ -20,6 +20,7 @@ import { dueZone, personZone } from './cronzone.ts';
 import { cleanDue, cleanGroupName, nextColor, pastFires, type Zone } from '../web/todos.ts';
 import { doneReportOf } from '../shared/items/chatitem.ts';
 import { blockState, byIdOf, cleanLabel, groupKeyFor, isGroupKey, ISSUE_STATUSES, makesLoop, type IssueStatus } from '../web/issues.ts';
+import { isPast } from '../web/worklist.ts';
 import { clip } from '../shared/text/clip.ts';
 import { UNDO_DEFAULT } from '../web/sendlater.ts';
 
@@ -462,7 +463,7 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
   if ('status' in set && set.status && set.status !== i.status) {
     log(i, by, `set the status to ${STATUS_NAME[set.status]}`);
     i.status = set.status;
-    if (set.status === 'done') Object.assign(i, { done: true, doneAt: now });
+    if (set.status === 'done') Object.assign(i, { done: true, doneAt: set.doneAt ?? now });
     else delete i.done, delete i.doneAt;
   }
   const previousRecipient = remindsWhom(i);
@@ -583,6 +584,8 @@ export function updateIssue(actor: Actor, ref: string, body: Record<string, unkn
   if (!i) throw new Error('No such issue.');
   const { error, set } = fieldsOf(f, meOf(actor.person), body, i);
   if (error) throw new Error(error);
+  // Undo of a reopen: the old done date comes back, only with the status done, never from an agent and never in the future.
+  if (set.status === 'done' && !actor.agent && isPast(body.doneAt)) set.doneAt = body.doneAt;
   const changes = ('text' in set && set.text !== i.text) || ('notes' in set && (set.notes ?? '') !== (i.notes ?? '')) || ('blockedBy' in set && (set.blockedBy ?? []).join() !== (i.blockedBy ?? []).join());
   const owner = remindsWhom(i);
   apply(f, i, set, byOf(actor));

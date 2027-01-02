@@ -406,13 +406,14 @@ object IssueRules {
         return notes.takeIf { draft.isNotEmpty() && draft != (opened["notes"] as? String)?.trim() && draft != current.notes.orEmpty().trim() }
     }
 
-    /** Only undo fields that changed. Clearing a due date also removes its reminders. */
+    /** Only undo fields that changed. Clearing a due date also removes its reminders; a done one gets its old done date back. */
     fun previousFields(i: Issue, keys: Set<String>): Map<String, Any?> = mapOf(
         "title" to i.text, "notes" to i.notes.orEmpty(), "priority" to i.priority, "labels" to i.labels,
         "group" to i.group, "assignee" to i.assignee, "status" to i.status, "order" to i.order,
         "due" to i.due, "remind" to i.remind.orEmpty(),
         "blockedBy" to i.blockedBy.orEmpty(), "agentWhenReady" to (i.agentWhenReady == true),
-    ).filterKeys { it in keys || (it == "remind" && "due" in keys) }
+        "doneAt" to i.doneAt,
+    ).filterKeys { it in keys || (it == "remind" && "due" in keys) || (it == "doneAt" && "status" in keys && i.status == "done" && i.doneAt != null) }
 
     /** What shows: the who filter, the group chip (null: all) and the search. */
     fun filter(issues: List<Issue>, who: Who, group: String?, query: String, me: String, team: Boolean = true, simple: Boolean = false): List<Issue> = issues.filter { i ->

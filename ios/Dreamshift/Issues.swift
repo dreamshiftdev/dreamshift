@@ -25,14 +25,16 @@ enum IssueRules {
     }
 
     static func previousFields(_ i: Issue, keys: Set<String>) -> [String: Any] {
-        let values: [String: Any] = [
+        var values: [String: Any] = [
             "title": i.text, "notes": i.notes ?? "", "status": i.status, "priority": i.priority,
             "labels": i.labels, "group": i.group.map { $0 as Any } ?? NSNull(),
             "assignee": i.assignee.map { $0 as Any } ?? NSNull(), "due": i.due.map { $0 as Any } ?? NSNull(),
             "remind": i.remind ?? [], "order": i.order ?? 0,
             "blockedBy": i.blockedBy ?? [], "agentWhenReady": i.agentWhenReady ?? false
         ]
-        return values.filter { keys.contains($0.key) || ($0.key == "remind" && keys.contains("due")) }
+        // A done one gets its old done date back too, not today's.
+        if i.status == "done", let at = i.doneAt { values["doneAt"] = at }
+        return values.filter { keys.contains($0.key) || ($0.key == "remind" && keys.contains("due")) || ($0.key == "doneAt" && keys.contains("status")) }
     }
 
     /// A new group's key from its name (web/issues.ts groupKeyFor, the "groupKeys" cases of web/issues.cases.json):

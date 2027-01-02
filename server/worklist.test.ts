@@ -22,6 +22,12 @@ test('ids stay unique within the same millisecond', () => {
   assert.notEqual(a.item!.id, b.item!.id);
 });
 
+test('Undo of a removed done item keeps its done date; a date in the future is now', () => {
+  assert.equal(ok(applyWork([], { title: 'A', status: 'done', doneAt: 5 }, 100)).item!.doneAt, 5);
+  assert.equal(ok(applyWork([], { title: 'A', status: 'done', doneAt: 101 }, 100)).item!.doneAt, 100);
+  assert.equal(ok(applyWork([], { title: 'A', doneAt: 5 }, 100)).item!.doneAt, undefined);
+});
+
 test('a change touches only the fields given; "" clears; done keeps its first doneAt', () => {
   const a = ok(applyWork([], { title: 'A', note: 'next: tests', from: 'Tim' }, 1));
   const id = a.item!.id;

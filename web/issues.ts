@@ -469,6 +469,7 @@ export function issueBack(i: Issue, f: IssueFields): IssueFields {
   if (f.title !== undefined) b.title = i.text;
   if (f.notes !== undefined) b.notes = i.notes ?? '';
   if (f.status !== undefined) b.status = i.status;
+  if (f.status !== undefined && i.status === 'done' && i.doneAt) b.doneAt = i.doneAt;
   if (f.priority !== undefined) b.priority = i.priority;
   if (f.labels !== undefined) b.labels = i.labels;
   if (f.group !== undefined) b.group = i.group ?? null;
