@@ -3,7 +3,7 @@
 // never shows these; it keeps Connectors.tsx and the ⇧A dialog in dialogs.tsx. The Models page (⇧A) is ModelsPage.tsx.
 import { Embedded, Surface, keyAway } from './surface.tsx';
 import { CopySignInLink } from './CopySignInLink.tsx';
-import { reserveLoginTab } from './tourSignIn.ts';
+import { reserveLoginTab, reserveLoginTabIfClicked } from './tourSignIn.ts';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
@@ -231,14 +231,24 @@ export function AddAccount({ again, upgrade, openBrowser = true, dialog = false,
     }
     start(connectors ? { email: value, connectors: true } : { email: value });
   };
+  // Sign in again and the upgrade start with the dialog: the tab comes from the click that opened it.
+  const reserveTab = useCallback(() => {
+    if (!openBrowser) return;
+    if (!opened.current) loginTab.current?.close();
+    opened.current = false;
+    loginTab.current = reserveLoginTabIfClicked();
+  }, [openBrowser]);
   useEffect(() => {
-    if (again) start({ account: again.id });
-  }, [again, start]);
+    if (!again) return;
+    reserveTab();
+    start({ account: again.id });
+  }, [again, start, reserveTab]);
   useEffect(() => {
     if (!upgrade) return;
+    reserveTab();
     const alone = upgrade.owner === myId() && !upgrade.sharedWith.length;
     start(alone ? { account: upgrade.id, connectors: true } : { email: upgrade.email, connectors: true });
-  }, [upgrade, start]);
+  }, [upgrade, start, reserveTab]);
   // The flow runs on the server: ask for its state until it has the link, then until the code went through.
   const state = flow?.state;
   useEffect(() => {
@@ -290,6 +300,7 @@ export function AddAccount({ again, upgrade, openBrowser = true, dialog = false,
   useEffect(
     () => () => {
       closedRef.current = true;
+      if (!opened.current) loginTab.current?.close();
       cancelLoopback();
     },
     [cancelLoopback],

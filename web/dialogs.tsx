@@ -11,6 +11,8 @@ import { mergeProvider } from './providerwizard.ts';
 const ProviderWizard = lazyPage(() => import('./ProviderWizard.tsx').then((m) => m.ProviderWizard), false);
 import { I } from './icons.tsx';
 import { Badge, Button, Empty, Highlight, InfoTip, Notice, Progress, SearchEmpty, SearchField, Shimmer, Skeleton, Kbd } from './ui.tsx';
+import { agentTerm } from './agentsignin.ts';
+import type { TermSpec } from './Terminal.tsx';
 import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type SwitchMode, type Task, type Use, type UsageWindow } from './api.ts';
 import { record } from './undo.ts';
 import { useAfterUndo } from './useAfterUndo.ts';
@@ -219,7 +221,7 @@ export function AccountSwitch({
   onSwitched: (message: string) => void;
   onTerminal: (terminalId: string, label: string) => void;
   /** Instant: the terminal opens at once ("Starting…") and connects when the call has started it. */
-  onStartTerminal?: (label: string, call: () => Promise<{ terminalId: string }>) => void;
+  onStartTerminal?: (label: string, call: () => Promise<{ terminalId: string }>, agent?: Pick<TermSpec, 'page' | 'watch'>) => void;
 }) {
   const tr = useT();
   const [accounts, setAccounts] = useState<Account[] | null>(null);
@@ -420,11 +422,12 @@ export function AccountSwitch({
   };
 
   /** A terminal for a key or a sign-in: opens at once where the app can (onStartTerminal), else when the call answers. */
-  const openTerminal = (label: string, call: () => Promise<{ terminalId: string }>) => {
+  const openTerminal = (label: string, call: () => Promise<{ terminalId: string }>, agent?: Pick<TermSpec, 'page' | 'watch'>) => {
     if (onStartTerminal) {
       onClose();
-      return onStartTerminal(label, call);
+      return onStartTerminal(label, call, agent);
     }
+    agent?.page?.close();
     call()
       .then((r) => {
         onClose();
@@ -453,7 +456,7 @@ export function AccountSwitch({
       setError(null);
       return;
     }
-    openTerminal(what === 'key' ? tr('{name}: enter the key {key}', { name: p.name, key: p.key ?? '' }) : tr('{name}: sign in', { name: p.name }), () => (what === 'key' ? api.providerKey(p.id) : api.providerLogin(p.id)));
+    openTerminal(what === 'key' ? tr('{name}: enter the key {key}', { name: p.name, key: p.key ?? '' }) : tr('{name}: sign in', { name: p.name }), () => (what === 'key' ? api.providerKey(p.id) : api.providerLogin(p.id)), what === 'login' ? agentTerm(p, server) : undefined);
   };
 
   // Add a Claude account or sign a saved one in again: taskdesk runs the browser sign-in in a terminal.

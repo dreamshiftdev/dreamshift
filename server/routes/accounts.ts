@@ -928,6 +928,8 @@ export function register(router: Router) {
             ...(account ? { account } : {}),
             onExit: (code, output) => {
               if (code === 0) completedLogin(p, ctx.person, 'terminal', p.kind === 'antigravity' && antigravityVerifiedOutput(output) ? Date.now() : 0);
+              // An agent's own chat left with ^C may have signed in before: the next check asks the agent again.
+              else if (p.kind === 'acp' && p.agent) (forgetProbe(p.agent, ctx.person), invalidateProviderStatus(p.id));
             },
           });
           // The phone apps follow it on GET …/login/<terminalId>; long past any sign-in, it is forgotten.

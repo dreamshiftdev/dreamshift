@@ -82,6 +82,12 @@ export function pasteCodeDelayMs(provider: BrowserProvider, pasteCode: boolean, 
   return provider === 'claude' && !manual ? CLAUDE_CODE_FALLBACK_MS : 0;
 }
 
+/** The same for a sign-in that starts as its dialog opens: only while the click that opened it still counts, else the
+ *  browser would block the tab and say so. */
+export function reserveLoginTabIfClicked(): Window | null {
+  return navigator.userActivation?.isActive === false ? null : reserveLoginTab();
+}
+
 /** Open from the click in a web browser. Electron opens the actual provider URL in the user's browser instead. */
 /** The page comes from this computer's own service (not a server): Claude Code then opens its own one-click sign-in
  *  page here, so the app reserves no tab for it (a reserved tab would open and close again at once). */
