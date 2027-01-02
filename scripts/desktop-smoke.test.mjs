@@ -251,3 +251,32 @@ test('personDownload: the Dreamshift-named download the website links, next to t
   assert.deepEqual(personDownload('darwin', 'x64'), { old: 'Taskdesk-x64.dmg', name: 'Dreamshift-x64.dmg' });
   assert.equal(personDownload('freebsd', 'x64'), null);
 });
+
+function promote(t, jobs) {
+  const dir = mkdtempSync(join(tmpdir(), 'desktop-promote-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const release = (tag, build) => makeRelease(tag, '', LINUX_X64, { body: `<!-- desktop: desktop-v0.6.${build} -->` });
+  const releases = [release('v0.6.5-beta.1', 437), release('v0.6.4', 407), release('v0.6.4-beta.2', 407), release('v0.6.3', 384)];
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh
+case "$2" in
+  */runs/42/attempts/2/jobs*) echo '${JSON.stringify({ jobs, total_count: jobs.length })}' ;;
+  */releases*) echo '${JSON.stringify(releases)}' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+  const script = fileURLToPath(new URL('./desktop-smoke.mjs', import.meta.url));
+  return JSON.parse(execFileSync(process.execPath, [script, '--resolve-only', '--platform', 'linux', '--arch', 'x64'], {
+    env: { PATH: dir, GITHUB_EVENT_NAME: 'workflow_run', TD_SMOKE_SOURCE: 'Promote', TD_PROMOTE_RUN: '42', TD_PROMOTE_ATTEMPT: '2' },
+    encoding: 'utf8', stdio: 'pipe',
+  }));
+}
+
+test('skip only an explicitly skipped Desktop app (#9277)', { skip: process.platform === 'win32' }, (t) => {
+  assert.deepEqual(promote(t, [{ name: 'Desktop app', conclusion: 'skipped' }]), { skip: true });
+  assert.throws(() => promote(t, [{ name: 'Plan', conclusion: 'success' }]), /Promote run 42 attempt 2.*Desktop app/);
+});
+
+test('a stable promotion upgrades from the previous stable despite a newer beta (#9278)', { skip: process.platform === 'win32' }, (t) => {
+  const { channel, target, previous } = promote(t, [{ name: 'Desktop app / Put desktop-v0.6.407 on stable', conclusion: 'success' }]);
+  assert.deepEqual([channel, target.tag, previous.tag], ['stable', 'v0.6.4', 'v0.6.3']);
+});

@@ -1,6 +1,6 @@
 name: Desktop smoke (Mac, Windows, Linux)
 
-# Automated Layer 3 release smoke test (#1058): runs on Mac, Windows, and Linux runners for every beta tag,
+# Automated Layer 3 release smoke test (#1058): runs on Mac, Windows, and Linux runners after Promote or Desktop channel,
 # manually via workflow_dispatch, and on PRs that touch the smoke script or workflow.
 #   1. Starts a real local Dreamshift server from the checked-out commit.
 #   2. Downloads and starts the published packaged desktop app for the channel (default: beta; edge = desktop-edge,
@@ -45,11 +45,16 @@ jobs:
   # The channel can move while a runner waits in the queue (#2140): the build is resolved once and every job tests it
   # (an explicit desktop-v<version> maps to the release that carries it, desktop-smoke-lib.mjs selectReleasePair).
   resolve:
+    permissions:
+      contents: read
+      actions: read
     if: inputs.tag == '' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.pin.outputs.tag }}
+      channel: ${{ steps.pin.outputs.channel }}
+      build: ${{ steps.pin.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -59,17 +64,25 @@ jobs:
           node-version-file: .nvmrc
       - id: pin
         env:
+          TD_SMOKE_SOURCE: ${{ github.event.workflow_run.name }}
+          TD_PROMOTE_RUN: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || '' }}
+          TD_PROMOTE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ inputs.channel || 'beta' }}
         shell: bash
         run: |
-          build=$(node scripts/desktop-smoke.mjs --resolve-only --channel "$CHANNEL" | jq -er '.target.technical')
-          echo "tag=desktop-v$build" | tee -a "$GITHUB_OUTPUT"
+          result=$(node scripts/desktop-smoke.mjs --resolve-only --channel "$CHANNEL")
+          if jq -e '.skip' <<< "$result" >/dev/null; then
+            echo "No desktop publication in this Promote attempt; skipping desktop smoke."
+            exit 0
+          fi
+          jq -er 'if .channel then "tag=\(.target.tag)\nchannel=\(.channel)\nbuild=desktop-v\(.target.technical)"
+                  else "tag=desktop-v\(.target.technical)" end' <<< "$result" >> "$GITHUB_OUTPUT"
 
   smoke:
     name: Desktop smoke (${{ matrix.os }})
     needs: resolve
-    if: ${{ !cancelled() && (inputs.tag != '' || needs.resolve.result == 'success') }}
+    if: ${{ !cancelled() && (inputs.tag != '' || (needs.resolve.result == 'success' && needs.resolve.outputs.tag != '')) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -107,11 +120,13 @@ jobs:
       - name: Run desktop smoke and auto-update check
         shell: bash
         env:
-          CHANNEL: ${{ inputs.channel || 'beta' }}
+          CHANNEL: ${{ needs.resolve.outputs.channel || inputs.channel || 'beta' }}
+          EXPECTED_BUILD: ${{ needs.resolve.outputs.build }}
           TAG: ${{ inputs.tag || needs.resolve.outputs.tag }}
           SKIP_UPDATE: ${{ inputs.skip_update && '--skip-update' || '' }}
         run: |
           args=(--channel "$CHANNEL" --tag "${TAG:?Missing desktop build}")
+          if [ -n "$EXPECTED_BUILD" ]; then args+=(--expect-build "$EXPECTED_BUILD"); fi
           [ -n "$SKIP_UPDATE" ] && args+=("$SKIP_UPDATE")
           if [ "$RUNNER_OS" = Linux ]; then
             xvfb-run -a node scripts/desktop-smoke.mjs "${args[@]}"
