@@ -34,8 +34,8 @@
 @media (max-width: 480px) {
   .wz-agent-box { flex-direction: column; align-items: stretch; }
 }
-/* The slim line under the footer (WizardScreen `agent`): hand the setup to an AI agent, same place on every screen. */
-.wz-agent-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 6px; margin-top: -6px; font-size: var(--fs-xs); color: var(--ink-faint); }
+/* The slim line at the bottom center, under the footer (WizardScreen `agent`): hand the setup to an AI agent, same place on every screen. */
+.wz-agent-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; margin-top: -6px; font-size: var(--fs-xs); color: var(--ink-faint); }
 .wz-agent-line .wz-agent-link { height: 24px; padding: 0 6px; gap: 5px; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-muted); }
 .wz-agent-line .wz-agent-link svg { width: 12px; height: 12px; }
 .tour-skip.wz-later { margin-left: 0; white-space: nowrap; }
