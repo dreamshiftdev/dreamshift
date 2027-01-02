@@ -313,7 +313,7 @@ struct SetupWizardView: View {
         let ids = Self.hostsShown.map(\.id) + ["other"]
         let pick = ids.contains(host) ? host : (ids.contains(flow.answers.host ?? "") ? flow.answers.host! : rec)
         return VStack(alignment: .leading, spacing: 12) {
-            heading(tr(SetupFlow.screen(.host).title), tr("You rent the server there and pay them directly. Dreamshift does the setup."))
+            heading(tr(SetupFlow.screen(.host).title), tr("You rent the server there and pay them directly, about $10 to $50 a month. Dreamshift does the setup."))
             ForEach(Self.hostsShown, id: \.id) { h in
                 SetupChoiceRow(selected: pick == h.id, title: h.name,
                                subtitle: h.id == "hetzner" && !SetupFlow.inEurope(Self.tz) ? tr("Lowest price in Europe, but much more expensive outside Europe.") : tr(h.note),

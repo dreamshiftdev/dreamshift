@@ -631,7 +631,7 @@ private fun HostScreen(flow: SetupFlow.Flow, onGo: (String) -> Unit) {
     val rec = SetupFlow.recommendedHost(tz)
     val shown = HOSTS.filter { it.id == rec } + HOSTS.filter { it.id != rec }
     var pick by rememberSaveable { mutableStateOf(flow.answers.host ?: rec) }
-    WizardTitle(tr(SetupFlow.screen("host").title), tr("You rent the server there and pay them directly. Dreamshift does the setup."))
+    WizardTitle(tr(SetupFlow.screen("host").title), tr("You rent the server there and pay them directly, about $10 to $50 a month. Dreamshift does the setup."))
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         shown.forEach { h ->
             val note = if (h.id == "hetzner" && !SetupFlow.inEurope(tz)) tr("Lowest price in Europe, but much more expensive outside Europe.") else tr(h.note)
