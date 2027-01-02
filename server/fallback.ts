@@ -193,11 +193,15 @@ export async function firstLive(ids: string[], check: (id: string) => Promise<bo
   return null;
 }
 
+/** OpenRouter's daily limit for free models: paid models on the same key still answer. */
+const freeModelsLimit = (text: string): boolean => text.includes('free-models-per-day');
+
 /** "Resets in 4h55m16s" (Antigravity), "try again in 2 hours 15 minutes" (Codex / APIs) or "try again in 820ms" /
  *  "1.5s" (OpenAI-compatible APIs) → ms from now. `ms` is read before `m`: "820ms" is not 820 minutes. Codex with a
  *  ChatGPT sign-in says a clock time in its own zone `tz`: "try again at 3:04 PM" (today) or "try again at Dec 22nd,
  *  2026 1:57 AM". It leaves out the seconds, so the limit is surely over only when that minute has ended; one that has
- *  ended already is null. */
+ *  ended already is null. OpenRouter's daily limit for free models names no time: it ends at 00:00 UTC, read as 00:01
+ *  for a clock that runs a little ahead. */
 export function resetsIn(text: string, tz?: string, now = Date.now()): number | null {
   const at = text.match(/[Tt]ry again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}):(\d{2}) ([AP]M)\b/);
   if (at) {
@@ -209,6 +213,7 @@ export function resetsIn(text: string, tz?: string, now = Date.now()): number | 
     const t = instantOf(wall + 60_000, now, tz);
     return t === null ? null : t - now;
   }
+  if (freeModelsLimit(text)) return 86_400_000 - ((now - 60_000) % 86_400_000);
   // Allow a following digit (4h55m), but don't read the first letter of an unknown unit as a duration.
   const m = text.match(/(?:resets?|try again|retry|available(?: again)?)\s+in\s+((?:\d+(?:\.\d+)?\s*(?:days?|hours?|hrs?|milliseconds?|ms|minutes?|mins?|seconds?|secs?|[dhms])(?![a-z])\s*)+)/i);
   if (!m) return null;
@@ -222,10 +227,10 @@ export function resetsIn(text: string, tz?: string, now = Date.now()): number | 
 
 /** A usage limit as a turn's outcome holds it (`TurnOutcome.limit`): the provider's words cut to 300 (`clip`), and when
  *  it resets, the time the engine gave (`resetsAt`, ms) or else the one its words name (`resetsIn`, in `tz` for a clock
- *  time). The one rule for every engine and the settle (runner.ts). */
-export function limitOf(text: string, o: { tz?: string; resetsAt?: number } = {}, now = Date.now()): { text: string; resetsAt: number | null } {
+ *  time); `partial`: only some models are out. The one rule for every engine and the settle (runner.ts). */
+export function limitOf(text: string, o: { tz?: string; resetsAt?: number } = {}, now = Date.now()): { text: string; resetsAt: number | null; partial?: boolean } {
   const ms = o.resetsAt === undefined ? resetsIn(text, o.tz, now) : null;
-  return { text: clip(text, 300), resetsAt: o.resetsAt ?? (ms ? now + ms : null) };
+  return { text: clip(text, 300), resetsAt: o.resetsAt ?? (ms ? now + ms : null), ...(freeModelsLimit(text) ? { partial: true } : {}) };
 }
 
 /** A short text that says a quota or the credits are gone. The same words can be an agent's answer about something else
