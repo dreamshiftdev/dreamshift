@@ -17,6 +17,58 @@ test('versions compare by their numbers', () => {
   assert.equal(compareVersions('0.74.1', '0.72.0'), 1);
 });
 
+test('a prerelease sorts below its own release and build metadata is ignored', () => {
+  assert.equal(compareVersions('1.0.0-alpha.1', '1.0.0'), -1);
+  assert.equal(compareVersions('1.0.0', '1.0.0-rc.1'), 1);
+  assert.equal(compareVersions('1.0.0+build.1', '1.0.0'), 0);
+  assert.equal(compareVersions('1.0.0-alpha.1+build.7', '1.0.0-alpha.1'), 0);
+  assert.equal(compareVersions('1.0.1-rc.1', '1.0.0'), 1);
+});
+
+test('prerelease identifiers compare as SemVer says', () => {
+  const order = [
+    '1.0.0-alpha',
+    '1.0.0-alpha.1',
+    '1.0.0-alpha.beta',
+    '1.0.0-beta',
+    '1.0.0-beta.2',
+    '1.0.0-beta.11',
+    '1.0.0-rc.1',
+    '1.0.0',
+  ];
+  for (let i = 0; i < order.length; i++) {
+    for (let j = 0; j < order.length; j++) {
+      const want = i === j ? 0 : i < j ? -1 : 1;
+      assert.equal(compareVersions(order[i], order[j]), want, `${order[i]} vs ${order[j]}`);
+    }
+  }
+});
+
+test('nextPin upgrades a prerelease pin to the stable listing and never downgrades', async () => {
+  const pin = (version) => ({
+    version,
+    published: '2026-12-01',
+    binary: { 'linux-x86_64': { archive: 'https://x/old', sha256: sha('0') } },
+    cmd: 'bin/agent',
+  });
+  const listing = (version) => ({
+    date: '2026-12-22T16:00:00Z',
+    entry: {
+      version,
+      distribution: {
+        binary: {
+          'linux-x86_64': { archive: `https://x/${version}/x86_64.tar.gz`, sha256: sha('c'), cmd: './bin/agent' },
+          'linux-aarch64': { archive: `https://x/${version}/aarch64.tar.gz`, cmd: './bin/agent' },
+        },
+      },
+    },
+  });
+  const upgraded = await nextPin('agent', pin('1.0.0-rc.1'), listing('1.0.0'), TODAY, look());
+  assert.equal(upgraded.next?.version, '1.0.0');
+  const kept = await nextPin('agent', pin('1.0.0'), listing('1.0.0-beta.1'), TODAY, look());
+  assert.equal(kept.skip, 'up to date (1.0.0)');
+});
+
 test('only a listing 3 days old counts, the newest of those', () => {
   const h = [
     { date: '2026-12-27T10:00:00Z', sha: 'new' },
