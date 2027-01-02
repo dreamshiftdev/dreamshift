@@ -329,6 +329,7 @@ function SecretDetail({ row: r, page, wide, flash, reload, onClose, onSection }:
       api.secretSet(r.name, value, { service: svc }).then(() => {
         flash(r.missing ? tr("{name} stored.", { name: r.name }) : tr("{name} replaced.", { name: r.name }));
         setValue("");
+        setShown(null);
         setReplacing(false);
         reload();
       }),
