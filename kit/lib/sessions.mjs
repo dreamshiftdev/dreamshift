@@ -63,6 +63,9 @@ const typedWords = (text) =>
  *  sessions and CI runs, reminders, interrupt notes). */
 const CLAUDE_NOISE = /^\s*(<command-name>|<command-message>|<local-command-stdout>|<local-command-stderr>|<local-command-caveat>|<bash-input>|<bash-stdout>|<bash-stderr>|<task-notification>|<side-sessions-event>|<ci-monitor-event>|<system-reminder>|\[Request interrupted)/
 
+/** Of those, a command the person ran: `!` or a slash command. */
+const CLAUDE_COMMAND = /^\s*<(?:bash-input|command-name|command-message)>/
+
 /** `s` cut to MAX_TEXT (one more for the "…" it ends with when cut). */
 const cut = (s, n = MAX_TEXT) => clipDots(s, n + 1)
 const oneLine = (s, n = 120) => cut(s.replace(/\s+/g, ' ').trim(), n)
@@ -152,18 +155,18 @@ export function readClaude(lines, id) {
     const said = textOf(e.message?.content).trim()
     const text = e.type === 'user' ? typedWords(said) : said
     if (!text) continue
+    // A message taken back (Esc right after sending it, a rewind) stays in the file. What the person sent instead, also a
+    // `!` or slash command, follows the same entry: the first one and its answers are no longer part of the chat.
+    if (e.type === 'user' && e.parentUuid && (!CLAUDE_NOISE.test(text) || CLAUDE_COMMAND.test(text))) {
+      messages.length = Math.min(messages.length, sent.get(e.parentUuid) ?? Infinity)
+      sent.set(e.parentUuid, messages.length)
+    }
     if (e.type === 'user' && CLAUDE_NOISE.test(text)) continue
     const role = e.type === 'user' ? 'user' : 'assistant'
     // One assistant answer arrives as several lines (text, tools, text): join its texts.
     const prev = messages[messages.length - 1]
     if (role === 'assistant' && prev?.role === 'assistant') prev.text += `\n\n${text}`
     else {
-      // A message taken back (Esc right after sending it, a rewind) stays in the file. The one sent instead follows the
-      // same entry: the first one and its answers are no longer part of the chat.
-      if (role === 'user' && e.parentUuid) {
-        messages.length = Math.min(messages.length, sent.get(e.parentUuid) ?? Infinity)
-        sent.set(e.parentUuid, messages.length)
-      }
       messages.push({ role, text, at })
     }
   }

@@ -408,6 +408,20 @@ test('Claude Code: a message taken back with Esc or a rewind is left out, with i
   assert.equal(r.meta.title, 'Make the button green')
 })
 
+test('Claude Code: a message taken back is left out too when a ! or slash command was sent instead', () => {
+  const e = (uuid, parentUuid, type, content) => j({ type, uuid, parentUuid, entrypoint: 'cli', cwd: '/x', message: { role: type, content } })
+  for (const command of ['<bash-input>git status</bash-input>', '<command-message>review</command-message>\n<command-name>/review</command-name>']) {
+    const r = readClaude([
+      e('a', 'hook', 'user', 'Fix the login test'),
+      e('b', 'a', 'assistant', 'Fixed.'),
+      e('c', 'b', 'user', 'Now push it'), // Esc, then the command
+      e('d', 'b', 'user', command),
+      e('f', 'd', 'user', 'Now commit it'),
+    ], 'x')
+    assert.deepEqual(r.messages.map((m) => m.text), ['Fix the login test', 'Fixed.', 'Now commit it'])
+  }
+})
+
 test('Claude Code: the desktop app\'s reminders in front of a message are cut off and the person\'s words stay; its own notes are left out', () => {
   const reminder = { type: 'text', text: '<system-reminder>\nLinked sessions now: none.\n</system-reminder>' }
   const u = (text) => j({ type: 'user', entrypoint: 'claude-desktop', cwd: '/x', message: { role: 'user', content: [reminder, reminder, { type: 'text', text }] } })
