@@ -1017,7 +1017,7 @@ export async function bridgeFill(person: string | null | undefined, taskId: stri
   if (!c) throw new Error('This tab is no longer open in your browser_mac connection. Use the tab there again (e.g. take a snapshot), then call again.');
   const claim = b.claims.acquire(targetId, c.cid, c.label, { targetId });
   if (!claim.ok) throw new Error(claim.message);
-  b.redactor.redact([req.password], FILL_REDACT_MS);
+  b.redactor.redact([req.password, req.oldPassword], FILL_REDACT_MS);
   b.redactor.redactShort([req.otp], OTP_REDACT_MS);
   touchTab(b, c, targetId);
   const { cdp, done } = callerAs(b, c, targetId);

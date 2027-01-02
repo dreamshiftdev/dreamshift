@@ -3746,7 +3746,7 @@ export async function fillIn(profile: string, targetId: string, req: FillRequest
   const mux = profiles.get(profile)?.browser.mux;
   if (!mux || mux.dead) throw new Error('The server browser is not running.');
   // The password never reaches an agent through this browser (reading the field, the sent form): 30 min.
-  mux.redact([req.password], 30 * 60_000);
+  mux.redact([req.password, req.oldPassword], 30 * 60_000);
   // A one-time code (login_otp, sms_code) is short: scrubbed where it stands as a whole value (the field's value in a
   // snapshot, an evaluate result), and sent form bodies are left out, for 10 min.
   mux.redactShort([req.otp], 10 * 60_000);

@@ -1186,6 +1186,12 @@ export const dreamshiftManager: Manager = {
       const val = openField(person, vault, priv, it, f);
       if (val) s[f] = val;
     }
+    // Changed within the last hour: the site may still have the password before it, and its change form asks for that
+    // one. The oldest of that hour: after a try the site refused, a second new password follows the first.
+    for (const h of (it.history ?? []).filter((x) => x.at > Date.now() - 3_600_000)) {
+      const was = openField(person, vault, priv, { ...it, fields: h.fields }, 'password');
+      if (was && was !== s.password) s.oldPassword = was;
+    }
     return { meta: { id: it.id, title: it.title, hosts: it.hosts }, secrets: s };
   },
   async listCards(token) {

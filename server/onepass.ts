@@ -16,7 +16,7 @@ import { clip } from '../shared/text/clip.ts';
 /** One login item, no secrets: what the agent and the approval card see. */
 export type ItemMeta = { id: string; title: string; hosts: string[]; user?: string; /** false: the item holds nothing to type (no username, password or one-time code: a passkey or "Sign in with …" entry) */ fill?: false };
 /** The secrets of one item: memory only. `otp` is the otpauth URI or base32 secret of its one-time-password field. */
-export type ItemSecrets = { username?: string; password?: string; otp?: string };
+export type ItemSecrets = { username?: string; password?: string; /** the password this one replaced within the last hour (Dreamshift's own vaults) */ oldPassword?: string; otp?: string };
 
 /** Dreamshift's id for a vault (file names, the sealed token's AAD): "Server Prod (Freigabe)" → server-prod-freigabe, "Privat · geschützt" → privat-geschutzt.
  *  It does not spell the letters NFKD leaves whole (ø, ł, ß: kit/lib/letters.mjs) like an account name does: the slug

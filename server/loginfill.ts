@@ -10,7 +10,8 @@ import type { CdpCaller } from './cdpmux.ts';
 import { registrable } from './sitefilter.ts';
 import { hostMatch, idpOf } from './sitelogins.ts';
 
-export type FillValues = { username?: string; password?: string; otp?: string };
+/** `oldPassword`: the one `password` replaced a moment ago, for the current-password field of the site's change form. */
+export type FillValues = { username?: string; password?: string; oldPassword?: string; otp?: string };
 /** `tabHost`: the exact host the server checked (`fillAllowed`); the page then fills only on that host. Without it the
  *  page uses the item's hosts (the same host or a subdomain of one). */
 /** `sites`: the registrable domains the form may send to besides `tabHost` and `hosts` (sitelogins.ts `siteOf`, made
@@ -70,7 +71,11 @@ export const FILL_FN = `function (req) {
   const isOtp = (e) => e.autocomplete === 'one-time-code' || (['text', 'tel', 'number', ''].includes(e.type) && otpRe.test(text(e)) && !notOtpRe.test(text(e)));
   const userRe = /user|e-?mail|login|account|identifier|benutzer|anmelde/i;
   const isUser = (e) => ['email', 'text', 'tel', ''].includes(e.type) && !isOtp(e) && (e.autocomplete === 'username' || e.autocomplete === 'email' || e.type === 'email' || userRe.test(text(e)));
-  const pws = inputs.filter((e) => e.type === 'password' && e.autocomplete !== 'new-password');
+  const allPws = inputs.filter((e) => e.type === 'password');
+  const known = allPws.filter((e) => e.autocomplete !== 'new-password');
+  // Only new-password fields: a sign-up, or a new password after a reset by mail.
+  const pws = known.length ? known : allPws;
+  const currentRe = /current|existing|(^|[^a-z])old|aktuell|bisherig|altes/i;
   const users = inputs.filter(isUser);
   const otps = inputs.filter(isOtp);
   out.fields = { username: users.length > 0, password: pws.length > 0, otp: otps.length > 0 };
@@ -91,7 +96,14 @@ export const FILL_FN = `function (req) {
     const before = users.filter((u) => u.compareDocumentPosition(pw) & 4);
     const user = (pw.form && users.find((u) => u.form === pw.form)) || before[before.length - 1];
     if (user && req.username && user.value !== req.username) { put(user, req.username); out.filled.push('username'); }
-    put(pw, req.password); out.filled.push('password');
+    // A sign-in form has one password field. Several: the site wants a new password, typed twice in most, and a change
+    // form asks for the current one first.
+    const group = allPws.filter((e) => e.form === pw.form);
+    const asksCurrent = group.length > 1 && group[0].autocomplete !== 'new-password' && (group.length > 2 || group[1].autocomplete === 'new-password' || currentRe.test(text(group[0])));
+    if (!asksCurrent) for (const e of group) put(e, req.password);
+    else if (req.oldPassword) group.forEach((e, i) => put(e, i ? req.password : req.oldPassword));
+    else put(pw, req.password);
+    out.filled.push('password');
     last = pw;
   } else if (otps.length && req.otp) {
     // One field, or one box per digit.

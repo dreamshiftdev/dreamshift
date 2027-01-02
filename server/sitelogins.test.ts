@@ -269,6 +269,30 @@ test('the page function checks its own address again and fills only login fields
   assert.ok(!JSON.stringify(ok).includes('"p"'), 'the result never carries a value');
 });
 
+test('a new password: a change form gets the old one in its first field, a sign-up the new one in every field', async () => {
+  // Dreamshift's own vault hands the fill the password an agent just replaced.
+  const pw = await import('./pwstore.ts');
+  const slug = pw.createVault('', { name: 'Change form', level: 'free' }).slug;
+  const id = pw.putItem('', slug, { kind: 'login', title: 'Shop', urls: ['https://shop.example'], username: 'u', password: 'old-pass' }).id;
+  assert.equal((await sl.freeSecrets('', slug, id)).s.oldPassword, undefined);
+  // The site refused the first new password, so the agent made a second one: the site still has the old one.
+  for (const password of ['refused', 'new-pass']) pw.agentChange('', { op: 'edit', vault: slug, item_id: id, fields: { password } });
+  const { s } = await sl.freeSecrets('', slug, id);
+  // Each field: its name and autocomplete.
+  const fill = (...fields: [string, string][]) => {
+    const inputs = fields.map(([name, autocomplete]) => ({ type: 'password', name, autocomplete, value: '', getAttribute: () => null, getBoundingClientRect: () => ({ width: 1, height: 1 }), focus() {}, dispatchEvent() {} }));
+    const proto = Object.defineProperty({}, 'value', { set(this: { v: string }, v: string) { this.v = v; } });
+    const fn = new Function('location', 'document', 'getComputedStyle', 'HTMLInputElement', 'Event', 'req', `return (${FILL_FN})(req);`);
+    fn({ hostname: 'shop.example', protocol: 'https:' }, { querySelectorAll: () => inputs }, () => ({}), { prototype: proto }, class {}, { hosts: ['shop.example'], ...s, submit: false });
+    return inputs.map((i) => (i as unknown as { v?: string }).v);
+  };
+  assert.deepEqual(fill(['a', 'current-password'], ['b', 'new-password'], ['c', 'new-password']), ['old-pass', 'new-pass', 'new-pass']);
+  assert.deepEqual(fill(['a', ''], ['b', ''], ['c', '']), ['old-pass', 'new-pass', 'new-pass'], 'no hints: three fields');
+  assert.deepEqual(fill(['old_password', ''], ['b', '']), ['old-pass', 'new-pass']);
+  assert.deepEqual(fill(['a', 'new-password'], ['b', 'new-password']), ['new-pass', 'new-pass'], 'a sign-up');
+  assert.deepEqual(fill(['a', '']), ['new-pass'], 'a sign-in');
+});
+
 test('a child frame on the same registrable domain as the tab may get the login, nothing else (#1432)', () => {
   assert.equal(sameSiteFrame('https://idmsa.apple.com/appleauth/auth/signin', 'appstoreconnect.apple.com'), 'idmsa.apple.com', "Apple's widget in App Store Connect");
   assert.equal(sameSiteFrame('https://IDMSA.apple.com./x', 'AppStoreConnect.apple.com.'), 'idmsa.apple.com');

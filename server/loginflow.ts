@@ -180,7 +180,7 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
   const tabHost = allowed.host;
   // The form may send to the tab's own site (its registrable domain) or the item's hosts, nowhere else (loginfill.ts).
   const sites = [siteOf(tabHost)];
-  const req: FillRequest = kind === 'otp' ? { hosts: c.meta.hosts, tabHost, sites, otp: code, submit } : { hosts: c.meta.hosts, tabHost, sites, username: s.username, password: s.password, otp: code, submit };
+  const req: FillRequest = kind === 'otp' ? { hosts: c.meta.hosts, tabHost, sites, otp: code, submit } : { hosts: c.meta.hosts, tabHost, sites, username: s.username, password: s.password, oldPassword: s.oldPassword, otp: code, submit };
   let r: FillResult;
   try {
     r = await deps.fill(tab.profile, tab.targetId, req, tab);

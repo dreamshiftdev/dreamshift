@@ -54,6 +54,8 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
    (the button's `formaction`, else the form's `action`: the tab's host, the item's hosts or the same registrable
    domain); else the fields stay filled, nothing is sent and the agent is told where the form would go (`notSent`).
    It returns only which kinds of fields it filled.
+   Several password fields in one form ask for a new password: every field gets it, only a change form's first field
+   (the current password) gets the one it replaced (Dreamshift's own vaults, for an hour after the change).
    Frames: the tab's child frames (and its out-of-process iframes) take part too, each checking its own address, so
    a frame of another site gets nothing. A child frame on another host of the tab's own site fills by one rule, no
    list: the frame is on https and on the same registrable domain as the checked tab host by the Public Suffix List
