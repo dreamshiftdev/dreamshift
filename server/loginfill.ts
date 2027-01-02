@@ -72,7 +72,18 @@ export const FILL_FN = `function (req) {
   const isUser = (e) => ['email', 'text', 'tel', ''].includes(e.type) && !isOtp(e) && (e.autocomplete === 'username' || e.autocomplete === 'email' || e.type === 'email' || userRe.test(text(e)));
   const pws = inputs.filter((e) => e.type === 'password' && e.autocomplete !== 'new-password');
   const users = inputs.filter(isUser);
-  const otps = inputs.filter(isOtp);
+  let otps = inputs.filter(isOtp);
+  // Boxes that never say they are a code (only "Digit 1"): a run of exactly as many one-character boxes as the code
+  // has digits.
+  if (!otps.length && req.otp && req.otp.length >= 4) {
+    const isBox = (e) => e && e.maxLength === 1 && ['text', 'tel', 'number', ''].includes(e.type) && !notOtpRe.test(text(e));
+    let run = [];
+    for (const e of inputs.concat(null)) {
+      if (isBox(e) && (!run.length || e.form === run[0].form)) { run.push(e); continue; }
+      if (run.length === req.otp.length) { otps = run; break; }
+      run = isBox(e) ? [e] : [];
+    }
+  }
   out.fields = { username: users.length > 0, password: pws.length > 0, otp: otps.length > 0 };
   // Not this item's place: nothing is typed. A child frame says whether it has fields (never a value), so the agent
   // hears that the form sits in a frame of another host instead of "open the sign-in form".
