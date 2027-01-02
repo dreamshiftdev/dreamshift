@@ -165,7 +165,7 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
   if (before?.id === b.id) return before.result;
   const moved: string[] = [];
   const failed: string[] = [];
-  // A server whose own tour is done already (the person set it up there before): its name and tour stay.
+  // A server whose own tour is done already (the person set it up there before): its name, settings and tour stay.
   const fresh = getSettings(person).onboardedAt === null;
   const firstCloudTour = fresh && !!cloudAccountUrl();
   // A join from the desktop app's first screen, before its tour ran: the server's own tour runs (name, use, model).
@@ -174,7 +174,7 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
     moved.push(`your name (${b.name})`);
     broadcast({ type: 'me', ...(person ? { person } : {}) });
   }
-  if (Object.keys(b.settings).length) {
+  if (fresh && Object.keys(b.settings).length) {
     // Features merge: a switch set on the server (the tour's Developer answer) stays unless the computer set it too.
     const features = b.settings.features ? { features: { ...getSettings(person).features, ...featuresOf(b.settings.features) } } : {};
     adoptSettings({ ...b.settings, ...features }, person);
