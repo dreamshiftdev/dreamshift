@@ -170,6 +170,10 @@ fun IssuesScreen(
     var showOlder by rememberSaveable { mutableStateOf(false) }
     var openDone by rememberSaveable { mutableStateOf(false) }
     val doneExpanded = openDone || searching
+    // Folded date heads of the simple list (Later, say), kept on this device.
+    val foldPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("todos", android.content.Context.MODE_PRIVATE)
+    var foldedDates by remember { mutableStateOf(foldPrefs.getStringSet("foldedDates", emptySet()).orEmpty().toSet()) }
+    fun foldDate(b: String) { foldedDates = if (b in foldedDates) foldedDates - b else foldedDates + b; foldPrefs.edit().putStringSet("foldedDates", foldedDates).apply() }
     val toggleDone = if (searching) Modifier else Modifier.clickable { openDone = !openDone }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -283,13 +287,19 @@ fun IssuesScreen(
                         if (searching) SearchEmpty(query, tr("to-dos"), { query = "" }) else Empty(tr("Nothing to do."))
                     }
                     secs.forEach { (b, rows) ->
+                        // A tap on the head folds its rows; a search shows every match, whatever is folded.
+                        val isFolded = !searching && b in foldedDates
                         item("h-$b") {
-                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth().then(if (searching) Modifier else Modifier.clickable { foldDate(b) }).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Text(TodoRules.bucketName(b), style = MaterialTheme.typography.labelLarge, color = if (b == "Overdue") p.danger else p.ink, fontWeight = FontWeight.SemiBold)
                                 Count(rows.size)
+                                if (!searching) Icon(if (isFolded) Icons.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, if (isFolded) tr("Unfold") else tr("Fold"), tint = p.inkFaint, modifier = Modifier.size(IconSize.row))
                             }
                         }
-                        items(rows, key = { "$b/${it.id}" }) { simpleRow(it) }
+                        if (!isFolded) items(rows, key = { "$b/${it.id}" }) { simpleRow(it) }
                     }
                     if (done.isNotEmpty()) {
                         item("h-done") {

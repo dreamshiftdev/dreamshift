@@ -558,15 +558,17 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, remov
   const searching = terms(q).length > 0;
   const doneKey = searching ? "simple:search:done" : "simple:done";
   const doneShut = folded[doneKey] ?? !searching;
+  /** A date section folded by its head (Later, say; this device). A search shows every match, whatever is folded. */
+  const dateShut = (bucket: string) => !searching && !!folded[`simple:${bucket}`];
 
   // The order J/K walks: what is on screen, top to bottom, column by column.
   const colKey = (id: string) => `${boardBy}:${id}`;
   const order = useMemo(() => {
-    if (simple) return uniqueOrder([...simpleSecs.flatMap((x) => x.items), ...(doneShut ? [] : simpleDone)].map((i) => i.id));
+    if (simple) return uniqueOrder([...simpleSecs.flatMap((x) => (dateShut(x.bucket) ? [] : x.items)), ...(doneShut ? [] : simpleDone)].map((i) => i.id));
     if (view === "board" && lanesBoard) return shownLanes.flatMap((l) => (l.id === "done" ? doneShown : lanes[l.id])).map((i) => i.id);
     if (view === "board") return uniqueOrder(cols.flatMap((c) => (shutLanes.includes(`${boardBy}:${c.id}`) ? [] : c.items)).map((i) => i.id));
     return uniqueOrder(sections.flatMap((s) => (folded[`${listBy}:${s.id}`] ? [] : s.items)).map((i) => i.id));
-  }, [simple, simpleSecs, simpleDone, doneShut, view, lanesBoard, lanes, doneShown, cols, shutLanes, boardBy, sections, folded, shownLanes, listBy]);
+  }, [simple, simpleSecs, simpleDone, doneShut, searching, view, lanesBoard, lanes, doneShown, cols, shutLanes, boardBy, sections, folded, shownLanes, listBy]);
   const byId = useCallback((id: string | null) => (id ? data?.issues.find((x) => x.id === id) : undefined), [data]);
   const current = byId(open);
 
@@ -1229,14 +1231,27 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, remov
         </div>
       )}
       {quick}
-      {simpleSecs.map((x) => (
-        <section key={x.bucket} className="is-sec">
-          <div className={`is-simple-head ${x.bucket === "Overdue" ? "late" : ""}`}>
-            {tr(x.bucket)} <span className="n">{x.items.length}</span>
-          </div>
-          {x.items.map(simpleRow)}
-        </section>
-      ))}
+      {simpleSecs.map((x) => {
+        const shut = dateShut(x.bucket);
+        const key = `simple:${x.bucket}`;
+        const name = <>{tr(x.bucket)} <span className="n">{x.items.length}</span></>;
+        return (
+          <section key={x.bucket} className="is-sec">
+            <div className={`is-simple-head ${x.bucket === "Overdue" ? "late" : ""}`}>
+              {searching ? name : (
+                /* design-lint: allow the same section toggle as the list's sections */
+                <button type="button" className="is-simple-toggle" onClick={() => setFolded((f) => ({ ...f, [key]: !f[key] }))} aria-expanded={!shut} data-tip={shut ? tr("Show") : tr("Fold")}>
+                  {name}
+                  <span className={`chev ${shut ? "" : "down"}`}>
+                    <I.chevron />
+                  </span>
+                </button>
+              )}
+            </div>
+            {!shut && x.items.map(simpleRow)}
+          </section>
+        );
+      })}
       {simpleDone.length > 0 && (
         <section className="is-sec">
           <div className="is-sec-head">
