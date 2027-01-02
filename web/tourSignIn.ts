@@ -83,6 +83,12 @@ export function pasteCodeDelayMs(provider: BrowserProvider, pasteCode: boolean, 
 }
 
 /** Open from the click in a web browser. Electron opens the actual provider URL in the user's browser instead. */
+/** The page comes from this computer's own service (not a server): Claude Code then opens its own one-click sign-in
+ *  page here, so the app reserves no tab for it (a reserved tab would open and close again at once). */
+export function claudeOpensItself(server: boolean | undefined): boolean {
+  return !server && /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(window.location.hostname);
+}
+
 export function reserveLoginTab(): Window | null {
   if (navigator.userAgent.includes('Electron')) return null;
   const tab = window.open('about:blank', '_blank');

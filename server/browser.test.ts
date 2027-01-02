@@ -80,7 +80,8 @@ test('address bar: http(s) only', () => {
 });
 
 test('server browser flags: SwiftShader only on Linux without a GPU (#5328), mock Keychain only on macOS (#6292)', () => {
-  const sw = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  // Pages themselves stay on Chrome's software compositor: on SwiftShader one small animation took 9 cores.
+  const sw = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'];
   assert.deepEqual(webglArgs('linux', false), sw);
   assert.deepEqual(webglArgs('linux', true), []);
   assert.deepEqual(webglArgs('darwin', false), []);

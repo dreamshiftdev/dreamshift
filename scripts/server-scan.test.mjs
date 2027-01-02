@@ -58,6 +58,18 @@ test('containers: system Docker publishing on a public address is reachable; roo
   assert.equal(containerPublic(c[3], new Set()), false, 'ufw blocks it');
 });
 
+test('containers: ports bound only to the Dreamshift network are not public', () => {
+  const c = parseContainers(
+    [
+      'root\ta\timg:1\tid\t100.64.0.12:8080->80/tcp',
+      'root\tb\timg:2\tid\t[fd7a:115c:a1e0::1]:8080->80/tcp',
+      'root\tc\timg:3\tid\t100.64.0.12:8080->80/tcp, 0.0.0.0:8443->443/tcp',
+    ].join('\n'),
+  );
+  assert.deepEqual(c.map((x) => x.published), [[], [], [{ port: 8443, proto: 'tcp' }]]);
+  assert.deepEqual(c.map((x) => containerPublic(x, new Set())), [false, false, true]);
+});
+
 test('a host package is reachable only when its program listens on a port the internet reaches', () => {
   const r = buildReport(
     base({

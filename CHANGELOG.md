@@ -4,6 +4,7 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 ## Unreleased
 
+- Server browser on a server without a graphics card: an animated page left open no longer takes many CPU cores; maps and other WebGL pages still work.
 - Scrollbars stay out of sight until the pointer is over the list or page they scroll, on the web and in the desktop app.
 - After you pick an option on a card, the focus stays at that card's line in the chat, so a screen reader no longer starts again at the top of the page.
 - Connectors: Stop in a chat now also cancels the call that still runs at a local connector reached through the connector gateway; other chats' calls there go on.

@@ -15,7 +15,7 @@ import { Logo } from './Logo.tsx';
 import { TerminalPane } from './TerminalLazy.tsx';
 import type { TermSpec } from './Terminal.tsx';
 import { TourSignIn } from './TourSignIn.tsx';
-import { reserveLoginTab, type BrowserProvider } from './tourSignIn.ts';
+import { claudeOpensItself, reserveLoginTab, type BrowserProvider } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
 import { InstallList } from './TourInstall.tsx';
 import { useT, useTN, serverText } from './i18n.ts';
@@ -70,7 +70,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
   const [pick, setPick] = useState<Pick | null>(null);
   const [key, setKey] = useState('');
   const [term, setTerm] = useState<TermSpec | null>(null);
-  const [login, setLogin] = useState<{ provider: Exclude<BrowserProvider, 'github'>; providerId?: string; spec: TermSpec; tab: Window | null } | null>(null);
+  const [login, setLogin] = useState<{ provider: Exclude<BrowserProvider, 'github'>; providerId?: string; spec: TermSpec; tab: Window | null; cliOpens?: boolean } | null>(null);
   const [showTerminal, setShowTerminal] = useState(false);
   const [keyForm, setKeyForm] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -221,13 +221,13 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
     if (busy) return;
     reset();
     // On the computer (a server viewed from a phone or another browser): no tab here, the page opens there.
-    const tab = terminal || (onComputer && provider !== 'claude') ? null : reserveLoginTab();
+    const tab = terminal || (onComputer && provider !== 'claude') || (provider === 'claude' && claudeOpensItself(server)) ? null : reserveLoginTab();
     const label = tr('{name}: sign in', { name: tr(labelOf(list, provider)) });
     setShowTerminal(terminal);
     setBusy(true);
     setLogin({ provider, spec: { id: '', label }, tab });
     try {
-      let result: { terminalId: string };
+      let result: { terminalId: string; localLoopback?: boolean };
       let providerId: string | undefined;
       if (provider === 'claude') {
         result = await api.loginAccount('', method);
@@ -237,7 +237,10 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
         providerId = configured.id;
         result = await api.providerLogin(configured.id);
       }
-      setLogin({ provider, providerId, spec: { id: result.terminalId, label }, tab });
+      // Claude on the browser's own computer: Claude Code opens its one-click page there itself, so no tab of ours.
+      const cliOpens = provider === 'claude' && !!result.localLoopback;
+      if (cliOpens) tab?.close();
+      setLogin({ provider, providerId, spec: { id: result.terminalId, label }, tab: cliOpens ? null : tab, cliOpens });
     } catch (e) {
       tab?.close();
       setLogin(null);
@@ -472,7 +475,8 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
               terminal={showTerminal}
               onHideTerminal={() => setShowTerminal(false)}
               // Claude and Codex already open the local computer's browser from their login commands.
-              openAutomatically={server || login.provider === 'antigravity' || !navigator.userAgent.includes('Electron')}
+              openAutomatically={!login.cliOpens && (server || login.provider === 'antigravity' || !navigator.userAgent.includes('Electron'))}
+              cliOpens={login.cliOpens}
               computer={login.provider === 'claude' ? null : computer}
               onComputer={onComputer && login.provider !== 'claude'}
               cancel={cancelLogin}

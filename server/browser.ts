@@ -111,9 +111,12 @@ export function hasGpu(dir = '/dev/dri'): boolean {
 }
 
 /** WebGL on a Linux server without a GPU (Xvfb or headless): SwiftShader, as in cfsolve.ts. Without it
- * getContext('webgl') is null and maps and other WebGL pages never render. A Mac or a Linux host with a GPU keeps it. */
+ * getContext('webgl') is null and maps and other WebGL pages never render. A Mac or a Linux host with a GPU keeps it.
+ * --disable-gpu-compositing: only WebGL goes through SwiftShader. Without it Chrome takes SwiftShader for a GPU and draws
+ * every page with it: one pulsing icon on a blurred card in the front tab (never frozen) took 9 cores, drawn by Chrome's
+ * own software compositor about half of one. */
 export const webglArgs = (platform: NodeJS.Platform = process.platform, gpu = hasGpu()): string[] =>
-  platform === 'linux' && !gpu ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [];
+  platform === 'linux' && !gpu ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing'] : [];
 
 // macOS ignores --password-store=basic. Without this flag Chrome for Testing asks to read "Chrome Safe Storage" in the Keychain.
 export const mockKeychainArgs: readonly string[] = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
