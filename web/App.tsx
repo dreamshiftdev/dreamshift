@@ -2150,10 +2150,13 @@ export function App() {
       };
       // `id`: the start may have gone through (its answer got lost): Start again sends the same id (#2973).
       // With its uploaded files (#2970): the text's "[image #n]" keeps its file.
-      const bringBack = async (error?: string, pickedFolder?: string, id?: string) => {
+      const bringBack = async (failure?: { error: string; folder?: string; id?: string }) => {
         const back = text ? await (files?.settled ?? Promise.resolve([])).catch(() => []) : [];
-        if (text) setWaiting((list) => [...list, startDraft(text, { project, place, repeat }, { folder: pickedFolder, files: back, error, id })]);
-        else if (error) flash(error); // Voice only: there are no words to recover.
+        if (text) {
+          const draft = startDraft(text, { project, place, repeat }, { ...failure, files: back });
+          if (!failure && t.incognito) draft.incognito = true;
+          setWaiting((list) => [...list, draft]);
+        } else if (failure) flash(failure.error); // Voice only: there are no words to recover.
         reopen();
       };
       // Z: the agent stops, the task goes, and its text comes back into New task (Tim, 07.12.2026).
@@ -2178,7 +2181,7 @@ export function App() {
               reopen();
               return;
             }
-            return bringBack(e.message, folder, t.id);
+            return bringBack({ error: e.message, folder, id: t.id });
           }
           // Refused, but a start of the same id went through before (Start again after a lost answer, with other
           // text or files): that task is the one, never a second.
@@ -2187,7 +2190,7 @@ export function App() {
             setTasks((l) => (l.some((x) => x.id === t.id) ? l : [there, ...l]));
             return;
           }
-          return bringBack(e.message, folder);
+          return bringBack({ error: e.message, folder });
         })
         .finally(() => starting.current.delete(t.id));
       return made;

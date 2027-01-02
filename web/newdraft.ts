@@ -9,7 +9,7 @@ export type DraftFile = { path: string; image: boolean; name?: string; size?: nu
 /** Automatic: Dreamshift picks the folder from the chat, or makes a new one. A draft keeps no folder for it. */
 export const AUTO_FOLDER = 'auto';
 export const NEW_DRAFT_FILES = 'files:new';
-export type Draft = { text: string; project: string | null; folder?: string; place?: string; files?: DraftFile[]; repeat?: Repeat; error?: string; id?: string };
+export type Draft = { text: string; incognito?: boolean; project: string | null; folder?: string; place?: string; files?: DraftFile[]; repeat?: Repeat; error?: string; id?: string };
 
 // pagehide cannot wait for a batch of uploads. Keep the completed files in their original order
 // even while another upload is pending. A normal failure can still wait for the whole batch.

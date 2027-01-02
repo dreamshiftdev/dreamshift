@@ -481,7 +481,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
     /** `why`, `projectId`, `folder` and `place`: a new task that did not start (`waitingDrafts`), with its error, project,
      *  folder and place, as the web's draft keeps them (web/newdraft.ts). */
-    data class Shared(val text: String, val uris: List<Uri>, val why: String? = null, val projectId: String? = null, val folder: String? = null, val place: String? = null)
+    data class Shared(val text: String, val uris: List<Uri>, val why: String? = null, val projectId: String? = null, val folder: String? = null, val place: String? = null, val incognito: Boolean = false)
     /** `task`: the report is about it; `offer`: an offered report (an offer card's "See it first"). */
     data class BugAsk(val task: String?, val offer: String?, val at: Long = System.currentTimeMillis())
     /** `shot`: the JPEG taken before the sheet opened; `summary`: the offered report's error. */
@@ -3023,7 +3023,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 newChatMade(tr("Started the new chat {title}", "title" to UndoText.quote(made.title.ifBlank { text })), id) {
                     if (text.isEmpty() && files.isEmpty()) return@newChatMade
                     // With the place it started on, like the web's Undo (NewTaskRules.undoPlace); the folder goes, as there.
-                    waitingDrafts.value = listOf(Shared(prompt, files, null, project, place = NewTaskRules.undoPlace(place, incognito))) + waitingDrafts.value
+                    waitingDrafts.value = listOf(NewTaskRules.undoDraft(prompt, files, project, place, incognito)) + waitingDrafts.value
                     newChatAgain.trySend(Unit)
                 }
                 refreshNow()

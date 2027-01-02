@@ -170,7 +170,7 @@ fun NewTaskScreen(
     val sendModel = if (developer) model else ""
     val sendTraits = if (developer) traits else emptyMap()
     // Incognito: the agent runs in an empty box and knows nothing of the person. No folder, no place.
-    var incognito by rememberSaveable { mutableStateOf(false) }
+    var incognito by rememberSaveable { mutableStateOf(shared?.incognito == true) }
     val isIncognito = incognito && incognitoOn
     // The draft's place, else the last chat's, else the default (NewTaskRules.place, web/draftplace.cases.json).
     LaunchedEffect(places) { place = NewTaskRules.place(picked, lastPlace, places.map { it.id to it.default }) }

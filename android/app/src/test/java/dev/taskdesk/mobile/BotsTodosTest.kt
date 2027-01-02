@@ -127,6 +127,12 @@ class BotsTodosTest {
         }
     }
 
+    @Test fun undoKeepsIncognitoWithoutRestoringThePlace() {
+        val draft = NewTaskRules.undoDraft("Run tests", emptyList(), null, "build-box", true)
+        assertTrue(draft.incognito)
+        assertEquals(null, draft.place)
+    }
+
     /** Where a New chat runs: every case of web/draftplace.cases.json (the test resources include web/), the cases
      *  web/newdraft.test.ts and the iPhone's NewTaskDraftsTests run too. */
     @Test fun draftPlaceCases() {

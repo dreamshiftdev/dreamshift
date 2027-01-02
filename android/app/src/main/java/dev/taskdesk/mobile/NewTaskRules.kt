@@ -42,6 +42,9 @@ object NewTaskRules {
         return (places.firstOrNull { it.second } ?: places.first()).first
     }
 
+    fun undoDraft(text: String, files: List<android.net.Uri>, project: String?, place: String?, incognito: Boolean) =
+        Store.Shared(text, files, projectId = project, place = undoPlace(place, incognito), incognito = incognito)
+
     /** The place a start keeps when it comes back under New chat (Undo, a failed start): the one it started on,
      *  incognito none. The reopened draft holds it as its own pick. web/draftplace.cases.json `undo` (web undoPlace,
      *  iPhone DraftPlace.undo). */
