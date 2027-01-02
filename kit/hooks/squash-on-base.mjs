@@ -17,8 +17,6 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { commands, gitCall } from '../lib/shellwords.mjs'
 
-export { segments } from '../lib/shellwords.mjs'
-
 const git = (dir, args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 5000 })
 
 /** Why this call must not run, or '' when it may. */
@@ -27,12 +25,14 @@ export function check(call) {
   const cmd = String(call.tool_input?.command ?? '')
   if (!/\breset\b/.test(cmd) || !/\bgit\b/.test(cmd)) return ''
   let fetched = false
-  for (const c of commands(cmd, call.cwd || process.cwd())) {
-    const g = gitCall(c)
+  let known = call.cwd || process.cwd()
+  for (const c of commands(cmd, { cwd: known })) {
+    if (c.dir) known = c.dir // after a cd to a variable: the last folder known
+    const g = gitCall(c.dir ? c : { ...c, dir: known })
     if (!g) continue
     const { sub, args, dir: gdir } = g
     if (sub === 'fetch' || sub === 'pull') fetched = true
-    if (sub !== 'reset') continue
+    if (sub !== 'reset' || !gdir) continue
     if (args.some(a => ['--hard', '--keep', '--merge', '-p', '--patch', '--'].includes(a))) continue
     const refs = args.filter(a => !a.startsWith('-'))
     if (refs.length !== 1) continue // no ref (HEAD) or paths

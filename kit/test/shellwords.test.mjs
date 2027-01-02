@@ -1,35 +1,34 @@
-// kit/lib/shellwords.mjs: the one reading of a shell command for the kit's hooks (private-scan, squash-on-base).
+// The one reading of a shell command line (lib/shellwords.mjs) for the hooks, the heavy-job rule and the server.
+// Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { commands, gitCall, segments, words } from '../lib/shellwords.mjs'
+import { commands, gitCall } from '../lib/shellwords.mjs'
+
+const argvs = line => commands(line).map(c => c.argv)
 
 test('words: quotes and escapes resolved, separators apart, $(…) inside double quotes stays one word', () => {
-  assert.deepEqual(words(`git commit -m "a; b && c" && echo 'x y'`), ['git', 'commit', '-m', 'a; b && c', { sep: '&&' }, 'echo', 'x y'])
-  assert.deepEqual(words('git reset --soft "$(git log --format="%H" -1)"'), ['git', 'reset', '--soft', '$(git log --format="%H" -1)'])
-  assert.deepEqual(words('a\\ b|c'), ['a b', { sep: '|' }, 'c'])
+  assert.deepEqual(argvs(`git commit -m "a; b && c" && echo 'x y'`), [['git', 'commit', '-m', 'a; b && c'], ['echo', 'x y']])
+  assert.deepEqual(argvs('git reset --soft "$(git log --format="%H" -1)"').at(-1), ['git', 'reset', '--soft', '$(git log --format="%H" -1)'])
+  assert.deepEqual(argvs('a\\ b|c'), [['a b'], ['c']])
 })
 
-test('segments: a subshell and a command substitution outside quotes are commands of their own', () => {
-  assert.deepEqual(segments('(cd /x && git reset --soft origin/master)'), [['cd', '/x'], ['git', 'reset', '--soft', 'origin/master']])
-  assert.deepEqual(segments('git reset --soft $(git merge-base HEAD origin/master)'), [['git', 'reset', '--soft', '$'], ['git', 'merge-base', 'HEAD', 'origin/master']])
-  assert.deepEqual(segments('a;\nb'), [['a'], ['b']])
+test('a subshell and a command substitution are commands of their own', () => {
+  assert.deepEqual(argvs('(cd /x && git reset --soft origin/master)'), [['cd', '/x'], ['git', 'reset', '--soft', 'origin/master']])
+  assert.deepEqual(argvs('git reset --soft $(git merge-base HEAD origin/master)'), [['git', 'merge-base', 'HEAD', 'origin/master'], ['git', 'reset', '--soft', '$(git merge-base HEAD origin/master)']])
+  assert.deepEqual(argvs('a;\nb'), [['a'], ['b']])
 })
 
-test('commands: cd moves the folder of what follows, assignments go, a cd to a variable keeps the folder', () => {
-  const HOME = process.env.HOME
-  process.env.HOME = '/home/td-alice'
-  try {
-    assert.deepEqual(commands('cd repo && FOO=1 git status; cd ~/x && ls; cd "$D" && pwd', '/w'), [
-      { argv: ['cd', 'repo'], dir: '/w/repo' },
-      { argv: ['git', 'status'], dir: '/w/repo' },
-      { argv: ['cd', '~/x'], dir: '/home/td-alice/x' },
-      { argv: ['ls'], dir: '/home/td-alice/x' },
-      { argv: ['cd', '$D'], dir: '/home/td-alice/x' },
-      { argv: ['pwd'], dir: '/home/td-alice/x' },
-    ])
-  } finally {
-    process.env.HOME = HOME
-  }
+test('a command line is split outside quotes, each command with the folder it runs in', () => {
+  const read = line => commands(line, { cwd: '/s', home: '/home/alice' }).map(c => [c.dir, ...c.argv])
+  assert.deepEqual(read('cd "my app" && FOO=1 sudo -u bob /usr/bin/git commit -qm "a; b && c" 2>&1 | tail -3 # don\'t'), [
+    ['/s', 'cd', 'my app'],
+    ['/s/my app', 'git', 'commit', '-qm', 'a; b && c'],
+    ['/s/my app', 'tail', '-3'],
+  ])
+  // A subshell's cd ends with it; a folder only the shell knows is null.
+  assert.deepEqual(read('(cd ~/a; x); y; cd "$D" && z').map(([dir, w]) => [dir, w]), [['/s', 'cd'], ['/home/alice/a', 'x'], ['/s', 'y'], ['/s', 'cd'], [null, 'z']])
+  // Commands in $(…) and bash -c count; a heredoc's text does not.
+  assert.deepEqual(read(`T=$(x) bash -c 'cd b && y'\ncat <<'E'\ndon't z\nE\nw`).map(([dir, w]) => [dir, w]), [['/s', 'x'], ['/s', 'bash'], ['/s', 'cd'], ['/s/b', 'y'], ['/s', 'cat'], ['/s', 'w']])
 })
 
 test('gitCall: -C against the command folder, -c and flags taken off, other commands null', () => {
@@ -38,8 +37,8 @@ test('gitCall: -C against the command folder, -c and flags taken off, other comm
 })
 
 test('cd options, attached -C<dir>, and separate-value git options still resolve folder and subcommand', () => {
-  assert.equal(commands('cd -- sub && git status', '/w')[1].dir, '/w/sub')
-  assert.equal(commands('cd -P sub && git status', '/w')[1].dir, '/w/sub')
+  assert.equal(commands('cd -- sub && git status', { cwd: '/w' })[1].dir, '/w/sub')
+  assert.equal(commands('cd -P sub && git status', { cwd: '/w' })[1].dir, '/w/sub')
   assert.deepEqual(gitCall({ argv: ['git', '-Csub', 'reset', '--soft', 'x'], dir: '/w' }), { sub: 'reset', args: ['--soft', 'x'], dir: '/w/sub' })
   assert.deepEqual(gitCall({ argv: ['git', '--git-dir', '/r/.git', '--work-tree', '/r', 'reset', '--soft', 'x'], dir: '/w' }), { sub: 'reset', args: ['--soft', 'x'], dir: '/w' })
 })

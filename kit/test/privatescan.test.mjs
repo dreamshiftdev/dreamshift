@@ -165,6 +165,8 @@ test('published() follows a subshell cd and an env prefix (kit/lib/shellwords.mj
     const p = published('(cd sub && GIT_EDITOR=true git commit -F msg.txt)', dir)
     assert.deepEqual(p.texts.map(t => t.text), ['from the file'])
     assert.equal(p.dir, path.join(dir, 'sub'))
+    // What runs after the commit does not move its folder.
+    for (const c of ['(cd sub && git commit -m x); git status', 'git -C sub commit -m x && echo done']) assert.equal(published(c, dir).dir, path.join(dir, 'sub'))
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

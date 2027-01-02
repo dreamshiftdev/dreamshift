@@ -25,6 +25,7 @@
 import type { ChatEvent } from './store.ts';
 import { asciiFold } from '../kit/lib/letters.mjs';
 import { clip, clipDots } from '../shared/text/clip.ts';
+import { commands } from '../kit/lib/shellwords.mjs';
 
 export type CardWatch = {
   /** A shell command that exits 0 once the step worked. */
@@ -164,13 +165,8 @@ const CONNECTORS_LINK = /#\/settings\/(?:connectors?|logins)(?:$|[/?#])/;
 const CONNECTOR_LINK = /#\/settings\/connector-([A-Za-z0-9._-]+)/;
 const ACCOUNTS_LINK = /#\/settings\/accounts(?:$|[/?#])/;
 
-/** The words of one shell command up to its end (`;`, `&&`, `|`, a newline), quotes taken off. */
-function shellWords(cmd: string): string[][] {
-  return cmd
-    .split(/;|&&|\|\||\||\n/)
-    .map((part) => (part.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((w) => w.replace(/^["']|["']$/g, '')))
-    .filter((w) => w.length);
-}
+/** The words of each command of a card's command line, without what runs inside a `$(…)` or `bash -c`. */
+const shellWords = (cmd: string) => commands(cmd).filter((c) => !c.inside).map((c) => c.words);
 
 /** Flags of the kit's commands that take a value (`--service S`): their value is no argument. */
 const VALUE_FLAGS = new Set(['--service', '--level', '--title', '--account', '--name', '--email', '--var', '--client-id', '--client-secret-key']);
@@ -297,18 +293,9 @@ export function deriveWatch(c: CardShape, opts: { server: boolean; /** connector
 /** The binary's name and first argument of a command, without env settings, sudo and quotes (`"/usr/bin/codex" login
  *  --device-auth` → `codex login`): a card's command and a provider's sign-in command match on it. */
 export function commandKey(cmd: string): string {
-  const w = shellWords(cmd)[0] ?? [];
-  let i = 0;
-  for (;;) {
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[i] ?? '')) i++;
-    else if (w[i] === 'env' || w[i] === 'exec') i++;
-    else if (w[i] === 'sudo') {
-      i++;
-      while (w[i]?.startsWith('-')) i += /^-[ugCDhpRrT]$/.test(w[i]) ? 2 : 1;
-    } else break;
-  }
-  const bin = (w[i] ?? '').split('/').pop() ?? '';
-  const arg = firstArg(w, i + 1) ?? '';
+  const w = commands(cmd).find((c) => !c.inside)?.argv ?? [];
+  const bin = w[0] ?? '';
+  const arg = firstArg(w, 1) ?? '';
   return bin ? `${bin} ${arg}`.trim().toLowerCase() : '';
 }
 
