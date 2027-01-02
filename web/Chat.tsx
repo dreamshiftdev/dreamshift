@@ -83,7 +83,7 @@ import { QUICK_EMOJI, reactionChips, toggleReaction, type Reaction } from "./rea
 import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt, plural } from "./i18n.ts";
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
-import { commandText, isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
+import { commandText, isAgentCommand, matchSlash, parseSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
 import { cardTarget, clearCardTarget, holdsMessage, registerDraft, useCardTarget } from "./cardtarget.ts";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, isQuotable, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
@@ -2586,8 +2586,16 @@ export const Chat = memo(function Chat(props: {
       // "message": the card took nothing, the text goes on below as a plain message (`draft` still holds it here).
       if (took !== "message") return;
     }
-    const own = slashAction(draft.trim(), slashes);
-    if (own) return runSlash(own.slash, own.args);
+    const trimmed = draft.trim();
+    const own = slashAction(trimmed, slashes);
+    if (own) {
+      // Built-in buttons take no extra text; leave the draft untouched so messages like "/clear the cache..." never drop words or clear the chat.
+      if (own.args) {
+        const name = parseSlash(trimmed)?.name ?? own.slash.name;
+        return flashNote(tr("/{name} takes no text: remove the words after it to run it", { name }));
+      }
+      return runSlash(own.slash, "");
+    }
     // A command for the agent's Claude Code runs only between turns and answers no card.
     const command = isAgentCommand(draft.trim(), task.commands);
     if (command && task.busy) return flashNote(tr("The agent is working: send the command when it is done"));

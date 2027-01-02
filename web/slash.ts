@@ -128,7 +128,7 @@ export function commandText(text: string): string {
   return parseSlash(text) ? (slashDraft(text.trim()) ?? text) : text;
 }
 
-/** What sending `text` does: a Dreamshift action (with its command), or null (it goes to the agent as typed). */
+/** What sending `text` does: a Dreamshift action (with its trailing words in `args`, so the caller can refuse them instead of dropping them), or null (it goes to the agent as typed). */
 export function slashAction(text: string, list: Slash[]): { slash: Slash; args: string } | null {
   const p = parseSlash(text);
   if (!p) return null;

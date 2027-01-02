@@ -196,6 +196,7 @@ export const DE_CHAT: Record<string, string> = {
   'Messages that came in while you read above': 'Nachrichten, die kamen, während du weiter oben gelesen hast',
   'Forked into a new chat': 'In einen neuen Chat abgezweigt',
   'The agent is working: send the command when it is done': 'Der Agent arbeitet: sende den Befehl, wenn er fertig ist',
+  '/{name} takes no text: remove the words after it to run it': '/{name} nimmt keinen Text: entferne die Wörter dahinter, um ihn auszuführen',
   'The agent is working: compact it when it is done': 'Der Agent arbeitet: komprimiere, wenn er fertig ist',
   'Compacting the chat…': 'Chat wird komprimiert…',
   'Explaining': 'Erklärt',
