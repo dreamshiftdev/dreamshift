@@ -440,9 +440,9 @@ const NUMERIC_DATE = /^(\d{1,2})([/-])(\d{1,2})\2(\d{2,4})/;
 
 /** Whether a column's d/d/yyyy dates put the day first (UK, Europe, India: 16/12/2026, 16-12-2026) rather than the
  *  month (US): one date whose first number cannot be a month, and none whose second one cannot, as a spreadsheet
- *  decides. */
-export function dayFirstDates(cells: string[]): boolean {
-  let dayFirst = false;
+ *  decides. `otherwise`: the order when every date fits both. */
+export function dayFirstDates(cells: string[], otherwise = false): boolean {
+  let dayFirst = otherwise;
   for (const cell of cells) {
     const match = NUMERIC_DATE.exec(plainInput(cell).trim());
     if (!match) continue;
@@ -551,10 +551,11 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
   const columns = Object.fromEntries(Object.entries(col).map(([f, at]) => [f, [...new Set(at!.map((i) => header[i].trim()))].join(', ')])) as Partial<Record<CsvField, string>>;
   if (col.title === undefined) return { items: [], columns };
   const cell = (r: string[], f: CsvField) => (col[f] ? (r[col[f]![0]] ?? '').trim() : '');
-  // Each date column reads its d/d/yyyy dates in one order, the one its cells show.
-  const dayFirst = (f: CsvField) => dayFirstDates(body.map((r) => cell(r, f)));
-  const dueDayFirst = dayFirst('due');
+  // Each date column reads its d/d/yyyy dates in one order, the one its cells show. Due dates that fit both orders
+  // (05-01-2027) take the created column's. Not the other way round: the created day is part of a row's identity below.
+  const dayFirst = (f: CsvField, otherwise?: boolean) => dayFirstDates(body.map((r) => cell(r, f)), otherwise);
   const createdDayFirst = dayFirst('created');
+  const dueDayFirst = dayFirst('due', createdDayFirst);
   const fileGroup = clip(name.replace(/\.(csv|tsv|txt)$/i, '').replace(/[_-]+/g, ' ').trim(), 60) || 'Imported';
   const items: ImportedIssue[] = [];
   const seen = new Map<string, number>();

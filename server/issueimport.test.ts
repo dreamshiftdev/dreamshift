@@ -334,6 +334,14 @@ test('CSV: dates with dashes read like the ones with slashes, in either order', 
   assert.deepEqual(previewCsv(csv, 'dates.csv').sample.map((i) => i.due), ['2026-12-16', '2027-01-05']);
 });
 
+test('CSV: due dates that fit both orders read in the order the created column shows', () => {
+  // As Excel on Windows set to English (India) saves it.
+  const due = (csv: string) => previewCsv(`Title,Created,Due Date\n${csv}`, 'dates.csv').sample.map((i) => i.due);
+  assert.deepEqual(due('Report,21-12-2026,05-01-2027\nFee,28-12-2026,11-01-2027\n'), ['2027-01-05', '2027-01-11']);
+  assert.deepEqual(due('Report,12-21-2026,01-05-2027\n'), ['2027-01-05'], 'US');
+  assert.deepEqual(due('Report,21-12-2026,01-15-2027\n'), ['2027-01-15'], 'its own dates decide first');
+});
+
 test('CSV: a date as Excel shows it (16-Dec-26) reads like Jira\'s 16/Dec/26', () => {
   assert.equal(csvDate('16-Dec-26'), '2026-12-16');
 });
