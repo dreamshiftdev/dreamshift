@@ -230,6 +230,11 @@ it names, behind the same login as Dreamshift itself, never public.
   `Cookie` header goes on without Dreamshift's own cookies (the proxy secret `X-Taskdesk-Net`, a sign-in's `tds_…`) and
   never with the bearer token. The same-origin fallback `/s/<id>/` runs on Dreamshift's origin, whose jar every fallback
   share would share: no cookies either way there.
+- **Host and Origin** (`forwardHeaders` in `server/meshshare.ts`): a shared app sees itself at `localhost:<port>`, as in
+  a browser on the server itself, and its own page there too: many apps compare `Origin` with `Host` and refuse a form, a
+  fetch or a WebSocket when they differ (Next.js, Django, SvelteKit, Streamlit). Any other `Origin` goes on as it came,
+  so the app still refuses other sites. The phone's listener checks `Origin` itself and does not send it on; for a form
+  the server names it again (`servePhoneShare`).
 - **The phone apps** load a chat's files and a share's page from a loopback address of their own node, so the web
   view uses its own network stack (cache, `Range` for video, WebSockets, form posts, downloads) and the app adds only what
   a web view cannot send (`mesh/meshclient/preview.go`, gomobile `PreviewFiles`/`PreviewShare`):
