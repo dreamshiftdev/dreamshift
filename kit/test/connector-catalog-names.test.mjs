@@ -13,6 +13,14 @@ process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 process.env.TASKDESK_KIT_SECRETS = 'file'
 const { addConnector, loadConnectors, saveConnectors } = await import('../lib/connectors.mjs')
 
+test('search finds built-in connectors with full-width letters and digits', async t => {
+  const { search } = await import('../lib/catalog.mjs')
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ servers: [], metadata: {} }))
+  assert.equal((await search('ＧｉｔＨｕｂ'))[0]?.id, 'github')
+  assert.equal((await search('Ｓｌａｃｋ'))[0]?.id, 'slack')
+  assert.equal((await search('ms３６５'))[0]?.id, 'ms365')
+})
+
 test('a registry server named like a recipe gets slack-2; the recipe connector stays', async t => {
   const server = { name: 'io.github.alice/slack-mcp', title: 'Slack', packages: [{ registryType: 'npm', identifier: '@example/slack-mcp', version: '1.0.0', environmentVariables: [{ name: 'SLACK_TOKEN', isSecret: true }] }] }
   t.mock.method(globalThis, 'fetch', async url => Response.json({ servers: new URL(url).hostname.startsWith('registry.') ? [{ server }] : [], metadata: {} }))

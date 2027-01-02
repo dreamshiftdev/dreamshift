@@ -6,6 +6,7 @@
 // The catalog the apps show (with GitHub's MCP Registry as its main list) is the service's: server/connectorcatalog.ts.
 import { allManifests, builtinManifests, currentEntry, fromRegistry, madeFrom, publisherOf, registryId, sameServer, savedServer } from './manifest.mjs'
 import { searchSources } from './sources.mjs'
+import { fold } from './fold.mjs'
 import { slug } from './util.mjs'
 
 export { registryId }
@@ -79,7 +80,7 @@ export const howOf = e => (e.source === 'dreamshift' || (e.source === 'team' && 
  * names it) come before others with the same score; a registry entry that is the same server as a setup is left out.
  */
 export async function search(query) {
-  const q = query.toLowerCase().trim()
+  const q = query.replace(/[Ａ-Ｚａ-ｚ０-９]/g, fold).toLowerCase().trim()
   const manifests = allManifests()
   const own = manifests.filter(m => m.id.includes(q) || m.title.toLowerCase().includes(q) || (m.registryName ?? '').toLowerCase().includes(q))
   const team = (await searchSources(q).catch(() => [])).filter(e => score(q, e) > 0)
