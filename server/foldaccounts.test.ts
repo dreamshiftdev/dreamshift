@@ -82,3 +82,69 @@ test('foldAccounts: duplicate reported email on a second account is marked not r
   assert.equal(out[2].id, 'antigravity-3');
   assert.equal(out[2].ready, true);
 });
+
+test('foldAccounts: limited once every ready account is limited, ignoring signed-out and duplicate accounts', () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-fold-lim-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-fold-lim-home-'));
+  const AGY = { id: 'antigravity', kind: 'antigravity', name: 'Google Antigravity', models: [''] };
+  const OR = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: [''] };
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    CODEX,
+    { ...CODEX, id: 'codex-2', name: 'Codex 2' },
+    { ...CODEX, id: 'codex-3', name: 'Codex 3' },
+    AGY,
+    { ...AGY, id: 'antigravity-2', name: 'Antigravity 2' },
+    OR,
+  ]));
+  const code = `
+    const { foldAccounts } = await import('./routes/accounts.ts');
+    const { summarizeLimitOffers } = await import('../web/limitOffers.ts');
+    const now = 1_000_000;
+    const st = (id, kind, name, more) => ({ id, kind, name, models: [''], engine: kind, caps: {}, editableUrl: false, status: 'Ready', ...more });
+    const claude = st('claude', 'claude', 'Claude', { ready: true });
+    const openrouter = st('openrouter', 'openrouter', 'OpenRouter', { ready: true, status: 'Key works · $12.00 left' });
+    const signedOutFold = foldAccounts([
+      claude,
+      st('codex', 'codex', 'OpenAI Codex', { ready: false, status: 'Not signed in' }),
+      st('codex-2', 'codex', 'Codex 2', { ready: true, limitedUntil: now + 90_000 }),
+      st('codex-3', 'codex', 'Codex 3', { ready: true, limitedUntil: now + 30_000 }),
+      openrouter,
+    ], null);
+    const dupFold = foldAccounts([
+      claude,
+      st('antigravity', 'antigravity', 'Google Antigravity', { ready: true, email: 'same@example.org', emailReported: true, limitedUntil: now + 60_000 }),
+      st('antigravity-2', 'antigravity', 'Antigravity 2', { ready: true, email: 'SAME@example.org', emailReported: true }),
+    ], null);
+    const noneReadyFold = foldAccounts([
+      claude,
+      st('codex', 'codex', 'OpenAI Codex', { ready: false, limitedUntil: now + 30_000 }),
+      st('codex-2', 'codex', 'Codex 2', { ready: false }),
+    ], null);
+    const codex = signedOutFold.find((p) => p.id === 'codex');
+    const agy = dupFold.find((p) => p.id === 'antigravity');
+    const none = noneReadyFold.find((p) => p.id === 'codex');
+    const offers = summarizeLimitOffers(signedOutFold, 'claude', undefined, now).map((o) => o.id);
+    console.log(JSON.stringify({
+      codexReady: codex.ready,
+      codexLimited: codex.limitedUntil ?? null,
+      offers,
+      agyReady: agy.ready,
+      agyLimited: agy.limitedUntil ?? null,
+      noneReady: none.ready,
+      noneLimited: none.limitedUntil ?? null,
+    }));
+  `;
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^TASKDESK_/.test(k)));
+  const r = spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', code], { cwd: here, env: { ...clean, HOME: home, TASKDESK_MODE: 'server', TASKDESK_DATA: data, TASKDESK_ACCOUNT_USAGE: 'off' } as NodeJS.ProcessEnv, encoding: 'utf8' });
+  fs.rmSync(data, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout.trim().split('\n').pop()!);
+  assert.equal(out.codexReady, true);
+  assert.equal(out.codexLimited, 1_030_000);
+  assert.deepEqual(out.offers, ['openrouter']);
+  assert.equal(out.agyReady, true);
+  assert.equal(out.agyLimited, 1_060_000);
+  assert.equal(out.noneReady, false);
+  assert.equal(out.noneLimited, null);
+});

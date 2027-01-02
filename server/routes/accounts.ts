@@ -282,8 +282,8 @@ export async function inUseFor(providers: ProviderStatus[], person: string | nul
 
 /**
  * One provider per agent (providers.ts shownProviders): a provider with further accounts carries them as `accounts`
- * (itself first, then in the person's order) and `accountIds`. It reads as ready while one account is, as limited only
- * while every account is, and shows the usage of the account a new task would take.
+ * (itself first, then in the person's order) and `accountIds`. It reads as ready while one account is, as limited once
+ * every ready account is, and shows the usage of the account a new task would take.
  */
 export function foldAccounts(all: ProviderStatus[], person: string | null | undefined): ProviderStatus[] {
   const byId = new Map(all.map((st) => [st.id, st]));
@@ -309,16 +309,17 @@ export function foldAccounts(all: ProviderStatus[], person: string | null | unde
         return { ...a, ready: false, usage: undefined, status: duplicateStatusText(a.email, winner.name) };
       });
     })() : rawAccounts;
-    const usable = accounts.filter((a) => a.ready && !a.limitedUntil && !overWindowCap(a.usage, a.cap));
-    const next = usable[0] ?? accounts.find((a) => a.ready) ?? accounts[0] ?? st;
-    const limits = accounts.map((a) => a.limitedUntil ?? null);
-    const limitedUntil = limits.every((l) => !!l) ? Math.min(...(limits as number[])) : null;
+    const ready = accounts.filter((a) => a.ready);
+    const usable = ready.filter((a) => !a.limitedUntil && !overWindowCap(a.usage, a.cap));
+    const next = usable[0] ?? ready[0] ?? accounts[0] ?? st;
+    const limits = ready.map((a) => a.limitedUntil ?? null);
+    const limitedUntil = ready.length > 0 && limits.every((l) => !!l) ? Math.min(...(limits as number[])) : null;
     const { limitedUntil: _own, ...rest } = st;
     const name = p.id !== baseIdOf(p.id) && KINDS[p.kind]?.label ? KINDS[p.kind].label : st.name;
     return [{
       ...rest,
       name,
-      ready: accounts.some((a) => a.ready),
+      ready: ready.length > 0,
       status: next.status,
       ...(next.usage ? { usage: next.usage } : { usage: undefined }),
       ...(limitedUntil ? { limitedUntil } : {}),
