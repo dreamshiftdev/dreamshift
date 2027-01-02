@@ -210,7 +210,7 @@ struct GithubSettingsView: View {
     private func load() async {
         guard let api = store.api else { return }
         if let a = try? await api.githubAppState() {
-            if a.own {
+            if a.own, app == nil { // only the first read: a cleared field stays empty
                 if slug.isEmpty { slug = a.slug }
                 if clientId.isEmpty { clientId = a.clientId }
             }

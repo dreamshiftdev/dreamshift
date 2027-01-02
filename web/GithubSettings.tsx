@@ -5,7 +5,7 @@
 // checked with the kit's own rule (kit/lib/githubapp.mjs) before they go out. Another app signs the person out of
 // GitHub, so the page says so and offers the sign-in again. Sign out (`POST /api/github/logout`, the person's own click,
 // a second click confirms in place) signs gh out and drops the app's token; the app setting and the repositories stay.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type GithubAppState } from "./api.ts";
 import { appProblem } from "../kit/lib/githubapp.mjs";
 import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
@@ -42,6 +42,8 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
   const [login, setLogin] = useState<string | null | undefined>(undefined);
   const [slug, setSlug] = useState("");
   const [clientId, setClientId] = useState("");
+  // Only the first read fills the fields: a field the person cleared stays empty.
+  const filled = useRef(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
@@ -52,10 +54,11 @@ export function GithubSettings({ onSignIn, flash }: { onSignIn: () => void; flas
   const load = useCallback(() => {
     api.githubApp().then((a) => {
       setApp(a);
-      if (a.own) {
+      if (a.own && !filled.current) {
         setSlug((s) => s || a.slug);
         setClientId((c) => c || a.clientId);
       }
+      filled.current = true;
     }).catch((e) => setErr((e as Error).message));
     api.setupItems().then((c) => {
       const gh = c.items.find((i) => i.id === "github");

@@ -1357,7 +1357,7 @@ internal fun GithubPage(call: SettingsCall, offline: Boolean, openUrl: (String) 
 
     suspend fun load() {
         runCatching { call.read<GithubAppState>("/api/github/app") }.onSuccess { a ->
-            if (a.own) {
+            if (a.own && app == null) { // only the first read: a cleared field stays empty
                 if (slug.isEmpty()) slug = a.slug
                 if (clientId.isEmpty()) clientId = a.clientId
             }
