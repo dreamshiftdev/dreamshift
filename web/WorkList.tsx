@@ -12,7 +12,7 @@ import { jobLabel } from '../shared/items/originsummary.ts';
 import { pausedTip, runJobNow, toggleJob } from './jobs.tsx';
 import { isMine } from './team.ts';
 import { getLang, langLocale, t, useT } from './i18n.ts';
-import { STATUS_LABEL, sortWork, type WorkItem, type WorkStatus } from './worklist.ts';
+import { STATUS_LABEL, sortWork, workBack, type WorkItem, type WorkStatus } from './worklist.ts';
 import { safeHref } from './links.ts';
 import { Badge, Button, Dot, Empty, IconButton, Select, StatusMark } from "./ui.tsx";
 import { Card, CardHeader, CardTitle } from "./components/ui/card.tsx";
@@ -225,7 +225,7 @@ export function WorkPanel({ task }: { task: Task }) {
     if (removedStep.current) history.drop(removedStep.current);
     void readd(w);
   };
-  const readd = (w: WorkItem) => set(task, { title: w.title, status: w.status, ...(w.note ? { note: w.note } : {}), ...(w.from ? { from: w.from } : {}), ...(w.url ? { url: w.url } : {}) });
+  const readd = (w: WorkItem) => set(task, workBack(w));
   const tabs = [
     ['doing', tr('Now'), lists.doing.length],
     ['backlog', tr('Backlog'), lists.backlog.length],

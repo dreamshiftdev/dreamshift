@@ -2,7 +2,7 @@
 // the text a wake-up reads, and how a routine's last run is told.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyWork, DONE_KEEP, jobLast, OPEN_MAX, sortWork, trimDone, workText, type WorkItem } from './worklist.ts';
+import { applyWork, DONE_KEEP, jobLast, OPEN_MAX, sortWork, trimDone, workBack, workText, type WorkItem } from './worklist.ts';
 
 const ok = (r: ReturnType<typeof applyWork>) => {
   if ('error' in r) throw new Error(r.error);
@@ -20,6 +20,11 @@ test('ids stay unique within the same millisecond', () => {
   const a = ok(applyWork([], { title: 'A' }, 5));
   const b = ok(applyWork(a.list, { title: 'B' }, 5));
   assert.notEqual(a.item!.id, b.item!.id);
+});
+
+test('Undo of a removed item puts back all it said, also who asked', () => {
+  const item = ok(applyWork([], { title: 'A', status: 'doing', note: 'next: tests', from: 'Tim', url: 'https://x.test/1' }, 1)).item!;
+  assert.deepEqual(ok(applyWork([], workBack(item), 1)).item, item);
 });
 
 test('a change touches only the fields given; "" clears; done keeps its first doneAt', () => {

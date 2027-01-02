@@ -49,7 +49,7 @@ import { amAdmin, firstChar, getMe, initial, isMine, isMultiplayer, myId, person
 import { Button, Chip, Dialog, IconButton, IconRow, Select, Skeleton, Switch } from "./ui.tsx";
 import { record, undoable } from "./undo.ts";
 import { safeHref } from "./links.ts";
-import { STATUS_LABEL, type WorkStatus } from "./worklist.ts";
+import { STATUS_LABEL, workBack, type WorkStatus } from "./worklist.ts";
 import { WORK_EVENT, type WorkEvent } from "./WorkList.tsx";
 import { parseNumber } from "./textin.ts";
 import { escUsed } from "./typing.ts";
@@ -1502,7 +1502,7 @@ function WorkView({ task, autoAdd }: { task: Task; autoAdd?: boolean }) {
                         onClick={() => {
                           record(
                             tr("Removed “{title}”", { title: w.title.slice(0, 40) }),
-                            () => api.setWork(task.id, { title: w.title, status: w.status, note: w.note, url: w.url }),
+                            () => api.setWork(task.id, workBack(w)),
                           );
                           void api.setWork(task.id, { id: w.id, remove: true }).catch((e: Error) => flash(e.message));
                         }}

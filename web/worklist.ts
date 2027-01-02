@@ -86,6 +86,9 @@ export function applyWork(list: WorkItem[], body: Record<string, unknown>, now =
   return { list: trimDone(next), item };
 }
 
+/** What puts a removed item back (Undo): all a person or the Bot wrote on it, also who asked. */
+export const workBack = ({ title, status, note, from, url }: WorkItem) => ({ title, status, note, from, url });
+
 /** Keeps the newest DONE_KEEP done items. */
 export function trimDone(list: WorkItem[]): WorkItem[] {
   const done = list.filter((w) => w.status === 'done').sort((a, b) => (b.doneAt ?? b.updatedAt) - (a.doneAt ?? a.updatedAt));
