@@ -1,0 +1,5 @@
+/* While an image loads its place shimmers (Chat.tsx useImgLoading); a preview has no height of its own until then. */
+button.media-tile { position: relative; }
+.media-loading { position: absolute; inset: 0; height: 100%; border-radius: 0; pointer-events: none; }
+.media-thumb:has(> .media-loading) { min-width: min(100%, 240px); min-height: 180px; }
+:is(.media-thumb, .media-tile):has(> .media-loading) img { opacity: 0; }
