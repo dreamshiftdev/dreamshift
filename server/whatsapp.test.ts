@@ -331,6 +331,31 @@ test('a round video message is read like a video (#9172)', async () => {
   }
 });
 
+test('with no number left to write to, WhatsApp is not live (#8162)', async () => {
+  const person = { person: 'ivy', actor: { kind: 'person', person: 'ivy' } } as const;
+  wa.setAllow(person, ['+1 555 0100']);
+  const fake = fakeBaileys('15550188');
+  wa.setBaileysForTest(fake.mock as never);
+  try {
+    const linking = wa.link('ivy');
+    await until('the socket listens', () => fake.handlers['connection.update']);
+    fake.handlers['connection.update']({ qr: 'qr-data' });
+    await linking;
+    fake.handlers['connection.update']({ connection: 'open' });
+    await ch.sendText('ivy', 'The deploy failed');
+    assert.deepEqual(fake.sent, ['The deploy failed']);
+    wa.setAllow(person, []);
+    assert.equal((await wa.status('ivy')).state, 'connected');
+    assert.equal(ch.chatLive('ivy'), false, 'so push.ts sends the notification');
+    await assert.rejects(ch.sendText('ivy', 'The deploy failed again'), /No messenger is connected/);
+    wa.setAllow(person, ['+1 555 0100']);
+    assert.equal(ch.chatLive('ivy'), true);
+  } finally {
+    await wa.unlink('ivy');
+    wa.setBaileysForTest(null);
+  }
+});
+
 test('while linking, the status has the code as text and, for older apps, as a QR image', async () => {
   const fake = fakeBaileys('15550199');
   wa.setBaileysForTest(fake.mock as never);

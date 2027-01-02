@@ -312,8 +312,8 @@ function ownNumber(person: string | null, sock?: Socket | null): string | null {
   }
 }
 
-/** Whether the person's WhatsApp link is up (their chat's messages reach them there). */
-export const whatsappLive = (person: string | null) => conns.get(keyOf(readConfig(person).line ?? person))?.state === 'connected';
+/** Whether the person's WhatsApp link is up with a number to write to (their chat's messages reach them there). */
+export const whatsappLive = (person: string | null) => !!target(person);
 
 export async function status(person: string | null): Promise<WaStatus> {
   const c = conns.get(keyOf(person));
