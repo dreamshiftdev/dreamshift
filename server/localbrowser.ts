@@ -369,16 +369,17 @@ addEventListener("message",function(e){
 })();</script>`;
 }
 
+/** The opening of a whole page, as web/widget.ts and server/pagesd.ts read it: comments, <!doctype html>,
+ *  <html …>, <head …>, each optional (an attribute may hold a quoted ">"). A <head> in a comment, a script or
+ *  a custom element never counts. */
+const PROLOGUE = /^\s*(?:<!--[\s\S]*?-->\s*)*(?:<!doctype\s+html[^>]*>\s*(?:<!--[\s\S]*?-->\s*)*)?(?:<html(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>\s*(?:<!--[\s\S]*?-->\s*)*)?(<head(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>)?/i;
+
 /** Puts the shim first into an HTML page (before the page's own scripts), whatever shape its head has. */
 export function withShim(html: string, shim: string): string {
-  // [^<>]: a page full of '<head' without a closing '>' stays linear (each try stops at the next '<').
-  const m = /<head\b[^<>]*>/i.exec(html);
-  if (m) return html.slice(0, m.index + m[0].length) + shim + html.slice(m.index + m[0].length);
-  const h = /<html\b[^<>]*>/i.exec(html);
-  if (h) return html.slice(0, h.index + h[0].length) + shim + html.slice(h.index + h[0].length);
-  const d = /<!doctype\b[^<>]*>/i.exec(html);
-  if (d) return html.slice(0, d.index + d[0].length) + shim + html.slice(d.index + d[0].length);
-  return shim + html;
+  // Only the page's opening tags count, not a <head> in a comment, a script or a custom element (#9350).
+  const m = PROLOGUE.exec(html)!;
+  const at = m[0].length;
+  return html.slice(0, at) + shim + html.slice(at);
 }
 
 const PAGE_CSS = `body{font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;color:#1d1d1f;max-width:860px;margin:32px auto;padding:0 24px}
