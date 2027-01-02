@@ -332,6 +332,18 @@ test('times and dates', () => {
   assert.equal(parseWhen('', NOW), null);
 });
 
+test('every Unicode decimal digit reads as its ASCII digit', () => {
+  // One Persian and one Arabic-Indic example, as the maintainer asked; the helper covers every \p{Nd} digit.
+  assert.equal(parseWhen('\u06f1\u06f7:\u06f3\u06f0', NOW), parseWhen('17:30', NOW));
+  assert.equal(parseWhen('in \u0661\u0665 minutes', NOW), NOW + 15 * 60_000);
+  assert.deepEqual(suggestWhen('\u06f1\u06f7:\u06f3\u06f0', NOW), suggestWhen('17:30', NOW));
+  assert.deepEqual(suggestWhen('in \u0661\u0665 minutes', NOW), suggestWhen('in 15 minutes', NOW));
+  // Full-width digits already read through plainInput (textin.ts, #8343) and keep reading the same.
+  assert.equal(parseWhen('\uff11\uff17:\uff13\uff10', NOW), parseWhen('17:30', NOW));
+  // Invalid times stay invalid, in these digits too.
+  assert.equal(parseWhen('tomorrow \u0662\u0665:00', NOW), null);
+});
+
 test('a duration, a calendar date with a clock, and a selected hour keep their meaning', () => {
   const beforeSpring = Date.parse('2027-03-27T22:30:00Z'); // 23:30 in Berlin
   const berlin = { timeZone: 'Europe/Berlin' };

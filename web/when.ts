@@ -1,4 +1,4 @@
-import { NUMBERS, NUMBER_WORDS, REL_UNITS, readReminder, resolveReminder, type ReminderContext } from './reminder-phrase.ts';
+import { NUMBERS, NUMBER_WORDS, REL_UNITS, asciiDigits, readReminder, resolveReminder, type ReminderContext } from './reminder-phrase.ts';
 import { plainInput } from './textin.ts';
 import { dateText } from './dayyear.ts';
 
@@ -112,7 +112,7 @@ const relStart = new RegExp(String.raw`^(?:in )?(\d+(?:[.,]\d+)?|${NUMBER_WORDS}
  *  label is in the app's language (`tr`, `locale`: web/i18n.ts useT and uiLocale), and the typed words match the
  *  English phrase or that label ("morgen fr" finds "Morgen früh"). Without them the rows are English. */
 export function suggestWhen(text: string, nowMs = Date.now(), max = 8, tr: Tr = plain, locale?: string): Suggestion[] {
-  const s = plainInput(text).trim().toLowerCase().replace(/\s+/g, ' ');
+  const s = asciiDigits(plainInput(text).trim().toLowerCase().replace(/\s+/g, ' '));
   if (!s) return [];
   const now = new Date(nowMs);
   const out: Suggestion[] = [];

@@ -3,6 +3,22 @@ import { plainInput } from './textin.ts';
 
 const DAY = 86_400_000;
 
+/** Every Unicode decimal digit (Arabic-Indic, Persian, Devanagari and the rest, `\p{Nd}`) names the ASCII digit
+ * with the same value: "١٧:٣٠" and "۱۷:۳۰" read as 17:30. The value is the offset from the zero of its own block
+ * of ten, found by walking back while the digits still decrease by one. */
+export const asciiDigits = (s: string) =>
+  s.replace(/\p{Nd}/gu, (ch) => {
+    let value = 0;
+    let prev = ch.codePointAt(0)!;
+    for (;;) {
+      const before = String.fromCodePoint(prev - 1);
+      if (!/\p{Nd}/u.test(before)) break;
+      value += 1;
+      prev -= 1;
+    }
+    return String(value % 10);
+  });
+
 const WEEKDAYS: [RegExp, number][] = [
   [/^(sun(day)?|so(nntag)?)$/, 0],
   [/^(mon(day)?|mo(ntag)?)$/, 1],
@@ -202,8 +218,9 @@ function hourAfterPart(clock: NonNullable<ReturnType<typeof readClock>>, partHou
 
 /** Recognize the words without consulting today's date, the system clock or a time zone. */
 export function readReminder(text: string): Reminder | null {
-  // "＋２ｈ", "９：３０", "１７．３０" from a Chinese or Japanese keyboard read like their ASCII form (textin.ts).
-  let s = plainInput(text).trim();
+  // "＋２ｈ", "９：３０", "１７．３０" from a Chinese or Japanese keyboard read like their ASCII form (textin.ts),
+  // and every other Unicode decimal digit ("١٧:٣٠", "۱۷:۳۰", Devanagari and the rest) reads as its ASCII digit.
+  let s = asciiDigits(plainInput(text).trim());
   if (!s) return null;
   if (s.startsWith('+')) {
     const plus = s.match(/^\+\s*(\d+(?:\.\d+)?)\s*(m|min|h|d|w)$/i);
