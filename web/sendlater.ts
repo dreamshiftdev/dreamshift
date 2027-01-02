@@ -289,12 +289,18 @@ export function givenBackText(back: string, now: string): string {
  * more after the send settles. A lost response can still mean the service queued the mail, so only a definite
  * rejection of the send lets us skip that second cancel.
  */
-export async function cancelInFlight(cancel: () => Promise<unknown>, pending: Promise<unknown>): Promise<void> {
+export async function cancelInFlight(
+  cancel: () => Promise<unknown>,
+  pending: Promise<unknown>,
+  attempt?: { scope?: string; key: string },
+): Promise<void> {
   try {
     await cancel();
-    return;
-  } catch {}
-  const mayBeQueued = await pending.then(() => true, isNetworkError);
-  if (!mayBeQueued) return;
-  await cancel();
+  } catch {
+    const mayBeQueued = await pending.then(() => true, isNetworkError);
+    if (!mayBeQueued) return;
+    await cancel();
+  }
+  // A lost POST response keeps the retry key. After a confirmed Undo it points to a cancelled send.
+  if (attempt?.scope) endAttempt(attempt.scope, attempt.key);
 }

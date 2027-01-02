@@ -78,7 +78,7 @@ const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math
 
 /** What the compose looked like at Send (the page's own state), so Undo puts it back exactly. */
 export type Snapshot = ReplySnapshot | MailDraft;
-type SnapEntry = { item?: OutItem; snap?: Snapshot; kind: OutKind; thread?: string; source?: string; body: OutBody };
+type SnapEntry = { item?: OutItem; scope?: string; snap?: Snapshot; kind: OutKind; thread?: string; source?: string; body: OutBody };
 const snaps = new Map<string, SnapEntry>();
 /** POST /api/inbox/outbox requests still in flight, keyed by the send's idempotency key. */
 const inflight = new Map<string, Promise<unknown>>();
@@ -125,7 +125,7 @@ async function undoHeld(id: string) {
   const pending = inflight.get(id);
   if (pending) {
     cancelledEarly.add(id);
-    await cancelInFlight(() => api.inboxOutCancel(id), pending);
+    await cancelInFlight(() => api.inboxOutCancel(id), pending, { scope: entry?.scope, key: id });
     if (entry) giveBackEntry(entry);
     loadOutbox();
     return;
@@ -150,7 +150,7 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
     ...(o.remind ? { remind: o.remind } : {}),
   };
   const key = o.key ?? (o.scope ? attemptKey(o.scope, request) : newKey());
-  const entry: SnapEntry = { snap: o.snapshot, kind: o.kind, thread: o.thread, source: o.source, body: o.body };
+  const entry: SnapEntry = { snap: o.snapshot, scope: o.scope, kind: o.kind, thread: o.thread, source: o.source, body: o.body };
   snaps.set(key, entry);
   let step: UndoStep | null = null;
   if (!o.sendAt) {
