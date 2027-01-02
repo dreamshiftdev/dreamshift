@@ -359,6 +359,19 @@ export function sideChatNote(main: { id: string; title: string }, conversation: 
   return `[Dreamshift: this is a side chat of the chat “${main.title}” (${main.id}), in the same folder. ${conv ? `The main chat so far, for context (oldest first, long parts cut):\n${conv}\n\nFor more of it, or what came later, read it with the Dreamshift API (api GET /api/tasks/${main.id}/events).` : `Its chat has the background: read it with the Dreamshift API (api GET /api/tasks/${main.id}/events) when you need it.`} Do only this side chat's part; other side chats and the main chat may work in the same checkout at the same time.]`;
 }
 
+/** The notes about a chat that moved (sidemove.ts), one line each, told with the reader's next turn. They start with the
+ *  moved chat's id, so a newer move replaces a note that was not read yet. */
+export const movedNote = (id: string) => `[Dreamshift, chat ${id} moved:`;
+/** To the chat that became a side chat: where it is now and how it reads its main chat. Its own work goes on. */
+export const madeSideChatNote = (main: { id: string; title: string; cwd: string }, t: { cwd: string }) =>
+  `this chat is now a side chat of the chat “${main.title}” (${main.id}): it shows as a tab beside that chat. Your conversation, folder${t.cwd === main.cwd ? '' : ` (${t.cwd}; the main chat works in ${main.cwd})`} and work stay as they are; go on as before. For the main chat's background read it with the Dreamshift API (api GET /api/tasks/${main.id}/events) when you need it.`;
+/** To a side chat that became a normal chat. */
+export const normalChatNote = (was: { id: string; title: string }) => `this chat is no longer a side chat of “${was.title}” (${was.id}): it is a chat of its own in the list now. Your conversation, folder and work stay as they are; go on as before.`;
+/** To the main chat that got one. */
+export const sideChatAddedNote = (t: { id: string; title: string }) => `the chat “${t.title}” (${t.id}) is now a side chat of this chat. Its agent goes on with its own work; read it with the Dreamshift API (api GET /api/tasks/${t.id}/events) when you need it.`;
+/** To the main chat it left. */
+export const sideChatLeftNote = (t: { id: string; title: string }) => `the chat “${t.title}” (${t.id}) is no longer a side chat of this chat.`;
+
 /** The first message of a task that does a to-do from the person's list (`POST /api/tasks` with `todo`): what it is,
  *  where it came from and how to tick it when done. `tick`: the api call that ticks it. */
 /** A finished blocker of a to-do (issues.ts `doneBlockers`). */

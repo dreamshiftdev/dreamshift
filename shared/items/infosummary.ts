@@ -36,6 +36,8 @@ export function infoSummary(kind: string, text: string, opts: { act?: string; la
     if (opts.act === 'page' || opts.act === 'widget' || opts.act === 'overlap') return undefined;
     if (full.startsWith('Automatic: moved up to ')) return 'Model upgraded';
     if (full.startsWith('Automatic: ')) return 'Model selected automatically';
+    // A chat put under another one or made a normal chat again (server/sidemove.ts) shares the split's icon, not its words.
+    if (opts.act === 'split' && /^(?:Side chat (?:moved away|made a normal chat|added)|Made a (?:side|normal) chat)/.test(full)) return 'Chat moved';
     const act = opts.act as keyof typeof activityLabels | undefined;
     if (act && Object.hasOwn(activityLabels, act)) return activityLabels[act];
     return needsSummary(full) ? 'Chat activity' : undefined;

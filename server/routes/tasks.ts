@@ -35,6 +35,7 @@ import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard, stackTextAsks } from '../cardqaflow.ts';
 import { SKIP, waiting } from '../stack.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify, type MacState } from '../macchannel.ts';
+import { moveSide } from '../sidemove.ts';
 import { addEvent, copyEvents, createTask, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, closeOpenDone, reopenCards, reopenDone, bringBackSideChats, leaveArchiveByUndo, undoWith, updateTask, deleteTask, wasAtWork, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
@@ -377,6 +378,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'read';
     case 'side': // a side chat: a new session in the task, like a message into it
       return 'reply';
+    case 'side-of': // under another chat or back to a normal chat: how its owner orders their chats
+      return 'rename';
     case 'priority': // how the task reaches its person (pinned, pop-up, push): like a reminder
       return 'remind';
     case 'traits': // the model's options (reasoning, speed, …): like a model change
@@ -1829,6 +1832,16 @@ export function register(router: Router) {
           if (byOf(ctx, task.id).foreign) return json(res, 403, { error: 'Only the person or this chat\'s own agent opens a side chat here.' });
           const r = await openSideChat(ctx, task, { title: typeof body.title === 'string' ? body.title : undefined, brief: typeof body.brief === 'string' ? body.brief : undefined });
           return 'error' in r ? json(res, 400, r) : json(res, 200, { ok: true, ...r, task: getTask(r.newTaskId) });
+        }
+        if (action === 'side-of') {
+          // Under another chat as a side chat, or back to a normal chat (`main: null`): only where the chat shows changes
+          // (sidemove.ts), so an agent of the same person may do it when asked, like rename.
+          const { main } = body;
+          if (main !== null && typeof main !== 'string') return json(res, 400, { error: 'main: the id of the chat to put it under, or null for a normal chat.' });
+          const to = main === null ? null : getTask(main);
+          if (to === undefined || (to && !can(ctx, to, 'read'))) return json(res, 404, { error: 'No such chat' });
+          const r = moveSide(ctx, task, to);
+          return 'error' in r ? json(res, 400, r) : json(res, 200, { ok: true, ...r });
         }
         if (action === 'pin') {
           // Pinned on or off for the person who asks (web/pins.ts): a Pinned group on top of their sidebar, like Claude
