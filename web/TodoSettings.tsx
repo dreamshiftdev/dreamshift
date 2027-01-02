@@ -22,7 +22,7 @@ import { agoText } from "./ago.ts";
 import { isMultiplayer } from "./team.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { useT, plural } from "./i18n.ts";
-import { csvText } from "./csvtext.ts";
+import { csvPreview } from "./csvpreview.ts";
 import { renameKeys } from "./typing.ts";
 import "./css/todo-settings.css";
 
@@ -505,25 +505,30 @@ const FIELD_NAMES: [string, string][] = [
 
 function CsvImport({ onDone, flash }: { onDone: () => void; flash: Flash }) {
   const tr = useT();
-  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
-  const [preview, setPreview] = useState<CsvPreview | null>(null);
+  const selection = useRef(0);
+  const [file, setFile] = useState<{ name: string; text?: string; preview?: CsvPreview } | null>(null);
+  const preview = file?.preview;
   const [busy, setBusy] = useState(false);
-  const pick = (f: File | undefined) => {
-    if (!f) return;
+  const pick = async (f: File | undefined) => {
+    if (!f || busy) return;
+    const id = ++selection.current;
+    setFile(null);
     if (f.size > 8 * 1024 * 1024) return flash(tr("The file is larger than 8 MB."));
-    // Not f.text(): that is always UTF-8, and Excel on Windows saves a CSV in Windows-1252 (csvtext.ts).
-    f.arrayBuffer().then((buf) => {
-      const text = csvText(new Uint8Array(buf));
-      setFile({ name: f.name, text });
-      setPreview(null);
-      api.previewCsv(text, f.name).then(setPreview, (e: Error) => (setFile(null), flash(e.message)));
-    });
+    const current = () => id === selection.current;
+    setFile({ name: f.name });
+    try {
+      await csvPreview(f, api.previewCsv, current, setFile);
+    } catch (e) {
+      if (!current()) return;
+      setFile(null);
+      flash((e as Error).message);
+    }
   };
   const run = () => {
-    if (!file) return;
+    if (file?.text === undefined) return;
     setBusy(true);
     api.importCsv(file.text, file.name).then(
-      (r) => (setBusy(false), setFile(null), setPreview(null), flash(importText(tr, file.name, r)), onDone()),
+      (r) => (setBusy(false), setFile(null), flash(importText(tr, file.name, r)), onDone()),
       (e: Error) => (setBusy(false), flash(e.message)),
     );
   };
@@ -532,7 +537,7 @@ function CsvImport({ onDone, flash }: { onDone: () => void; flash: Flash }) {
       <SetGroup foot={tr("An export of Jira, Asana, Trello, ClickUp, Notion, Linear or any table with a title column. Dreamshift finds the columns itself and shows them first.")}>
         <SetRow label={file ? file.name : tr("CSV file")} status={preview ? plural("{open} open of 1 row, into {groups}.", "{open} open of {rows} rows, into {groups}.", preview.rows, { open: preview.open, rows: preview.rows, groups: preview.groups.join(", ") || "—" }) : file ? tr("Reading the file…") : undefined}>
           <label className="tds-file">
-            <input type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ""))} />
+            <input type="file" disabled={busy} accept=".csv,.tsv,text/csv,text/tab-separated-values" onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ""))} />
             <span>{file ? tr("Other file") : tr("Choose a CSV file")}</span>
           </label>
         </SetRow>
