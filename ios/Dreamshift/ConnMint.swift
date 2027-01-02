@@ -203,11 +203,14 @@ enum ConnMint {
         held.moved = true
     }
 
-    private static func formEncode(_ pairs: [(String, String)]) -> Data {
+    private static func percentEncode(_ s: String) -> String {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
-        let enc = { (s: String) in s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s }
-        return Data(pairs.map { "\(enc($0.0))=\(enc($0.1))" }.joined(separator: "&").utf8)
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+    }
+
+    private static func formEncode(_ pairs: [(String, String)]) -> Data {
+        Data(pairs.map { "\(percentEncode($0.0))=\(percentEncode($0.1))" }.joined(separator: "&").utf8)
     }
 
     /// Refreshes at the provider; a static sign-in hands over its token as it is.
@@ -229,9 +232,17 @@ enum ConnMint {
         var pairs: [(String, String)] = [
             ("grant_type", "refresh_token"),
             ("refresh_token", oldRt),
-            ("client_id", mint["clientId"] as? String ?? ""),
         ]
-        if let cs = mint["clientSecret"] as? String, !cs.isEmpty { pairs.append(("client_secret", cs)) }
+        let clientId = mint["clientId"] as? String ?? ""
+        let secret = nonEmpty(mint["clientSecret"])
+        // `tokenAuth: "basic"`: the provider takes the client secret only as HTTP Basic (electron/connmint.cjs `refresh`).
+        var authorization: String?
+        if let secret, mint["tokenAuth"] as? String == "basic" {
+            authorization = "Basic " + Data("\(percentEncode(clientId)):\(percentEncode(secret))".utf8).base64EncodedString()
+        } else {
+            pairs.append(("client_id", clientId))
+            if let secret { pairs.append(("client_secret", secret)) }
+        }
         if let sc = mint["scope"] as? String, !sc.isEmpty { pairs.append(("scope", sc)) }
         if let res = mint["resource"] as? String, !res.isEmpty { pairs.append(("resource", res)) }
 
@@ -240,6 +251,7 @@ enum ConnMint {
         req.timeoutInterval = 20
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let authorization { req.setValue(authorization, forHTTPHeaderField: "Authorization") }
         req.httpBody = formEncode(pairs)
 
         // A provider's own blip (a 5xx, `internal_failure`, no answer) is tried again first (TokenRetry).

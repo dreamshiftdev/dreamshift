@@ -351,7 +351,7 @@ export function mintOf(c, bundle, { secret = () => null, dir = CONFIG_DIR } = {}
   if (l && typeof l === 'object') {
     const own = c?.oauthClient?.id && c.oauthClient.secret ? fill(c.oauthClient.secret, n => secret(n) ?? '') || undefined : undefined
     if (l.refreshToken && l.clientId && l.tokenEndpoint) {
-      return { kind: 'oauth', tokenUrl: l.tokenEndpoint, clientId: l.clientId, ...(own ?? l.clientSecret ? { clientSecret: own ?? l.clientSecret } : {}), refreshToken: l.refreshToken, ...(l.resource ? { resource: l.resource } : {}) }
+      return { kind: 'oauth', tokenUrl: l.tokenEndpoint, clientId: l.clientId, ...(own ?? l.clientSecret ? { clientSecret: own ?? l.clientSecret } : {}), ...(l.tokenAuth ? { tokenAuth: l.tokenAuth } : {}), refreshToken: l.refreshToken, ...(l.resource ? { resource: l.resource } : {}) }
     }
     // No refresh token (a provider whose tokens do not expire, Notion, Slack without rotation): the token itself.
     if (l.accessToken && !l.refreshToken) return { kind: 'static', accessToken: l.accessToken, ...(l.expiresAt ? { expiresAt: l.expiresAt } : {}) }
