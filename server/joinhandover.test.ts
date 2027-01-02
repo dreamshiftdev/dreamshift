@@ -164,15 +164,25 @@ test('only the person\'s own app moves a setup: agents get 403, a broken bundle 
   assert.equal((await callApi(ctx('admin'), 'GET', '/api/join-handover/bundle')).status, 404);
 });
 
-test('a server set up before keeps its own name and tour; the chat still moves', async () => {
+test('a server set up before keeps its own name, settings and tour; the chat still moves', async () => {
   const r = await callApi(ctx('kim'), 'POST', '/api/onboarding', { action: 'finish', then: 'none' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
+  saveSettings({ language: 'de', voice: false, bots: false, onlyMine: true, routeMode: 'quality' }, 'kim');
   const before = getSettings('kim').onboardedAt;
   assert.notEqual(before, null);
-  const m = await callApi(ctx('kim'), 'POST', '/api/join-handover', { bundle: bundle({ id: 'move-kim-0001', name: 'Someone' }) });
+  const m = await callApi(ctx('kim'), 'POST', '/api/join-handover', {
+    bundle: bundle({ id: 'move-kim-0001', name: 'Someone', settings: { language: 'en', voice: true, bots: true, onlyMine: false, routeMode: 'balanced' } }),
+  });
   assert.equal(m.status, 200, JSON.stringify(m.body));
   assert.equal(nameIn('kim').name, 'Kimberly');
-  assert.equal(getSettings('kim').onboardedAt, before);
+  const s = getSettings('kim');
+  assert.equal(s.language, 'de');
+  assert.equal(s.voice, false);
+  assert.equal(s.bots, false);
+  assert.equal(s.onlyMine, true);
+  assert.equal(s.routeMode, 'quality');
+  assert.equal(s.onboardedAt, before);
+  assert.ok(!(m.body as { moved: string[] }).moved.includes('your settings'));
   assert.ok((m.body as { task: string }).task);
 });
 
