@@ -364,27 +364,32 @@ test('syncSlack: an evening mention west of UTC is found (Slack reads after: in 
   assert.equal(r.cursor, mention.ts)
 })
 
-test('syncSlack: an own reply in a DM sub-thread refreshes the DM without creating a duplicate sub-thread', async () => {
+test('syncSlack: replies from either side in a DM sub-thread refresh the DM without creating a duplicate sub-thread', async () => {
   const root = { ts: '1796690000.1', user: 'U1', text: 'can you check?', reply_count: 1 }
-  const reply = { ts: '1796690050.1', user: 'ME', channel: { id: 'D1', is_im: true }, text: 'on it', thread_ts: root.ts, permalink: `https://x.slack.com/archives/D1/p17966900501?thread_ts=${root.ts}&cid=D1` }
-  const fetcher = async url => {
+  const ownReply = { ts: '1796690050.1', user: 'ME', channel: { id: 'D1', is_im: true }, text: 'on it', thread_ts: root.ts, permalink: `https://x.slack.com/archives/D1/p17966900501?thread_ts=${root.ts}&cid=D1` }
+  const otherReply = { ts: '1796690080.1', user: 'U1', channel: { id: 'D1', is_im: true }, text: 'thanks, one more detail', thread_ts: root.ts, permalink: `https://x.slack.com/archives/D1/p17966900801?thread_ts=${root.ts}&cid=D1` }
+  const makeFetcher = (match, replies) => async url => {
     const m = new URL(url).pathname.slice('/api/'.length)
     const answers = {
       'auth.test': { user_id: 'ME', team_id: 'T-dm-sub', url: 'https://x.slack.com/' },
-      'search.messages': { messages: { matches: [reply], paging: { pages: 1 } } },
+      'search.messages': { messages: { matches: [match], paging: { pages: 1 } } },
       'conversations.history': { messages: [root] },
-      'conversations.replies': { messages: [root, reply] },
+      'conversations.replies': { messages: replies },
       'users.info': { user: { real_name: 'Jane Weber' } },
     }
     return new Response(JSON.stringify({ ok: true, ...answers[m] }), { status: 200 })
   }
   const c = { env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } }
-  const r = await s.syncSlack({ cursor: '1796690000.1', known: ['D1'] }, c, { fetcher, now: 1796690100_000 })
+  const r = await s.syncSlack({ cursor: '1796690000.1', known: ['D1'] }, c, { fetcher: makeFetcher(ownReply, [root, ownReply]), now: 1796690100_000 })
   assert.deepEqual(r.threads.map(t => t.ext), ['D1'])
-  assert.deepEqual(r.threads[0].messages.map(m => [m.id, m.fromMe, m.reply ?? null]), [[root.ts, false, null], [reply.ts, true, root.ts]])
-  assert.equal(r.cursor, reply.ts)
+  assert.deepEqual(r.threads[0].messages.map(m => [m.id, m.fromMe, m.reply ?? null]), [[root.ts, false, null], [ownReply.ts, true, root.ts]])
+  assert.equal(r.cursor, ownReply.ts)
+  // The other participant's next reply in that same DM sub-thread also refreshes D1 without spawning a duplicate.
+  const follow = await s.syncSlack({ cursor: '1796690050.1', known: ['D1'] }, c, { fetcher: makeFetcher(otherReply, [root, ownReply, otherReply]), now: 1796690100_000 })
+  assert.deepEqual(follow.threads.map(t => t.ext), ['D1'])
+  assert.deepEqual(follow.threads[0].messages.map(m => [m.id, m.fromMe, m.reply ?? null]), [[root.ts, false, null], [ownReply.ts, true, root.ts], [otherReply.ts, false, root.ts]])
   // When the sub-thread itself is already a known conversation, both still refresh.
-  const both = await s.syncSlack({ cursor: '1796690000.1', known: ['D1', `D1:${root.ts}`] }, c, { fetcher, now: 1796690100_000 })
+  const both = await s.syncSlack({ cursor: '1796690000.1', known: ['D1', `D1:${root.ts}`] }, c, { fetcher: makeFetcher(ownReply, [root, ownReply]), now: 1796690100_000 })
   assert.deepEqual(both.threads.map(t => t.ext).sort(), ['D1', `D1:${root.ts}`])
 })
 
@@ -599,6 +604,19 @@ test('slackThread: the subject of a thread cut at 80 keeps a whole emoji', async
   const cv = { ext: 'C1:1.0', channel: { id: 'C1', name: 'general' }, thread: '1.0', permalink: '' }
   const msgs = [{ ts: '1.0', user: 'U1', text: `${'a'.repeat(79)}📅tail` }, { ts: '2.0', user: 'U1', text: 'a reply' }]
   assert.equal(slackThread(cv, msgs, 'ME', { U1: 'Ann' }).subject, `#general: ${'a'.repeat(79)}`)
+})
+
+test('slackThread: DM subject uses channel.user when all messages are from me, and falls back to DM', async () => {
+  const { slackThread } = await import('../lib/inboxsync.mjs')
+  const ownMsg = [{ ts: '1.0', user: 'ME', text: 'Quick check' }]
+  assert.equal(
+    slackThread({ ext: 'D1', channel: { id: 'D1', is_im: true, user: 'U1' } }, ownMsg, 'ME', { ME: 'Tim', U1: 'Alice' }).subject,
+    'Alice (DM)',
+  )
+  assert.equal(
+    slackThread({ ext: 'D1', channel: { id: 'D1', is_im: true } }, ownMsg, 'ME', { ME: 'Tim' }).subject,
+    'DM',
+  )
 })
 
 test('gmailReply: reply all to the newest message from someone else, never to me, same thread headers, exact text', () => {
