@@ -41,6 +41,13 @@ test('lets ordinary calls through', () => {
   assert.deepEqual(check({ tool_name: 'mcp__linear__save_issue', tool_input: { body: `Generated with ${CLAUDE} Code` } }), [])
 })
 
+test('a file in an ai/ folder is not a branch name', () => {
+  for (const cmd of ['git add ai/model.py && git commit -m "Tune the model"', 'git commit -m "Tune the model" -- ai/model.py', 'git checkout -- ai/prompts.md'])
+    assert.deepEqual(check(bash(cmd)), [], cmd)
+  assert.deepEqual(check({ tool_name: 'mcp__github__create_or_update_file', tool_input: { path: 'ai/model.py', content: 'x = 1', message: 'Tune the model', branch: 'main' } }), [])
+  assert.ok(check(bash('git add ai/model.py && git checkout -b ai/tune-model')).length)
+})
+
 test('reads the message file of git commit -F', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ckhook-'))
   fs.writeFileSync(path.join(dir, 'msg.txt'), `Fix\n\nCo-Authored-By: ${CLAUDE} <noreply@anthropic.com>\n`)
