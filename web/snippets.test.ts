@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addRecipients, cleanSnippet, fillSnippet, firstNameOf, fullNameOf, insertAt, matchSnippets, nextField, snippetTrigger, varsFor, varsIn } from "./snippets.ts";
+import { addRecipients, cleanSnippet, fillSnippet, firstNameOf, fullNameOf, insertAt, matchSnippets, nextField, snippetAfterSave, snippetTrigger, toEdit, varsFor, varsIn } from "./snippets.ts";
+
+test("saving a snippet closes only the submitted draft", () => {
+  const a = toEdit({ id: "a", body: "First" });
+  const b = toEdit({ id: "b", body: "Second draft" });
+  assert.equal(snippetAfterSave(b, a, "a"), b);
+  const changed = { ...a, body: "Still typing" };
+  assert.equal(snippetAfterSave(changed, a, "a"), changed);
+  assert.equal(snippetAfterSave(a, a, "a"), null);
+  assert.equal(snippetAfterSave(null, a, "a"), null);
+});
+
+test("only further edits of the same new snippet inherit its saved id", () => {
+  const draft = toEdit({ body: "First" });
+  const changed = { ...draft, body: "First and second" };
+  assert.deepEqual(snippetAfterSave(changed, draft, "a"), { ...changed, id: "a" });
+  const next = toEdit();
+  assert.equal(snippetAfterSave(next, draft, "a"), next);
+});
 
 test("firstNameOf / fullNameOf: from how a mail names a person", () => {
   assert.equal(firstNameOf("Jane Doe <jane@example.com>"), "Jane");

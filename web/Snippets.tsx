@@ -16,7 +16,7 @@ import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { Page } from "./Page.tsx";
 import { ownEnter } from "./typing.ts";
-import { fillSnippet, fillText, insertAt, matchSnippets, nextField, snippetTrigger, varsFor, varsIn, type Snippet } from "./snippets.ts";
+import { fillSnippet, fillText, insertAt, matchSnippets, nextField, snippetAfterSave, snippetTrigger, toEdit, varsFor, varsIn, type Snippet, type SnippetEdit as Edit } from "./snippets.ts";
 
 // ---- The person's snippets, read once and again after each change ----
 
@@ -368,9 +368,6 @@ export function SaveSnippet({ initial, onClose }: { initial: Partial<Snippet>; o
 
 // ---- The Snippets page (#/inbox/snippets) ----
 
-type Edit = { id?: string; name: string; body: string; subject: string; to: string; cc: string; bcc: string };
-const toEdit = (s?: Partial<Snippet>): Edit => ({ id: s?.id, name: s?.name ?? "", body: s?.body ?? "", subject: s?.subject ?? "", to: s?.to ?? "", cc: s?.cc ?? "", bcc: s?.bcc ?? "" });
-
 export function SnippetsPage({ onBack, flash }: { onBack: () => void; flash: (m: string, o?: { undo?: boolean }) => void }) {
   const tr = useT();
   const { list, loaded } = useSnippets();
@@ -403,7 +400,7 @@ export function SnippetsPage({ onBack, flash }: { onBack: () => void; flash: (m:
     api.saveSnippet({ ...(edit.id ? { id: edit.id } : {}), name: edit.name, body: edit.body, subject: edit.subject, to: edit.to, cc: edit.cc, bcc: edit.bcc }).then(
       (r) => {
         setBusy(false);
-        setEdit(null);
+        setEdit((current) => snippetAfterSave(current, edit, r.snippet.id));
         void reloadSnippets();
         flash(edit.id ? tr("Saved the snippet {name}", { name: r.snippet.name }) : tr("Made the snippet {name}", { name: r.snippet.name }), { undo: true });
       },

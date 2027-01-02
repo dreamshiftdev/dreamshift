@@ -19,6 +19,20 @@ export type Snippet = {
   at: number;
 };
 
+/** Opening the editor starts a session. Typing makes a new object but keeps its session. */
+export function toEdit(s?: Partial<Snippet>) {
+  return { session: Symbol(), id: s?.id, name: s?.name ?? "", body: s?.body ?? "", subject: s?.subject ?? "", to: s?.to ?? "", cc: s?.cc ?? "", bcc: s?.bcc ?? "" };
+}
+
+export type SnippetEdit = ReturnType<typeof toEdit>;
+
+export function snippetAfterSave(current: SnippetEdit | null, submitted: SnippetEdit, id: string): SnippetEdit | null {
+  if (current === submitted) return null;
+  // Keep typing through the first save without creating a second snippet on the next save.
+  if (!submitted.id && current?.session === submitted.session) return { ...current, id };
+  return current;
+}
+
 export const MAX_SNIPPETS = 500;
 export const LIMITS = { name: 80, body: 20_000, subject: 300, rcpt: 2_000 } as const;
 
