@@ -774,20 +774,35 @@ function newId(): string {
 // after the task moved on to a new session). Newest last, at most 20 000.
 const OWN_SESSIONS = path.join(DATA_DIR, 'own-sessions.json');
 let ownSessions: string[] | null = null;
-export function ownSessionIds(): Set<string> {
-  if (!ownSessions) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(OWN_SESSIONS, 'utf8'));
-      ownSessions = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
-    } catch {
-      ownSessions = [];
-    }
+// Ids saved while the file could not be read: added once it reads again.
+let ownPending: string[] = [];
+function loadOwnSessions(): string[] | null {
+  if (ownSessions) return ownSessions;
+  let list: string[];
+  try {
+    const raw = JSON.parse(fs.readFileSync(OWN_SESSIONS, 'utf8'));
+    list = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
+  } catch (e) {
+    // Only a missing file (or one that is not JSON) is an empty list. Any other error (EMFILE, EIO) is not cached:
+    // the next save would write the empty list over every id in the file.
+    if (!(e instanceof SyntaxError) && (e as NodeJS.ErrnoException).code !== 'ENOENT') return null;
+    list = [];
   }
-  return new Set(ownSessions);
+  ownSessions = list;
+  const pending = ownPending;
+  ownPending = [];
+  for (const id of pending) addOwnSession(id);
+  return ownSessions;
+}
+export function ownSessionIds(): Set<string> {
+  return new Set([...(loadOwnSessions() ?? []), ...ownPending]);
 }
 function rememberOwnSession(id: string) {
-  const known = ownSessionIds();
-  if (known.has(id)) return;
+  if (loadOwnSessions()) addOwnSession(id);
+  else if (!ownPending.includes(id)) ownPending.push(id);
+}
+function addOwnSession(id: string) {
+  if (ownSessions!.includes(id)) return;
   ownSessions = [...ownSessions!, id].slice(-20_000);
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
