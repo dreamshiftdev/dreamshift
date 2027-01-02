@@ -16,9 +16,10 @@ final class Store: ObservableObject {
     /// The list as the server last sent it (the one `listEtag` names): the next poll asks only for what changed since.
     private var listed: [TaskItem]?
     /// The same for the to-dos, issues and Bots the poll reads with the list (routes/router.ts jsonCached): an unchanged
-    /// one is a 304, nothing is decoded or set. `issuesEtag` is set by `loadIssues` too (Issues.swift).
+    /// one is a 304, nothing is decoded or set. `issuesEtag` is set by `loadIssues` too.
     private var todosEtag: String?
-    var issuesEtag: String?
+    private(set) var issuesEtag: String?
+    private var issuesSeq = 0
     private var botsEtag: String?
     /// When the saved list was last marked current (`ListCache.touch`, at most every 30 s on a 304).
     private var touchedAt: Date?
@@ -1005,11 +1006,51 @@ final class Store: ObservableObject {
         local.values.contains { now.timeIntervalSince($0.at) >= Self.keep }
     }
 
+    func invalidateIssues() {
+        issuesSeq += 1
+        issuesEtag = nil
+    }
+
+    /// The poll and the refresh after an edit both replace the same list and its ETag.
+    func beginIssuesRead() -> Int {
+        issuesSeq += 1
+        return issuesSeq
+    }
+
+    func applyIssues(_ result: Result<(value: IssueList?, etag: String?), Error>, seq: Int) {
+        guard seq == issuesSeq else { return }
+        switch result {
+        case .success(let r):
+            issuesEtag = r.etag
+            if let l = r.value, l != issueList { issueList = l }
+            if !issuesLoaded { issuesLoaded = true }
+            if issuesUnsupported { issuesUnsupported = false }
+        case .failure(let e):
+            // Offline or slow: keep what was there, but mark loaded so the skeleton settles.
+            if let e = e as? APIError, case .http(let code, _) = e, code == 404 || code == 403 {
+                issuesEtag = nil
+                if issueList != nil { issueList = nil }
+                if !madeIssueGroups.isEmpty { madeIssueGroups = [] }
+                if !issuesUnsupported { issuesUnsupported = true }
+            }
+            if !issuesLoaded { issuesLoaded = true }
+        }
+    }
+
+    /// After an edit always ask for the whole list. A 304 could leave a rejected local change on screen.
+    func loadIssues() async {
+        guard let api else { return }
+        let seq = beginIssuesRead()
+        let result = await Store.attempt { try await api.issues(etag: nil) }
+        applyIssues(result, seq: seq)
+    }
+
     /// The to-dos, issues and Bots, read with the list: all three at once, each with the ETag of the copy the app has
     /// (a 304 sets nothing). Failures keep what was there; a server without the tracker (404/403) hides the Issues tab.
     private func loadAlongside(_ api: API) async {
         let te = todosEtag, ie = issuesEtag, be = botsEtag, wantsBots = me?.caps?.bots == true
         async let todosR = Store.attempt { try await api.todos(etag: te) }
+        let issuesRead = beginIssuesRead()
         async let issuesR = Store.attempt { try await api.issues(etag: ie) }
         async let botsR = Store.botsPoll(api, etag: be, on: wantsBots)
         // The projects change only on the computer (no ETag there): read again at most every 20 s, and after a pull.
@@ -1033,22 +1074,7 @@ final class Store: ObservableObject {
             todosEtag = r.etag
             if let page = r.value, page.todos != ownTodos || page.groups != todoGroups { ownTodos = page.todos; todoGroups = page.groups }
         }
-        switch i {
-        case .success(let r):
-            issuesEtag = r.etag
-            if let l = r.value, l != issueList { issueList = l }
-            if !issuesLoaded { issuesLoaded = true }
-            if issuesUnsupported { issuesUnsupported = false }
-        case .failure(let e):
-            // Offline or slow: keep what was there, but mark loaded so the skeleton settles.
-            if let e = e as? APIError, case .http(let code, _) = e, code == 404 || code == 403 {
-                issuesEtag = nil
-                if issueList != nil { issueList = nil }
-                if !madeIssueGroups.isEmpty { madeIssueGroups = [] }
-                if !issuesUnsupported { issuesUnsupported = true }
-            }
-            if !issuesLoaded { issuesLoaded = true }
-        }
+        applyIssues(i, seq: issuesRead)
         if case .success(let r)? = b {
             botsEtag = r.etag
             if let list = r.value, list != bots { withAnimation(.snappy) { bots = list } }
@@ -1268,7 +1294,7 @@ final class Store: ObservableObject {
         listEtag = nil
         listed = nil
         todosEtag = nil
-        issuesEtag = nil
+        invalidateIssues()
         issuesLoaded = false
         issuesUnsupported = false
         botsEtag = nil

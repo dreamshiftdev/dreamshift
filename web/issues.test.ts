@@ -2,7 +2,31 @@
 // columns each shows, the quick add, the simple checklist's sections and the sidebar's count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TODO_KEYS, keysReach, boardLaneIds, cleanWho, peopleLaneName, type Who, dueSections, forPeople, groupOpenCount, lanesFor, myOpenCount, nextWho, othersShown, quickAddHow, shownFor, visibleGroupIds, mineGroupIds, todoStyleOf, whoShown, WHO } from './issues.ts';
+import { refreshTodos, TODO_KEYS, keysReach, boardLaneIds, cleanWho, peopleLaneName, type Who, dueSections, forPeople, groupOpenCount, lanesFor, myOpenCount, nextWho, othersShown, quickAddHow, shownFor, visibleGroupIds, mineGroupIds, todoStyleOf, whoShown, WHO } from './issues.ts';
+
+test('a slow refresh after the first tick cannot reopen the second to-do', async () => {
+  const pending: ((done: string[]) => void)[] = [];
+  const shown: string[][] = [];
+  const seq = { current: 0 };
+  const load = () => refreshTodos(seq, () => new Promise<string[]>((resolve) => pending.push(resolve)), (done) => shown.push(done), assert.fail);
+  const first = load();
+  const second = load();
+  pending[1](['A', 'B']);
+  await second;
+  pending[0](['A']);
+  await first;
+  assert.deepEqual(shown, [['A', 'B']]);
+});
+
+test('a late failure stays quiet, but a current failure is reported', async () => {
+  const seq = { current: 0 };
+  const errors: string[] = [];
+  const fail = (error: Error) => errors.push(error.message);
+  const older = refreshTodos(seq, () => Promise.reject(new Error('old')), assert.fail, fail);
+  const newer = refreshTodos(seq, () => Promise.reject(new Error('new')), assert.fail, fail);
+  await Promise.all([older, newer]);
+  assert.deepEqual(errors, ['new']);
+});
 
 const items = [
   { status: 'todo', assignee: 'me' },

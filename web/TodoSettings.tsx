@@ -15,7 +15,7 @@ import { Label } from "./components/ui/label.tsx";
 import { Switch } from "./components/ui/switch.tsx";
 import { AGENT_TODO_MODES, DONE_WINDOWS, STATUS_NAMES, agentTodosOf, doneWindowOf, groupOpenCount, todoStyleOf, type AgentTodos, type DoneWindow, type TodoStyle } from "./issues.ts";
 import { GROUP_COLORS } from "./todos.ts";
-import { TODOS_EVENT } from "./Todos.tsx";
+import { TODOS_EVENT, useTodoRefresh } from "./Todos.tsx";
 import { StatusIcon } from "./Issues.tsx";
 import { undoable } from "./undo.ts";
 import { agoText } from "./ago.ts";
@@ -82,13 +82,14 @@ export function TodosSettingsPage({ flash, onImport, inSidebar, onSidebar }: { f
   const [dataError, setDataError] = useState<string | null>(null);
   const [status, setStatus] = useState<ImportStatus | null>(null);
   // A failed first load ends its shimmer with the error; a failed reload keeps what shows and says why.
-  const load = () => void api.issues().then((d) => (setData(d), setDataError(null)), (e: Error) => (setDataError(e.message), flash(e.message)));
+  const load = useTodoRefresh(
+    api.issues,
+    (d) => { setData(d); setDataError(null); },
+    (e) => { setDataError(e.message); flash(e.message); },
+  );
   useEffect(() => {
     api.settings().then((s) => (setStyle(todoStyleOf(s.todoStyle)), setDoneWindow(doneWindowOf(s.doneWindow)), setAgentTodos(agentTodosOf(s.agentTodos))), (e: Error) => setSettingsError(e.message));
-    load();
     api.importStatus().then(setStatus, () => {});
-    window.addEventListener(TODOS_EVENT, load);
-    return () => window.removeEventListener(TODOS_EVENT, load);
   }, []);
   const saveStyle = (v: TodoStyle) => {
     const was = style;

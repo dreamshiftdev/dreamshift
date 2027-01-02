@@ -6,6 +6,16 @@ import type { Issue, IssueFields } from './api.ts';
 import { clip, clipDots } from '../shared/text/clip.ts';
 import { matches as searchMatches } from './search.ts';
 import { BUCKETS, bucketOf, byDue, cleanGroupName, DAY_TIME, hasTime, type Bucket } from './todos.ts';
+
+/** Each reader has its own sequence. A slow refresh must not replace a newer list or report a stale error. */
+export function refreshTodos<T>(seq: { current: number }, read: () => Promise<T>, show: (list: T) => void, fail: (error: Error) => void) {
+  const id = ++seq.current;
+  return read().then(
+    (list) => { if (id === seq.current) show(list); },
+    (error: Error) => { if (id === seq.current) fail(error); },
+  );
+}
+
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 // The names stay English here (the server uses them); the web translates them where it shows them.

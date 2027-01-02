@@ -463,28 +463,6 @@ enum IssueRules {
 }
 
 extension Store {
-    /// Loads the issue list; a server without the tracker (404, or a phone listener that refuses it) hides the tab.
-    /// Always the whole list (no ETag sent): after an edit the list on screen may hold a local change the server did
-    /// not take. Its ETag goes to the list poll (Store.loadAlongside).
-    func loadIssues() async {
-        guard let api else { return }
-        do {
-            let r = try await api.issues(etag: nil)
-            issuesEtag = r.etag
-            if let l = r.value, l != issueList { issueList = l }
-            issuesLoaded = true
-            issuesUnsupported = false
-        } catch APIError.http(let code, _) where code == 404 || code == 403 {
-            issuesEtag = nil
-            if issueList != nil { issueList = nil }
-            issuesLoaded = true
-            issuesUnsupported = true
-        } catch {
-            // Offline or slow: keep what was there, settle loading state.
-            issuesLoaded = true
-        }
-    }
-
     /// The live task an agent does this to-do in: in the list and not archived.
     /// Waits for: the row's chip for this to-do (IssueRules.waitLabel over the whole list).
     func waitLabel(_ i: Issue) -> (text: String, off: Bool)? {
@@ -597,6 +575,7 @@ extension Store {
             if let x = fields["blockedBy"] as? [String] { l.issues[n].blockedBy = x.isEmpty ? nil : x }
             if let x = fields["agentWhenReady"] as? Bool { l.issues[n].agentWhenReady = x ? true : nil }
             l.issues[n].updatedAt = Date().timeIntervalSince1970 * 1000
+            invalidateIssues()
             issueList = l
         }
         do {
