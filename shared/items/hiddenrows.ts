@@ -120,6 +120,15 @@ function choiceEnded(doneKeys: Set<string>, list: readonly Ev[], after: number):
   return false;
 }
 
+/** The "is choosing…" rows the status line `ev` ends, for a client that already shows them: a list leaves them out
+ *  (`shownRows`), a live chat has to be told (server/index.ts, server/eventsroute.ts). `chat` is asked only when `ev` is
+ *  such a line. */
+export function endedChoices<E extends object>(ev: Ev, chat: () => readonly E[]): E[] {
+  const key = ev.kind === 'status' ? lineOf(ev)?.key : undefined;
+  if (!key || (!FOLDER_CHOICE_DONE.has(key) && !PLACE_CHOICE_DONE.has(key))) return [];
+  return chat().filter((row) => choosingDoneKeys(row as Ev)?.has(key));
+}
+
 /** The list without the rows the chat leaves out (the same list when it has none). */
 export function shownRows<E extends object>(list: E[], opts: HiddenRowOpts = {}): E[] {
   let out: E[] | null = null;

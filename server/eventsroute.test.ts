@@ -70,6 +70,21 @@ test('the web and the phones get the same delta, each in its own shape', async (
   assert.deepEqual([none.body?.events, none.body?.removed], [[], []]);
 });
 
+test('the outcome of a choice takes its "is choosing…" row out of a chat that shows it', async (t) => {
+  const get = await serve(t);
+  const task = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  const folder = store.addEvent(task.id, { kind: 'status', text: 'Dreamshift is choosing the folder…' });
+  store.addEvent(task.id, { kind: 'user', text: 'hi', by: 'person', mode: 'continue' });
+  const v = store.eventsVersion(task.id);
+  const chose = store.addEvent(task.id, { kind: 'status', text: 'Dreamshift chose the folder ~/app: it fits.' });
+  const place = store.addEvent(task.id, { kind: 'status', text: 'Dreamshift is choosing where this chat runs…' });
+  for (const who of ['web', 'phone'] as const) {
+    const d = (await get(who, task.id, `since=${v}`)).body;
+    assert.deepEqual([ids(d), d?.removed], [[chose.id, place.id], [folder.id]], `${who}: the place is still being chosen`);
+  }
+  assert.ok(store.getEvents(task.id).some((e) => e.id === folder.id), 'the stored row stays (the export, the transcript)');
+});
+
 test('a version the server does not know: the web gets a reset, the phones their page at once', async (t) => {
   const get = await serve(t);
   const task = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });

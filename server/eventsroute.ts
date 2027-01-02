@@ -5,6 +5,7 @@
 import type http from 'node:http';
 import { tailParam } from '../web/chattail.ts';
 import { foldEventsForWire, itemOptsOf, type WithItemsOptions } from '../shared/items/chatitem.ts';
+import { endedChoices } from '../shared/items/hiddenrows.ts';
 import type { ChatItem } from '../shared/contracts/chatitem.gen.ts';
 import { foldedPage, foldSteps } from './foldedchat.ts';
 import { eventsPage, eventsSince, eventsVersion, getEvents, type ChatEvent, type Task } from './store.ts';
@@ -17,10 +18,11 @@ export type EventShape = (list: ChatEvent[], opts: WithItemsOptions) => ({ id: s
  * Answers `GET /api/tasks/:id/events` for a task the caller may read.
  *
  * - `?since=<version>`: only what changed after that version (eventsSince: new and changed visible events in chat
- *   order, `removed` ids of events hidden since), `{events, removed, version}`; `{reset, version}` when the version is
- *   of another process. With `limit` too (the phones send their page's query along, so an older server that does not
- *   know `since` answers the page as before), the page is answered instead of a reset or of a delta of more than
- *   `limit` events: such a client takes a page as "start again from this page".
+ *   order, `removed` ids of events hidden since and of "is choosing…" rows whose choice ended since),
+ *   `{events, removed, version}`; `{reset, version}` when the version is of another process. With `limit` too (the
+ *   phones send their page's query along, so an older server that does not know `since` answers the page as before),
+ *   the page is answered instead of a reset or of a delta of more than `limit` events: such a client takes a page as
+ *   "start again from this page".
  * - `?limit=N` (`tail` is its older name) with `before=<event id>`: a page, the chat's end without `before`; `folded=1`
  *   folds finished turns (foldedchat.ts). `?fold=<id>`: the steps of one fold.
  * - `?v=1`: the whole chat with its version. None: the whole chat as a plain list (older apps).
@@ -38,7 +40,10 @@ export function answerEvents(req: http.IncomingMessage, res: http.ServerResponse
   const since = q.get('since');
   if (since) {
     const r = eventsSince(task.id, since);
-    if ('events' in r && !(limit && r.events.length > limit)) return jsonGz(req, res, 200, { ...r, events: out(shape(r.events, opts)) });
+    if ('events' in r && !(limit && r.events.length > limit)) {
+      const ended = r.events.flatMap((ev) => endedChoices(ev, () => getEvents(task.id))).map((ev) => ev.id);
+      return jsonGz(req, res, 200, { ...r, events: out(shape(r.events, opts)), removed: [...new Set([...r.removed, ...ended])] });
+    }
     if (!limit) return jsonGz(req, res, 200, r);
   }
   const before = limit ? q.get('before')?.replace(/^fold-/, '') || undefined : undefined; // a fold's id (foldEventsForWire) is its first event's

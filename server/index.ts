@@ -46,9 +46,9 @@ import { handleVaultMcp } from './vaultmcp.ts';
 import { engineSafeAnswer, handleEngineMcp } from './enginemcp.ts';
 import { migrateFixedBotDefaults, migratePins, migrateUndoFields, runMigrations } from './migrate.ts';
 import { leaveGoneOwners } from './removeperson.ts';
-import { DATA_DIR, broadcast, eventBefore, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
+import { DATA_DIR, broadcast, eventBefore, getEvents, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
 import { noteStopping, restartNotice } from './serverupdate.ts';
-import { hiddenRow } from '../shared/items/hiddenrows.ts';
+import { endedChoices, hiddenRow } from '../shared/items/hiddenrows.ts';
 import { syncOfferCard } from './handover.ts';
 import { attachTerminal, isPersonTerminal, killPersonTerminals } from './terminal.ts';
 import { isRevealPath, startMobile } from './mobile.ts';
@@ -641,6 +641,14 @@ function liveTask(msg: unknown): unknown {
   sentCommands.set(m.task.id, now);
   return now ? msg : { ...m, task: { ...m.task, commands: [] } };
 }
+/** The rows a new status line takes out of the chats that show them ("is choosing…" once the choice is made): sent as
+ *  hidden, which every window takes out of its list (web/eventstore.ts). The stored rows stay. */
+function endedRows(msg: unknown): unknown[] {
+  const m = msg as { type?: string; taskId?: string; event?: ItemEvent; patch?: boolean; rev?: string };
+  if (m.type !== 'event' || m.patch || !m.taskId || !m.event) return [];
+  const id = m.taskId;
+  return endedChoices(m.event, () => getEvents(id)).map((ev) => ({ type: 'event', taskId: id, event: { ...ev, hidden: 'replaced' }, patch: true, rev: m.rev }));
+}
 /** Does this window get the live message? authz.ts `visibleTo`, and the WhatsApp chat's and an Inbox conversation's
  *  task and events reach only its owner's app. Also for the text of the moment a window gets when it connects. */
 function liveVisible(ctx: Ctx, msg: unknown): boolean {
@@ -654,8 +662,8 @@ onChange((msg) => {
   if (!clients.size) return;
   const live = liveTask(msg);
   if (live === null) return;
-  const data = toWire(live);
-  for (const [c, ctx] of clients) if (liveVisible(ctx, msg)) sendLive(c, data);
+  const data = [live, ...endedRows(msg)].map(toWire);
+  for (const [c, ctx] of clients) if (liveVisible(ctx, msg)) for (const d of data) sendLive(c, d);
 });
 
 /** Windows that take their live messages in batches (`/ws?batch=1`, web/App.tsx): while agents work the service sends
