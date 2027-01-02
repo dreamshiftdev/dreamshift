@@ -15,7 +15,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Router } from './router.ts';
-import { json, readBody, route } from './router.ts';
+import { json, readBody, refuseAll, route } from './router.ts';
 import { personOf } from '../requestperson.ts';
 import { byAgent } from '../ctx.ts';
 import { getPerson, isMultiplayer } from '../people.ts';
@@ -166,7 +166,7 @@ export function register(router: Router) {
         case 'reveal': {
           const f = findSecret(p, name, service);
           if (!f) return json(res, 404, { error: `No secret ${name}.` });
-          if (f.vault.level !== 'free') return json(res, 403, { error: `${name} opens only on your phone or computer (${f.vault.name}).` });
+          if (f.vault.level !== 'free') return refuseAll(res, `${name} opens only on your phone or computer (${f.vault.name}).`);
           return json(res, 200, { value: openSecretValue(p, f.vault.slug, f.item.id) ?? '' });
         }
         case 'check': {

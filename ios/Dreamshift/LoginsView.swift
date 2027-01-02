@@ -302,7 +302,7 @@ struct LoginsView: View {
             githubCode = (id, nil)
             githubPoll?.cancel()
             githubPoll = Task { await pollGithub(api, id) }
-        } catch { note = (false, "GitHub: \(error.localizedDescription)") }
+        } catch { note = (false, "GitHub: \(tr(error.localizedDescription))") }
     }
 
     /// The sign-in's state every 2 s until it ends; five failed reads in a row (it is gone) end it too.

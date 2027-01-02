@@ -57,7 +57,7 @@ The `[push] no Apple push key` and `[push] no Firebase key` lines are normal her
 
 ### Actions only the person may do
 
-Some actions are only for the person, never for an agent: Settings › Webhooks, pairing a computer, allowlists, join codes, bug reports and a few more ([local-callers.md](local-callers.md)). Dreamshift tells the person from an agent by the process that holds the connection. A request from the Windows browser comes in through WSL's localhost relay, which belongs to root, so Dreamshift cannot see that process and treats the browser as an agent: these actions answer 403, and the service log says `the connection belongs to root, not to this user (on WSL: its localhost relay from Windows …)`.
+Some actions are only for the person, never for an agent: Settings › Webhooks, pairing a computer, allowlists, join codes, bug reports and a few more ([local-callers.md](local-callers.md)). Dreamshift tells the person from an agent by the process that holds the connection. A request from the Windows browser comes in through WSL's localhost relay, which belongs to root, so Dreamshift cannot see that process and treats the browser as an agent: these actions answer 403 with a message that says so, and the service log says `the connection belongs to root, not to this user (on WSL: its localhost relay from Windows …)`.
 
 This is on purpose. A Windows program an agent starts (WSL can run Windows programs from Linux, `curl.exe` for example) comes in through the same relay and looks exactly the same, so trusting the relay would let agents act as you.
 

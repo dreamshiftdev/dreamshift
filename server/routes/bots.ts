@@ -3,7 +3,7 @@
 import { TEMPLATES } from '../../web/bottemplates.ts';
 import { hireBrief } from '../hirebrief.ts';
 import type { Router } from './router.ts';
-import { json, jsonCachedBy, readBody, route } from './router.ts';
+import { json, jsonCachedBy, readBody, refuseAll, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
 import { byAgent } from '../ctx.ts';
 import { cachedLastEventAt, cachedRawEvents, eventsRev, getTask, listTasks, rawEvents, readEventsTextAsync, tasksVersion, type ChatEvent } from '../store.ts';
@@ -30,7 +30,7 @@ export function register(router: Router) {
     if (parts[1] === 'bots' && parts.length === 3 && parts[2] === 'templates' && method === 'GET')
       return json(res, 200, botsShown(ctx.person) ? TEMPLATES : []);
     if (parts[1] === 'bots' && parts.length === 3 && parts[2] === 'brief' && method === 'POST') {
-      if (!botsShown(ctx.person)) return json(res, 403, { error: 'Bots are off.' });
+      if (!botsShown(ctx.person)) return refuseAll(res, 'Bots are off.');
       const result = hireBrief(await readBody(req));
       return json(res, 'error' in result ? 400 : 200, result);
     }

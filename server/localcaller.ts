@@ -44,7 +44,8 @@ export type ProcInfo = {
 export type Caller =
   | { kind: 'person'; pid: number }
   | { kind: 'self' }
-  | { kind: 'agent'; task: string | null; why: string; pid: number | null; failed?: boolean };
+  /** `relay`: the connection belongs to root, as every one from the Windows browser does on WSL (`noPeerWhy`). */
+  | { kind: 'agent'; task: string | null; why: string; pid: number | null; failed?: boolean; relay?: boolean };
 
 export type Rules = {
   /** This service's own pid. */
@@ -358,7 +359,7 @@ export function callerOf(
     // Only the phone listener trusts root on a server (its Dreamshift network node): root can already read the token.
     if (!found.peers.length) {
       if (o.trustRoot && found.owner === 0) return { kind: 'person', pid: 0 };
-      throw new Error(noPeerWhy(found.owner, process.getuid?.()));
+      throw new NoPeer(found.owner);
     }
     return classify(found.peers, found.procs, rules());
   };
@@ -371,7 +372,7 @@ export function callerOf(
     .finally(() => clearTimeout(timer))
     .catch((e): Caller => {
       if (known.get(sock) === p) known.delete(sock);
-      return { kind: 'agent', task: null, why: `the lookup failed (${(e as Error).message})`, pid: null, failed: true };
+      return { kind: 'agent', task: null, why: `the lookup failed (${(e as Error).message})`, pid: null, failed: true, ...(e instanceof NoPeer && e.relay ? { relay: true } : {}) };
     });
   known.set(sock, p);
   return p;
@@ -390,6 +391,29 @@ export function noPeerWhy(owner: number | undefined, self: number | undefined): 
   if (owner === 0) return 'the connection belongs to root, not to this user (on WSL: its localhost relay from Windows, see docs/windows-wsl.md)';
   return `the connection belongs to another user (uid ${owner})`;
 }
+class NoPeer extends Error {
+  readonly relay: boolean;
+  constructor(owner: number | undefined) {
+    const self = process.getuid?.();
+    super(noPeerWhy(owner, self));
+    this.relay = owner === 0 && self !== 0;
+  }
+}
+
+const LOG_AGAIN_MS = 60_000;
+/** Whether to log a failed lookup's line now: once a minute per line, as every request of such a caller looks again. */
+export function failedCallerLog(): (line: string, now?: number) => boolean {
+  const last = new Map<string, number>();
+  return (line, now = Date.now()) => {
+    for (const [l, at] of last) if (now - at >= LOG_AGAIN_MS) last.delete(l);
+    if (last.has(line)) return false;
+    last.set(line, now);
+    return true;
+  };
+}
+/** The service's one: its TCP port, the phone listener and the unix sockets. */
+export const logsFailedCaller = failedCallerLog();
+
 function lookupOf(sock: net.Socket, platform: NodeJS.Platform): Promise<Found | null> {
   const { remoteAddress, remotePort, localAddress, localPort } = sock;
   if (platform === 'linux') return lookupLinux(remoteAddress!, remotePort!, localAddress!, localPort!);

@@ -35,6 +35,8 @@ class I18nTest {
             val dict = dir.listFiles { f -> f.name.startsWith("${l.code}-") && f.name.endsWith(".json") }!!.flatMap { I18n.parse(it.readText()).entries }.associate { it.key to it.value }
             assertTrue("${l.code}: Settings", dict["Settings"].orEmpty().isNotBlank())
             assertEquals(dict["Settings"], translate(Lang(l.code), "Settings", dict))
+            // What the server answers to a refused sign-in: the sign-in screens show it through tr().
+            for (e in listOf("The sign-in is the person’s own.", "The GitHub sign-in is the person's own: put the command on a card instead.")) assertTrue("${l.code}: $e", translate(Lang(l.code), e, dict) != e)
             assertEquals(Lang(l.code), I18n.langOf(l.code))
             assertEquals(java.util.Locale.forLanguageTag(l.locale), I18n.localeOf(Lang(l.code)))
         }

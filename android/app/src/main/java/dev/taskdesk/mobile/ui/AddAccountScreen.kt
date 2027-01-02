@@ -423,7 +423,7 @@ internal fun ProviderSignInBox(api: Api, provider: ProviderUsage, onCancel: (() 
                 }
             }
             s != null && s.done -> {
-                Text(s.error?.takeIf { it.isNotBlank() } ?: tr("The sign-in did not finish."), style = MaterialTheme.typography.bodySmall, color = p.danger)
+                Text(s.error?.takeIf { it.isNotBlank() }?.let { tr(it) } ?: tr("The sign-in did not finish."), style = MaterialTheme.typography.bodySmall, color = p.danger)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = { start() }) { Text(tr("Try again")) }
                     onCancel?.let { OutlinedButton(onClick = it) { Text(tr("Cancel")) } }
@@ -466,7 +466,7 @@ internal fun ProviderSignInBox(api: Api, provider: ProviderUsage, onCancel: (() 
                 }
             }
         }
-        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
+        error?.let { Text(tr(it), style = MaterialTheme.typography.bodySmall, color = p.danger) }
     }
 }
 

@@ -553,7 +553,7 @@ struct ProviderWizardView: View {
                         Label(note, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(Palette.inkMuted)
                     }
                     if let error {
-                        Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.danger)
+                        Label(tr(error), systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Palette.danger)
                     }
                     if !store.addsAccounts {
                         Text(tr("Here accounts and keys are added on the computer (Settings › AI providers in the desktop app). Update Dreamshift there to add them from the phone too."))
@@ -941,7 +941,7 @@ struct ProviderSignInCard: View {
                         .font(.caption).foregroundStyle(Palette.inkMuted)
                     Button(action: start) { CapsuleLabel(tr("Check again"), primary: false) }.buttonStyle(PressableStyle())
                 } else if s.done {
-                    Text(s.error?.isEmpty == false ? s.error! : tr("The sign-in did not finish.")).font(.footnote).foregroundStyle(Palette.danger)
+                    Text(s.error?.isEmpty == false ? tr(s.error!) : tr("The sign-in did not finish.")).font(.footnote).foregroundStyle(Palette.danger)
                     Button(action: start) { CapsuleLabel(tr("Try again"), primary: false) }.buttonStyle(PressableStyle())
                 } else {
                     if let url = s.url, let u = URL(string: url) {
@@ -978,7 +978,7 @@ struct ProviderSignInCard: View {
                     }
                 }
             }
-            if let error { Text(error).font(.footnote).foregroundStyle(Palette.danger) }
+            if let error { Text(tr(error)).font(.footnote).foregroundStyle(Palette.danger) }
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading).raisedCard()
         .task { if terminalId == nil { start() } }

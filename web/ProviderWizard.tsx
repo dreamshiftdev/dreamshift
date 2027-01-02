@@ -493,16 +493,17 @@ function SignInStep({
     const label = tr('{name}: sign in', { name: status?.name ?? tr(entry.label) });
     if (m.kind === 'key') return;
     setBusy(true);
+    let tab: Window | null = null;
     try {
       if (entry.kind === 'openrouter' && m.kind === 'browser') {
-        const tab = reserveLoginTab();
+        tab = reserveLoginTab();
         const r = await api.authorizeOpenRouter(id);
         setOrUrl(r.url);
         if (tab && !tab.closed) tab.location.href = r.url;
         else if (navigator.userAgent.includes('Electron')) window.open(r.url, '_blank', 'noopener');
         return;
       }
-      const tab = lp && m.kind === 'browser' ? reserveLoginTab() : null;
+      tab = lp && m.kind === 'browser' ? reserveLoginTab() : null;
       setShowTerm(m.kind === 'device');
       if (lp) setLogin({ provider: lp, spec: { id: '', label }, tab });
       const r = claude ? await api.loginAccount('', m.id as 'subscription' | 'console' | 'sso') : await api.providerLogin(id, m.id);
@@ -510,6 +511,7 @@ function SignInStep({
       else setTerm({ id: r.terminalId, label });
     } catch (e) {
       attempted.current = false;
+      tab?.close();
       setLogin(null);
       setNote((e as Error).message);
     } finally {

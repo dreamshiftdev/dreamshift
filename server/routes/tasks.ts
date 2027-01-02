@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
-import { expandHome, json, jsonCached, jsonCachedBy, readBody, route } from './router.ts';
+import { expandHome, json, jsonCached, jsonCachedBy, readBody, refuseAll, route } from './router.ts';
 import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, phoneTask, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
@@ -1290,7 +1290,7 @@ export function register(router: Router) {
         const taskOrigin = origin(ctx);
         if (botSpec && 'channel' in channel) return json(res, 400, { error: 'The WhatsApp chat cannot be a Bot.' });
         if (botSpec) {
-          if (!botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).' });
+          if (!botsShown(ctx.person)) return refuseAll(res, 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).');
           const agentRequest = byAgent(ctx);
           const existingFaces = listFor(ctx).flatMap((t) => (t.bot && t.status !== 'archived' ? [t.bot.face] : []));
           const bot = botFrom({ ...botSpec, level: botSpec.level ?? (agentRequest ? 1 : 3), ...(agentRequest ? { face: DEFAULT_BOT_FACE } : {}) }, undefined, asked ?? 'newbot', Date.now(), existingFaces);
@@ -2114,7 +2114,7 @@ export function register(router: Router) {
             return json(res, 200, { ok: true, bot: null });
           }
           if (task.incognito || (task.channel && !fixed)) return json(res, 400, { error: 'This chat cannot be a Bot.' });
-          if (!task.bot && !fixed && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).' });
+          if (!task.bot && !fixed && !botsShown(ctx.person)) return refuseAll(res, 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).');
           // Hand the Bot over (`owner`): an offer to someone on its team; it changes hands only when they take it
           // (take-bot). Only the owner's own click: never an agent (a text an agent reads must not give a Bot away).
           const wantOwner = typeof body.owner === 'string' && body.owner ? body.owner : null;
