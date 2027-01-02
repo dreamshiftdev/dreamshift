@@ -4,7 +4,14 @@ import UserNotifications
 
 @MainActor
 final class Store: ObservableObject {
-    @Published var pairing: Pairing? = Pairing.load()
+    @Published var pairing: Pairing? = Pairing.load() {
+        didSet {
+            if oldValue?.isDemo == true && pairing?.isDemo != true {
+                waitingDrafts = []
+                newTaskDraft = nil
+            }
+        }
+    }
     /// The saved servers (Servers.swift), in the order they were added; `pairing` is the current one's. Set only when
     /// the list changes (pair, switch, remove, a new name), never by a poll.
     @Published private(set) var servers: [SavedServer] = Servers.all

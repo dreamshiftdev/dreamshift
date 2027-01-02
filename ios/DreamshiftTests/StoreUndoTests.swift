@@ -5,6 +5,19 @@ import XCTest
 /// says "Not connected.", never that the chat is gone (after a sign-out the list is empty too).
 final class StoreUndoTests: XCTestCase {
     @MainActor
+    func testLeavingDemoForgetsNewChatDrafts() {
+        let store = Store()
+        store.pairing = Demo.pairing
+        store.waitingDrafts = [.undo(text: "Edited", projectId: "launch", place: "", incognito: false)]
+        store.newTaskDraft = "Dictated"
+
+        store.pairing = nil
+
+        XCTAssertTrue(store.waitingDrafts.isEmpty)
+        XCTAssertNil(store.newTaskDraft)
+    }
+
+    @MainActor
     func testPinUndoWithNoServerSaysNotConnected() async throws {
         let store = Store()
         store.pairing = nil
