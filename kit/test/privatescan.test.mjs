@@ -268,3 +268,10 @@ test('a diff of a file whose name has a space is read without the tab git puts a
   assert.deepEqual([...parseDiff(quoted).keys()], ['docs/café notes.md'])
   assert.deepEqual(scanDiff(quoted, { config: { ...config, ignore: ['docs/**'] }, deny: null }), [])
 })
+
+test('the denylist finds a name of several words that has a hyphen or an apostrophe in it', () => {
+  const d = parseDenylist([denyLine('Anna-Lena Quorn', 'person'), denyLine("Zed O'Quorn", 'person')].join('\n'))
+  const r = text => scanText(text, { config, deny: d }).map(f => f.rule)
+  assert.deepEqual(r('Thanks, Anna-Lena Quorn!'), ['private-denylist'])
+  assert.deepEqual(r("Thanks, Zed O'Quorn!"), ['private-denylist'])
+})
