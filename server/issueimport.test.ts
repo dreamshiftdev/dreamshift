@@ -364,6 +364,16 @@ test('CSV import: a ticked "Done" column means the task is done', () => {
   assert.deepEqual(previewCsv(csv, 'Trip.csv').sample.map((i) => i.text), ['Pack bags']);
 });
 
+test('CSV import: a Microsoft Planner export brings in its tasks, and a finished one stays finished', () => {
+  // The plan's name, id and export date stand above the header.
+  const csv = 'Plan name,Club event,,,,,\nPlan ID,11aa22bb33cc,,,,,\nDate of export,12/31/2026,,,,,\n,,,,,,\nTask ID,Task Name,Bucket Name,Progress,Priority,Due Date,Completed Date\nx1,Book the room,Event,Not started,Medium,01/15/2027,\nx2,Make the poster,Event,In progress,Low,01/12/2027,\nx3,Pick a date,Event,Completed,Medium,12/18/2026,12/17/2026\n';
+  const preview = previewCsv(csv, 'Club event.csv');
+  assert.deepEqual([preview.rows, preview.open], [3, 2]);
+  assert.deepEqual(preview.sample.map((i) => [i.text, i.status, i.due]), [['Book the room', 'backlog', '2027-01-15'], ['Make the poster', 'progress', '2027-01-12']]);
+  // A row that only looks like a header (one known word) is not one: a file without a title column stays empty.
+  assert.equal(previewCsv('TYPE,CONTENT,DATE\ntask,Finish the lab,2027-01-05\n', 'x.csv').rows, 0);
+});
+
 test('CSV import: a Trello card marked complete (Due Complete) is done, whichever list it is in', () => {
   const csv = 'Card ID,Card Name,List Name,Board Name,Archived,Due Complete\nt1,Draft the page,To Do,Site,false,false\nt2,Pick a font,To Do,Site,false,true\n';
   assert.deepEqual(previewCsv(csv, 'Site.csv').sample.map((i) => i.text), ['Draft the page']);
