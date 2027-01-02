@@ -8,6 +8,7 @@
 // with the service's connector logins.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -196,14 +197,10 @@ async function flushCacheAsync() {
       saveAgain = false;
       if (cache) pruneCache(cache);
       const data = JSON.stringify(cache ?? {});
-      const tmp = `${CACHE_FILE}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
       // A full disk (ENOSPC) or a read-only folder: the cache is only a speed-up, so it must not end the process.
       try {
-        await fs.promises.mkdir(DATA_DIR, { recursive: true });
-        await fs.promises.writeFile(tmp, data);
-        await fs.promises.rename(tmp, CACHE_FILE);
+        await writeFileAtomicAsync(CACHE_FILE, data);
       } catch (e) {
-        await fs.promises.rm(tmp, { force: true }).catch(() => {});
         console.error(`mcp-cache: ${(e as Error).message}`);
       }
     } while (saveAgain);
@@ -459,6 +456,17 @@ const pids = new Set<number>();
 /** The sessions attached to each connector (by its proxy name), to hear that one of its lists changed. */
 const watchers = new Map<string, Set<Transport>>();
 
+/** How often each list changed, keyed by cache key then list method: a list call that started before a change must
+ *  not cache its answer over the invalidation, or the old list stays fresh for the whole cache lifetime. In memory
+ *  only: a restart starts from the cache file as it is. */
+const listEpochs = new Map<string, Map<string, number>>();
+const listEpoch = (cacheKey: string, method: string) => listEpochs.get(cacheKey)?.get(method) ?? 0;
+function bumpListEpoch(cacheKey: string, lists: string[]) {
+  let per = listEpochs.get(cacheKey);
+  if (!per) listEpochs.set(cacheKey, (per = new Map()));
+  for (const l of lists) per.set(l, (per.get(l) ?? 0) + 1);
+}
+
 /** The lists each list_changed notification makes stale. */
 const CHANGED: [typeof ToolListChangedNotificationSchema | typeof PromptListChangedNotificationSchema | typeof ResourceListChangedNotificationSchema, string[]][] = [
   [ToolListChangedNotificationSchema, ['tools/list']],
@@ -471,6 +479,7 @@ const CHANGED: [typeof ToolListChangedNotificationSchema | typeof PromptListChan
  * one on its own): the cached list goes, so the next list call asks the server, and every session attached hears it too.
  */
 export async function listChanged(name: string, cacheKey: string, lists: string[], method: string) {
+  bumpListEpoch(cacheKey, lists);
   const entries = await ensureCache();
   const entry = entries[cacheKey];
   if (entry && lists.some((l) => l in entry.lists)) {
@@ -601,8 +610,9 @@ async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd
   }
   const isList = m.method.endsWith('/list') && !m.params?.cursor;
   if (isList && fresh(cached) && cached!.lists[m.method]) return { result: cached!.lists[m.method] };
+  const epoch = isList ? listEpoch(cacheKey, m.method) : 0;
   const result = await request(key, cacheKey, name, cfg, cwd, m, signal);
-  if (isList) {
+  if (isList && listEpoch(cacheKey, m.method) === epoch) {
     const entry = currentEntry(entries, cacheKey);
     // The same list again (the common case) changes nothing on disk: no rewrite of the whole file.
     if (JSON.stringify(entry.lists[m.method]) !== JSON.stringify(result)) {

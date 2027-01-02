@@ -7,7 +7,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildReport, containerPublic, kevSet, liveIgnores, parseApt, parseContainers, parseHost, parseIgnoreFile, parseListeners } from './server/scan.mjs';
+import { decide } from './server/broker.mjs';
 import { parseUfw } from './server/secure.mjs';
+import { normalize } from './server/securitysettings.mjs';
 
 const UFW = parseUfw(`Status: active
 
@@ -109,6 +111,45 @@ test('images: reachable when a container publishes publicly; known exploited alw
   assert.deepEqual(by.zlib1g.owners, ['td-alice']);
   assert.equal(r.findings[0].pkg, 'zlib1g', 'KEV first');
   assert.equal(r.counts.kev, 1);
+});
+
+test('a host program and package listening on two open ports name both in the finding', () => {
+  const r = buildReport(
+    base({
+      ufw: parseUfw('Status: active\n\nTo                         Action      From\n--                         ------      ----\n80/tcp                     ALLOW       Anywhere\n443/tcp                    ALLOW       Anywhere\n'),
+      listeners: parseListeners(
+        ['tcp\t80\t0.0.0.0\tnginx\t/usr/sbin/nginx\tnginx', 'tcp\t443\t0.0.0.0\tnginx\t/usr/sbin/nginx\tnginx'].join('\n'),
+      ),
+      trivy: [{ kind: 'host', data: { Results: [{ Target: 'usr/sbin/nginx', Vulnerabilities: [vuln('libssl3', '3.0.1', 'CVE-2026-3000', 'HIGH', '3.0.2')] }] } }],
+    }),
+  );
+  const f = r.findings[0];
+  assert.equal(f.exposed, true);
+  assert.equal(f.why, 'listens on 80/tcp (nginx), 443/tcp (nginx), open to the internet');
+});
+
+test('images: one image under two tags is reachable when either container publishes publicly', () => {
+  const r = buildReport(
+    base({
+      containers: parseContainers(['root\tinternal\tnginx:1\tsha256:a\t80/tcp', 'td-alice\tother\tredis:8\tsha256:c\t-', 'root\tpublic\tweb:prod\tsha256:a\t0.0.0.0:8080->80/tcp'].join('\n')),
+      // scan.sh scans the id once, under the first name.
+      trivy: [
+        { kind: 'image', image: 'nginx:1', data: { Results: [{ Target: 'nginx:1 (debian 12)', Vulnerabilities: [vuln('libssl3', '3.0.1', 'CVE-2026-0001', 'HIGH', '3.0.2')] }] } },
+        { kind: 'image', image: 'redis:8', data: { Results: [{ Target: 'redis:8 (debian 12)', Vulnerabilities: [vuln('zlib1g', '1.2', 'CVE-2026-2000', 'HIGH', '1.3')] }] } },
+      ],
+    }),
+  );
+  const by = Object.fromEntries(r.findings.map((f) => [f.pkg, f]));
+  assert.equal(by.libssl3.exposed, true);
+  assert.match(by.libssl3.why, /^container public publishes/);
+  assert.deepEqual(by.libssl3.images, ['nginx:1', 'web:prod']);
+  assert.equal(by.zlib1g.exposed, false, 'another image stays unreachable');
+  assert.deepEqual(by.zlib1g.images, ['redis:8'], 'one name: written too');
+  // The broker finds the container by either name.
+  const settings = normalize({ mode: 'full' }, r.at);
+  const d = decide({ by: 'bot', action: 'stop-container', args: { name: 'public', owner: 'root' } }, { now: r.at, settings, scan: r, containers: r.containers });
+  assert.equal(d.ok, true, d.message);
+  assert.deepEqual(d.run, [['docker', 'stop', 'public']]);
 });
 
 test('the running kernel is one finding; other kernels and headers are left out', () => {

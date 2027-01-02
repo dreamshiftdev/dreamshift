@@ -17,18 +17,20 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { Worker } from 'node:worker_threads';
-import { clip } from '../web/imagerefs.ts';
-import { readSafe } from './safefile.ts';
+import { clip, clipDots, clipEnd } from '../shared/text/clip.ts';
+import { endProcess } from './capout.ts';
+import { openNoWait, readUpTo } from './safefile.ts';
 import { retryAfterMs } from './turnfailure.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
 export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
 
-export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
+export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string }; /** Gemini's thought signature: goes back with the call */ extra_content?: unknown };
 export type Msg =
   | { role: 'system'; content: string }
   | { role: 'user'; content: string }
-  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[]; reasoning_details?: unknown[] }
+  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[]; reasoning_details?: unknown[]; reasoning_content?: string }
   | { role: 'tool'; tool_call_id: string; content: string };
 
 export type Session = {
@@ -105,7 +107,6 @@ export class LoopHttpError extends Error {
   /** How long the API asked to wait (its Retry-After header), if it said. */
   retryAfterMs?: number;
   constructor(status: number, body: string, retryAfter?: number) {
-    // clip, not slice: a body cut at 500 never ends in half a surrogate pair.
     super(`HTTP ${status}: ${clip(body, 500)}`);
     this.status = status;
     this.body = body;
@@ -118,12 +119,16 @@ const OUT_MAX = 30_000;
 /** The lines of one Read: OUT_MAX with room for the note on the rest. */
 const READ_MAX = OUT_MAX - 100;
 
-/** The chat completions URL of a base address: `https://openrouter.ai/api` → `…/api/v1/chat/completions`. */
+/** The chat completions URL of a base address: `https://openrouter.ai/api` → `…/api/v1/chat/completions`. One that ends in
+ *  its version, or in `/openai` right after it (DeepInfra's `…/v1/openai`), gets no second /v1. */
 export function chatUrl(base: string): string {
   const b = base.replace(/\/+$/, '');
   if (/\/chat\/completions$/.test(b)) return b;
-  return `${b}${/\/v\d+$/.test(b) ? '' : '/v1'}/chat/completions`;
+  return `${b}${/\/v\d+((beta\d*)?\/openai)?$/.test(b) ? '' : '/v1'}/chat/completions`;
 }
+
+/** The model list next to `chatUrl`. */
+export const modelsUrl = (base: string) => chatUrl(base).replace(/chat\/completions$/, 'models');
 
 // ---- session ----
 
@@ -138,10 +143,7 @@ export function loadSession(file: string, id: string): Session {
 }
 
 export function saveSession(file: string, s: Session) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ ...s, updatedAt: Date.now() }), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, JSON.stringify({ ...s, updatedAt: Date.now() }), { mode: 0o600, dirMode: 0o700 });
 }
 
 /** Takes the turn's message back out of the saved session when no model answered it (it is still the last one): it
@@ -176,17 +178,16 @@ export function repair(messages: Msg[]): Msg[] {
 
 // ---- the model call ----
 
-type Delta = { content?: string | null; /** the model's words when it declines (OpenAI, OpenRouter), in place of content */ refusal?: string | null; reasoning_details?: unknown[]; /** plain reasoning text (DeepSeek, Ollama, LM Studio, vLLM): shown, never sent back */ reasoning?: string | null; reasoning_content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] };
+type Delta = { content?: string | null; /** the model's words when it declines (OpenAI, OpenRouter), in place of content */ refusal?: string | null; reasoning_details?: unknown[]; /** plain reasoning text (DeepSeek, Kimi, Ollama, LM Studio, vLLM): shown; `reasoning_content` also goes back */ reasoning?: string | null; reasoning_content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }[] };
 type Chunk = { id?: string; model?: string; choices?: { delta?: Delta; message?: Delta; finish_reason?: string | null }[]; usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number }; cost?: number }; error?: string | { message?: string; code?: number | string } };
 
-type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null; finish: string | null; reasoningDetails: unknown[]; /** plain reasoning text, for the chat's thinking step */ reasoning: string; refusal?: string };
+type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null; finish: string | null; reasoningDetails: unknown[]; /** plain reasoning text, for the chat's thinking step */ reasoning: string; /** the server's own `reasoning_content`, sent back with the message */ reasoningContent?: string; refusal?: string };
 
 /** For the request body: a string cut through an emoji (a long command output or file line cut to size) ends in half
  *  of a surrogate pair, which JSON.stringify writes as a lone `\ud83c`. That is not valid JSON for every API (the
  *  Anthropic API refuses the request: "no low surrogate in string"), and the saved session would send it every turn.
- *  The half becomes U+FFFD. */
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-const wellFormed = (_key: string, v: unknown) => (typeof v === 'string' ? v.replace(LONE_SURROGATE, '\uFFFD') : v);
+ *  The half becomes U+FFFD (as toWire does for the apps). */
+const wellFormed = (_key: string, v: unknown) => (typeof v === 'string' ? v.toWellFormed() : v);
 
 /** One streamed chat completion. Network errors (also a stream that drops mid-answer) and 5xx are tried again (3 times); in-stream API errors, invalid JSON and aborts throw at once. */
 export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'headers' | 'model' | 'signal' | 'maxTokens' | 'fetch' | 'extraBody' | 'ollamaContext'>, messages: Msg[], tools: { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }[]): Promise<Answer> {
@@ -434,7 +435,9 @@ export function thoughtText(ans: { reasoning?: string; reasoningDetails?: unknow
 /** Reads an SSE stream (or a plain JSON answer from a server that does not stream) into one answer. */
 async function readStream(res: Response, model: string): Promise<Answer> {
   const ans: Answer = { content: '', toolCalls: [], usage: null, finish: null, reasoningDetails: [], reasoning: '' };
-  const calls: { id: string; name: string; args: string }[] = [];
+  const calls: { id: string; name: string; args: string; extra?: unknown }[] = [];
+  /** Where an index that came again for another call goes on in `calls`. */
+  const moved = new Map<number | undefined, number>();
   let id = '';
   let usedModel = model;
   const take = (c: Chunk) => {
@@ -449,16 +452,22 @@ async function readStream(res: Response, model: string): Promise<Answer> {
       // Reasoning models (OpenRouter): reasoning_details go back with the assistant message, else some refuse the
       // next call (thought signatures) or lose their thread.
       if (Array.isArray(d?.reasoning_details)) for (const r of d.reasoning_details) mergeDetail(ans.reasoningDetails, r);
+      if (typeof d?.reasoning_content === 'string') ans.reasoningContent = (ans.reasoningContent ?? '') + d.reasoning_content;
       const plain = d?.reasoning ?? d?.reasoning_content;
       if (typeof plain === 'string' && ans.reasoning.length < 200_000) ans.reasoning += plain;
       for (const t of d?.tool_calls ?? []) {
         // A delta without an index (some servers): a new call when it brings a new id, else the last one goes on.
         const last = calls.length - 1;
-        const i = t.index ?? (last < 0 || (t.id && calls[last]?.id && t.id !== calls[last].id) ? calls.length : last);
+        let i = moved.get(t.index) ?? t.index ?? (last < 0 || (t.id && calls[last]?.id && t.id !== calls[last].id) ? calls.length : last);
+        // Some servers number every parallel call 0: a new id that brings a name is a new call. A new id alone is not:
+        // older vLLM gives every piece of a call one.
+        if (t.id && t.function?.name && calls[i]?.name && t.id !== calls[i].id) moved.set(t.index, (i = calls.length));
         calls[i] ??= { id: '', name: '', args: '' };
         if (t.id) calls[i].id = t.id;
         if (t.function?.name) calls[i].name += t.function.name;
         if (t.function?.arguments) calls[i].args += t.function.arguments;
+        // Gemini signs its calls here and refuses the next request (400) when a signature is missing.
+        if (t.extra_content) calls[i].extra = t.extra_content;
       }
       if (ch.finish_reason) ans.finish = ch.finish_reason;
     }
@@ -509,7 +518,7 @@ async function readStream(res: Response, model: string): Promise<Answer> {
     if (!done && !ans.finish) throw new Error('Model stream ended before completion');
   }
   if (ans.usage) ans.usage = { ...ans.usage, id: ans.usage.id || id, model: usedModel };
-  ans.toolCalls = calls.filter(Boolean).map((c, i) => ({ id: c.id || `call_${Date.now().toString(36)}_${i}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' } }));
+  ans.toolCalls = calls.filter(Boolean).map((c, i) => ({ id: c.id || `call_${Date.now().toString(36)}_${i}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' }, ...(c.extra ? { extra_content: c.extra } : {}) }));
   return ans;
 }
 
@@ -570,7 +579,7 @@ const BUILTINS: { name: string; description: string; parameters: Record<string, 
   },
 ];
 
-const cut = (s: string, max = OUT_MAX) => (s.length <= max ? s : `${s.slice(0, max / 2)}\n… [${s.length - max} characters cut] …\n${s.slice(-max / 2)}`);
+const cut = (s: string, max = OUT_MAX) => (s.length <= max ? s : `${clip(s, max / 2)}\n… [${s.length - max} characters cut] …\n${clipEnd(s, max / 2)}`);
 
 /** Leave room for the omission note and any error prefix so delivery to the model never cuts the command a second time. */
 function commandText(out: string, dropped: number, tail = ''): string {
@@ -580,22 +589,13 @@ function commandText(out: string, dropped: number, tail = ''): string {
   const note = (count: number) => `\n… [${count} characters cut] …\n`;
   const keep = Math.min(text.length, budget - note(dropped + text.length).length);
   const split = Math.ceil(keep / 2);
-  return text.slice(0, split) + note(dropped + text.length - keep) + text.slice(text.length - (keep - split)) + tail;
+  return clip(text, split) + note(dropped + text.length - keep) + clipEnd(text, keep - split) + tail;
 }
 const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v));
 
 /** After the command's own process exits, output still in the pipes is read this long. A child it started in the
  *  background (`server &`, a daemon) may hold the pipes open for ever: the command counts as done anyway. */
 export const DRAIN_MS = 200;
-
-/** Kills a child spawned `detached` with everything in its process group (a child of it holds its pipes too). */
-export function killGroup(child: ChildProcess): void {
-  try {
-    if (child.pid) process.kill(-child.pid, 'SIGKILL');
-  } catch {
-    child.kill('SIGKILL');
-  }
-}
 
 /** Lets go of a finished command's output: a background child that still writes no longer reaches it (its writes are
  *  read and dropped: no SIGPIPE for it, no full pipe that blocks it), and nothing of it keeps this process waiting. */
@@ -629,7 +629,8 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
     };
     child.stdout.setEncoding('utf8').on('data', add);
     child.stderr.setEncoding('utf8').on('data', add);
-    const kill = () => killGroup(child);
+    // With everything in its process group: a child of it holds its pipes too.
+    const kill = () => void endProcess(child, { group: true, graceMs: 0 });
     const timer = setTimeout(() => ((timedOut = true), kill()), o.timeoutMs);
     o.signal?.addEventListener('abort', kill, { once: true });
     let drain: NodeJS.Timeout | null = null;
@@ -666,11 +667,36 @@ function binaryKind(b: Buffer): string {
 
 let hasRg: boolean | null = null;
 
-/** Throws for a named pipe, socket or device: opening one can block the whole service (#7549). Gives `file` back. */
-function notSpecial(file: string): string {
-  const st = fs.statSync(file, { throwIfNoEntry: false });
-  if (st && !st.isFile() && !st.isDirectory()) throw new Error(`${file} is not a regular file.`);
-  return file;
+/** The largest file Read and Edit take whole: the loop runs inside the service, so a big log would sit in its memory
+ *  (Read keeps the whole file even for an offset and a limit). A part of a bigger one comes through Bash. */
+const TOOL_FILE_MAX = 32 * 1024 * 1024;
+
+const mib = (n: number) => Math.ceil(n / 1024 / 1024);
+
+/** The bytes of `file` for Read and Edit, opened with openNoWait (the one place that keeps the file tools off named
+ *  pipes, sockets and devices), up to TOOL_FILE_MAX: a bigger file is refused with how to get at it through Bash. Read
+ *  to the end, not by its size, which procfs and some FUSE files give as 0. */
+function readToolFile(file: string, tool: 'Read' | 'Edit'): Buffer {
+  const { fd, size } = openNoWait(file, fs.constants.O_RDONLY);
+  try {
+    const got = size > TOOL_FILE_MAX ? null : readUpTo(fd, TOOL_FILE_MAX, size);
+    if (got && !got.more) return got.bytes;
+    const how = tool === 'Read' ? 'Read a part of it with Bash (head, tail, sed -n, grep).' : 'Change it with Bash instead (sed -i, a short script).';
+    throw new Error(`${file} is ${got ? `over ${mib(TOOL_FILE_MAX)}` : mib(size)} MiB: Read and Edit take files up to ${mib(TOOL_FILE_MAX)} MiB. ${how}`);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Writes `data` as the whole of `file` (made when missing), opened with openNoWait. */
+function writeToolFile(file: string, data: string) {
+  const { fd } = openNoWait(file, fs.constants.O_WRONLY | fs.constants.O_CREAT);
+  try {
+    fs.ftruncateSync(fd, 0);
+    fs.writeFileSync(fd, data);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 const GLOB_WORKER = `
@@ -724,7 +750,7 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     }
     case 'Read': {
       const file = abs(a.file_path);
-      const bytes = readSafe(file) ?? fs.readFileSync(notSpecial(file));
+      const bytes = readToolFile(file, 'Read');
       // A binary file (a NUL byte near the start, git's test) would reach the model as thousands of characters of
       // mojibake: say what it is instead, as Claude Code's Read does for files it cannot show.
       if (bytes.subarray(0, 8000).includes(0)) return { text: `${file} is a binary file (${bytes.length} bytes${binaryKind(bytes)}): Read shows only text. Look at it with Bash (file, xxd, a converter) if you need to.`, isError: true };
@@ -742,8 +768,7 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       const shown: string[] = [];
       let size = 0;
       for (const l of lines.slice(from - 1, from - 1 + n)) {
-        // clip, not slice: a very long line never reaches the model with half an emoji at the cut.
-        const row = `${String(from + shown.length).padStart(6)}\t${l.length > 2000 ? `${clip(l, 2000)}…` : l}`;
+        const row = `${String(from + shown.length).padStart(6)}\t${clipDots(l, 2000)}`;
         size += row.length + 1;
         if (size > READ_MAX) break;
         shown.push(row);
@@ -756,14 +781,14 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       if (typeof a.content !== 'string') return { text: 'Write requires content as a string.', isError: true };
       const file = abs(a.file_path);
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(notSpecial(file), a.content);
+      writeToolFile(file, a.content);
       return { text: `Wrote ${file} (${lineCount(a.content)} lines).` };
     }
     case 'Edit': {
       if (typeof a.old_string !== 'string' || typeof a.new_string !== 'string') return { text: 'Edit requires old_string and new_string as strings.', isError: true };
       if (a.replace_all !== undefined && typeof a.replace_all !== 'boolean') return { text: 'replace_all must be a boolean.', isError: true };
       const file = abs(a.file_path);
-      const bytes = readSafe(file) ?? fs.readFileSync(notSpecial(file));
+      const bytes = readToolFile(file, 'Edit');
       if (!isUtf8(bytes)) return { text: 'Edit requires valid UTF-8. The file was left unchanged.', isError: true };
       const raw = bytes.toString('utf8');
       // A file whose every line ends in CRLF is matched and edited with LF line ends and written back with CRLF, so a
@@ -774,11 +799,15 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       const old = lf(a.old_string);
       const neu = lf(a.new_string);
       if (!old) return { text: 'old_string is empty.', isError: true };
-      const count = text.split(old).length - 1;
+      // Mixed line ends (an LF line appended to a CRLF file): Read shows them all alike, so \n in old_string matches either
+      // one. The new text gets the line end found at its place; the rest of the file keeps its own.
+      const mixed = !crlf && raw.includes('\r\n') ? new RegExp(old.replace(/\r\n/g, '\n').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\n/g, '\\r?\\n'), 'g') : null;
+      const eolAt = (at: number) => /\r?\n/.exec(raw.slice(at))?.[0] ?? '\n';
+      const count = mixed ? [...raw.matchAll(mixed)].length : text.split(old).length - 1;
       if (!count) return { text: `old_string not found in ${file}. Read the file and copy the text exactly.`, isError: true };
       if (count > 1 && !a.replace_all) return { text: `old_string is found ${count} times in ${file}: give more context, or set replace_all.`, isError: true };
-      const out = a.replace_all ? text.split(old).join(neu) : text.replace(old, () => neu);
-      fs.writeFileSync(notSpecial(file), crlf ? out.replace(/\n/g, '\r\n') : out);
+      const out = mixed ? raw.replace(mixed, (_m, at: number) => neu.replace(/\r?\n/g, eolAt(at))) : a.replace_all ? text.split(old).join(neu) : text.replace(old, () => neu);
+      writeToolFile(file, crlf ? out.replace(/\n/g, '\r\n') : out);
       return { text: `Edited ${file} (${a.replace_all ? count : 1} replacement${a.replace_all && count > 1 ? 's' : ''}).` };
     }
     case 'Glob': {
@@ -794,14 +823,28 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       return { text: list.length ? list.map((f) => path.resolve(base, f)).join('\n') + (found.length > 500 ? `\n[${found.length - 500} more]` : '') : 'No files found.' };
     }
     case 'Grep': {
+      const openable = (dir: string) => {
+        try {
+          fs.opendirSync(dir).closeSync();
+          return true;
+        } catch {
+          return false;
+        }
+      };
       const where = a.path ? abs(a.path) : o.cwd;
       hasRg ??= (await runCommand('rg', ['--version'], { cwd: o.cwd, timeoutMs: 5000 })).code === 0;
       const args = hasRg
-        ? ['-n', '--no-heading', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '--hidden', '--glob', '!.git', '--glob', '!node_modules', '-e', str(a.pattern), where]
-        : ['-rnE', '--exclude-dir=node_modules', '--exclude-dir=.git', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? [`--include=${str(a.glob)}`] : []), '-e', str(a.pattern), where];
+        ? ['-n', '--no-heading', '--no-messages', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '--hidden', '--glob', '!.git', '--glob', '!node_modules', '-e', str(a.pattern), where]
+        : ['-rnEs', '--exclude-dir=node_modules', '--exclude-dir=.git', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? [`--include=${str(a.glob)}`] : []), '-e', str(a.pattern), where];
       const r = await runCommand(hasRg ? 'rg' : 'grep', args, { cwd: o.cwd, timeoutMs: 60_000, signal: o.signal });
       if (r.timedOut || r.code === null) return { text: commandText(r.out, r.dropped, `\n[${r.timedOut ? 'timed out' : r.signal ?? 'cancelled'}]`), isError: true };
       if (r.code === 1 && !r.out.trim()) return { text: 'No matches.' };
+      // A folder on the way that cannot be read (a database's data folder): --no-messages / -s leave out its message, the
+      // exit code is still 2, and the rest was searched. In a readable folder that is the result (every hit starts with the
+      // folder's path, nothing printed is no match); a bad pattern still prints its error, which does not.
+      if (r.code === 2 && openable(where) && (!r.out.trim() || r.out.startsWith(path.join(where, '/')))) {
+        return { text: commandText(r.out, r.dropped) || 'No matches.' };
+      }
       return { text: commandText(r.out, r.dropped) || 'No matches.', isError: r.code > 1 };
     }
   }
@@ -824,23 +867,26 @@ function startSize(s: Session, fixed: number): number {
   return Math.max(all, s.counted.tokens + estimate(s.messages.slice(s.counted.messages)));
 }
 
-/** Messages as text for the summary, the oldest cut first when it does not fit. */
+/** Messages as text for the summary. Too long, it keeps the first message (the goal, or the summary of an earlier
+ *  compaction) and the newest part. */
 function asText(messages: Msg[], max: number): string {
   const parts = messages.map((m) => {
     if (m.role === 'tool') return `[tool result] ${cut(m.content, 2000)}`;
     if (m.role === 'assistant') return `[agent] ${m.content ?? ''}${m.tool_calls?.length ? ` ${m.tool_calls.map((c) => `[calls ${c.function.name} ${cut(c.function.arguments, 600)}]`).join(' ')}` : ''}`;
     return `[${m.role === 'user' ? 'person' : m.role}] ${m.content}`;
   });
-  let text = parts.join('\n\n');
-  if (text.length > max) text = `[… earlier part cut …]\n${text.slice(-max)}`;
-  return text;
+  const text = parts.join('\n\n');
+  if (text.length <= max) return text;
+  const first = cut(parts[0], Math.floor(max / 3));
+  return `${first}\n\n[… earlier part cut …]\n${clipEnd(text, max - first.length)}`;
 }
 
 /**
  * Replaces the older part of the session with a summary. The current turn (from its last person message on) stays,
- * unless it alone is the bulk: then everything is summarized and the agent is told to go on. Returns the sizes.
+ * unless it alone is the bulk: then everything is summarized and the agent is told to go on (unless compacted by hand,
+ * where the next message is the person's). Returns the sizes.
  */
-export async function compactSession(o: LoopOptions, s: Session, instructions = ''): Promise<{ before: number; after: number; summary: string } | null> {
+export async function compactSession(o: LoopOptions, s: Session, instructions = '', manual = false): Promise<{ before: number; after: number; summary: string } | null> {
   if (s.messages.length < 2) return null;
   // The sizes the chat shows: the whole context, the system prompt (and tools, roughly) included.
   const fixed = Math.ceil(o.system.length / 4) + 2000;
@@ -867,8 +913,9 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
   // content filter) never replaces the conversation: the older messages would be gone for good. It counts like an
   // empty one (#3252).
   if (!summary || ans.finish === 'length' || ans.finish === 'content_filter') return null;
-  const note: Msg = { role: 'user', content: `[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${keepTail ? '' : '\n\nGo on with the task from where the summary ends.'}` };
-  s.messages = keepTail ? [note, { role: 'assistant', content: 'Understood.' }, ...tail] : [note];
+  const resume = !keepTail && !manual;
+  const note: Msg = { role: 'user', content: `[Dreamshift: the earlier part of this conversation was compacted. Its summary:\n${summary}\n]${resume ? '\n\nGo on with the task from where the summary ends.' : ''}` };
+  s.messages = resume ? [note] : [note, { role: 'assistant', content: 'Understood.' }, ...tail];
   delete s.counted; // it counted the messages the summary replaced
   const after = estimate(s.messages) + fixed;
   o.onCompact?.(before, after, summary);
@@ -881,8 +928,8 @@ export async function compactSession(o: LoopOptions, s: Session, instructions = 
  *  session and the call. */
 const uniqueUsage = (u: LoopUsage, call: string): LoopUsage => ({ ...u, id: `${u.id || 'call'}:${call}` });
 
-/** Races a promise against the abort: Stop ends a tool call that hangs (a connector that never answers). */
-function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopped: T): Promise<T> {
+/** Races a promise against the abort: Stop ends a tool call or a tool list that hangs (a connector that never answers). */
+export function orAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, stopped: T): Promise<T> {
   if (!signal) return p;
   if (signal.aborted) return Promise.resolve(stopped);
   return new Promise<T>((resolve, reject) => {
@@ -905,7 +952,7 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
   const save = () => saveSession(o.sessionFile, s);
   const compactMatch = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/i);
   if (compactMatch) {
-    await compactSession(o, s, compactMatch[1] ?? '');
+    await compactSession(o, s, compactMatch[1] ?? '', true);
     save();
     return { lastText: '', steps: 0, stopped: 'end', sessionId: s.id };
   }
@@ -956,9 +1003,9 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
     // A truncated completion is incomplete even if its tool arguments parse. Drop its calls from the session too.
     const toolCalls = wasCut ? [] : ans.toolCalls;
     const text = ans.content.trim() + (wasCut ? CUT_NOTE : '');
-    // OpenRouter's reasoning_details (thought signatures) go back with the message; plain reasoning text does not
-    // (servers that do not know the field may refuse it).
-    const reasoning = ans.reasoningDetails.length ? { reasoning_details: ans.reasoningDetails } : {};
+    // OpenRouter's reasoning_details (thought signatures) go back with the message, else the reasoning_content of a server
+    // that sent one: DeepSeek and Kimi refuse the next call without it. Others never get a field they may not know.
+    const reasoning = ans.reasoningDetails.length ? { reasoning_details: ans.reasoningDetails } : ans.reasoningContent !== undefined ? { reasoning_content: ans.reasoningContent } : {};
     // An empty answer without tool calls is not kept: APIs refuse an assistant message without content.
     if (toolCalls.length) s.messages.push({ role: 'assistant', content: ans.content || null, tool_calls: toolCalls, ...reasoning });
     else if (ans.content) s.messages.push({ role: 'assistant', content: ans.content, ...reasoning });

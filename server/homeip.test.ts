@@ -45,6 +45,27 @@ test('a pasted proxy with ! in its login keeps working after it is saved', () =>
   assert.equal(browserExits(env).careful, up);
 });
 
+test('a URL-format proxy with unencoded password characters or a trailing slash parses and saves', () => {
+  const env = envOf();
+  const up = parseUpstream('socks5://ann:p!@+=s$s@isp.example.com:1080/');
+  assert.equal(up, 'socks5://ann:p%21%40%2B%3Ds%24s@isp.example.com:1080');
+  assert.equal(decodeURIComponent(new URL(up!).password), 'p!@+=s$s');
+  saveUpstream(up!, 'ann', env);
+  assert.equal(browserExits(env).careful, up);
+  assert.equal(parseUpstream('http://ann:s3cret@isp.example.com:12323/'), 'http://ann:s3cret@isp.example.com:12323');
+  assert.equal(parseUpstream('http://ann:p%40ss@isp.example.com:12323/'), 'http://ann:p%40ss@isp.example.com:12323');
+  assert.equal(parseUpstream('http://evil.example.com:80/path@isp.example.com:12323'), null);
+});
+
+test('a URL-format proxy with literal % in its login encodes it instead of failing decodeURIComponent', () => {
+  const up = parseUpstream('http://ann:100%safe@isp.example.com:12323');
+  assert.equal(up, 'http://ann:100%25safe@isp.example.com:12323');
+  assert.equal(decodeURIComponent(new URL(up!).password), '100%safe');
+  assert.equal(parseUpstream('socks5://ann:pass%@isp.example.com:1080'), 'socks5://ann:pass%25@isp.example.com:1080');
+  assert.equal(parseUpstream('http://ann:pass%FF@isp.example.com:12323'), 'http://ann:pass%25FF@isp.example.com:12323');
+  assert.equal(parseUpstream('http://ann:p%40ss@isp.example.com:12323'), 'http://ann:p%40ss@isp.example.com:12323');
+});
+
 test('set up in the app: the careful exit with its login, the whole list on it once, never shown with the login', () => {
   const env = envOf();
   assert.equal(homeIpSet(env), false);

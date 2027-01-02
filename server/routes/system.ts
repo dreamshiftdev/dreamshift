@@ -5,25 +5,25 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { GIT_STATUS_CAP, runCapped } from '../capout.ts';
-import { clip } from '../../web/imagerefs.ts';
+import { clip } from '../../shared/text/clip.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { meshConfig } from '../mesh.ts';
 import type { Router } from './router.ts';
-import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, ROOT, chunksOf, expandHome, json, readBody, route, tooLarge } from './router.ts';
+import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, RECORDING_LIMIT, ROOT, expandHome, json, readBody, readCapped, route } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
-import { projectsRoot, recentFolders, subfolders } from '../folderpick.ts';
+import { isExistingDir, projectsRoot, recentFolders, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { defaultProvider, modelsReady } from '../modelready.ts';
 import { claudeInstalled } from '../claudebin.ts';
 import { chromeInstalled } from '../chromeinstalled.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
-import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
+import { broadcast, createTask, getEvents, getTask, listTasks, tasksFor } from '../store.ts';
 import { OWNER_AVATAR, avatarState, avatarUrl, setUpload, withAvatars } from '../avatars.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
 import { readAuthEvents, summarizeAuthEvents } from '../authevents.ts';
-import { boxDraftOf, cleanup, dictationStatus, finishText, heardLanguage, transcribe } from '../dictate.ts';
+import { boxDraftOf, cleanup, dictationStatus, finishText, heardLanguage, languagesOfPerson, transcribe } from '../dictate.ts';
 import { applySnippets, spokenMarks } from '../dictformat.ts';
 import { languagesOf, speechPrefs } from '../speech/prefs.ts';
 import { saveVoice, voiceOf, voiceText } from '../voice.ts';
@@ -41,7 +41,7 @@ import { serverLabel } from '../servername.ts';
 import { linkedServer } from '../linkedserver.ts';
 import { uiCaps } from '../caps.ts';
 import { mobileListening } from '../mobile.ts';
-import { pushConfigured } from '../push.ts';
+import { needingFor, needingRowsFor, pushConfigured } from '../push.ts';
 import { relayUrl } from '../pushrelay.ts';
 import { providers as vaultProviders } from '../vault.ts';
 import { hasVaults } from '../sitelogins.ts';
@@ -49,7 +49,7 @@ import { incognitoAvailable } from '../incognito.ts';
 import { whatsappAvailable } from '../whatsapp.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { actingPerson, ctxPerson, insideHome, isAdmin, personHome, trackTerminal } from '../authz.ts';
-import { isMultiplayer, listPeople, publicPeople, renamePerson, type Person } from '../people.ts';
+import { adminOnServer, isMultiplayer, listPeople, publicPeople, renamePerson, type Person } from '../people.ts';
 import { runAs } from '../runas.ts';
 import { origin, sendAs } from './tasks.ts';
 import { retroEpisodes } from '../retro.ts';
@@ -145,7 +145,7 @@ export function capsFor(ctx: Ctx) {
   return uiCaps({
     mode: MODE,
     multiplayer: mp,
-    person: p ? { admin: !!p.admin } : null,
+    admin: adminOnServer(ctx.person),
     linkedServer: isServer() ? null : linkedServer(),
     mobileListening: mobileListening(),
     pushConfigured: pushConfigured() || relayUrl() !== null, // the public phone app can always go through the push relay
@@ -292,8 +292,8 @@ export function register(router: Router) {
       let text = clip(String(body.text ?? ''), 20000);
       // `finish`: text made on the person's device (Apple Speech on their Mac or phone): it gets the fixes every engine
       // here gets first (their dictionary, filler words, spoken marks), then the clean-up and snippets.
-      if (body.finish === true) text = finishText(text, prefs, /^[a-z]{2,3}$/.test(String(body.language)) ? String(body.language) : 'auto');
-      else text = spokenMarks(text);
+      if (body.finish === true) text = finishText(text, prefs, /^[a-z]{2,3}$/.test(String(body.language)) ? String(body.language) : 'auto', getSettings(ctx.person ?? null).language);
+      else text = spokenMarks(text, languagesOfPerson(ctx.person));
       const withSnippets = (t: string) => (prefs.snippets.length ? applySnippets(t, prefs.snippets).text : t);
       if (body.polish === false) return json(res, 200, { text: withSnippets(text) });
       try {
@@ -304,18 +304,13 @@ export function register(router: Router) {
     }
     // A voice message (voice.ts): saved and transcribed in the background; the reply or new task carries its id.
     if (parts[1] === 'voice' && !parts[2] && method === 'POST') {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      for await (const chunk of chunksOf(req)) {
-        size += chunk.length;
-        if (size > 30 * 1024 * 1024) return tooLarge(req, res, 'The recording is too long.');
-        chunks.push(chunk);
-      }
+      const recording = await readCapped(req, res, RECORDING_LIMIT, 'The recording is too long.');
+      if (!recording) return true;
       if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Dreamshift.' });
       if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
       try {
         // `before`/`after`: the box's text around the cursor (dictation into a box), for the clean-up.
-        return json(res, 200, saveVoice(Buffer.concat(chunks), ctx.person, url.searchParams.get('lang') ?? 'auto', boxDraftOf(url.searchParams.get('before'), url.searchParams.get('after'))));
+        return json(res, 200, saveVoice(recording, ctx.person, url.searchParams.get('lang') ?? 'auto', boxDraftOf(url.searchParams.get('before'), url.searchParams.get('after'))));
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });
       }
@@ -337,16 +332,11 @@ export function register(router: Router) {
       }
       if (method === 'POST') {
         if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Voice).' });
-        const chunks: Buffer[] = [];
-        let size = 0;
-        for await (const chunk of chunksOf(req)) {
-          size += chunk.length;
-          if (size > 30 * 1024 * 1024) return tooLarge(req, res, 'Too long');
-          chunks.push(chunk);
-        }
+        const recording = await readCapped(req, res, RECORDING_LIMIT, 'Too long');
+        if (!recording) return true;
         const lang = url.searchParams.get('lang') ?? 'auto';
         try {
-          const text = await transcribe(Buffer.concat(chunks), /^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8})?)$/.test(lang) ? lang : 'auto', { person: ctx.person });
+          const text = await transcribe(recording, /^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8})?)$/.test(lang) ? lang : 'auto', { person: ctx.person });
           // `language`: what the text is in, so the next request of the same dictation can skip detection.
           return json(res, 200, { text, language: heardLanguage(text, ctx.person) });
         } catch (e) {
@@ -356,10 +346,21 @@ export function register(router: Router) {
     }
     // The person closed the shared server's notice (GET /api/me `sharedChats`): on all their devices. Their own click.
     if (parts[1] === 'me' && parts[2] === 'shared-chats-seen' && parts.length === 3 && method === 'POST') {
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can close this notice.' });
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can close this notice.' });
       saveSettings({ sharedChatsSeen: true });
       broadcast({ type: 'me' });
       return json(res, 200, { ok: true });
+    }
+    // The chats that need the person now, as the badge counts them (push.ts needingFor): the desktop app's watcher of
+    // a saved server it does not show (electron/watch.cjs) counts and notifies from this. Only chats in the person's list.
+    if (parts[1] === 'me' && parts[2] === 'needs-you' && parts.length === 3 && method === 'GET') {
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person’s own apps read this.' });
+      const p = ctx.person ?? null;
+      const now = Date.now();
+      const mine = new Set(tasksFor(p).map((t) => t.id));
+      const rows = new Set(needingRowsFor(p, now).filter((t) => mine.has(t.id)).map((t) => t.id));
+      const rowOf = (t: { id: string; sideOf?: string | null }) => (t.sideOf && rows.has(t.sideOf) ? t.sideOf : rows.has(t.id) ? t.id : null);
+      return json(res, 200, needingFor(p, now).filter((t) => mine.has(t.id)).map((t) => ({ id: t.id, title: t.title, pending: t.pending ?? null, asking: !!t.asking, row: rowOf(t) })));
     }
     if (parts[1] === 'me' && method === 'GET') {
       const p = ctxPerson(ctx);
@@ -391,7 +392,7 @@ export function register(router: Router) {
       if (!me) return json(res, 403, { error: 'You are not a person of this server.' });
       if (method === 'GET') return json(res, 200, avatarState(me.id));
       if (method !== 'POST') return false;
-      if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !actingPerson(ctx))) return json(res, 403, { error: 'Only the person changes their profile picture.' });
+      if (byAgent(ctx) || (isMultiplayer() && !actingPerson(ctx))) return json(res, 403, { error: 'Only the person changes their profile picture.' });
       const body = await readBody(req, 2 * 1024 * 1024);
       try {
         if (typeof body.data === 'string') setUpload(me.id, Buffer.from(body.data.replace(/^data:[^,]*,/, ''), 'base64'));
@@ -406,7 +407,7 @@ export function register(router: Router) {
     // {name}). Never an agent: names are how people see each other.
     if (parts[1] === 'people' && parts.length === 3 && method === 'POST') {
       if (!isMultiplayer()) return json(res, 404, { error: 'A shared server only.' });
-      if (!isAdmin(ctx) || ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin renames another person (everyone renames themselves in Settings › Profile).' });
+      if (!isAdmin(ctx) || byAgent(ctx)) return json(res, 403, { error: 'Only an admin renames another person (everyone renames themselves in Settings › Profile).' });
       const body = await readBody(req);
       const p = renamePerson(parts[2], typeof body.name === 'string' ? body.name : '');
       if (!p) return json(res, 400, { error: 'An existing person and a name of one line.' });
@@ -424,7 +425,7 @@ export function register(router: Router) {
     if (parts[1] === 'folder-info') {
       const dir = expandHome(url.searchParams.get('cwd') ?? '', homeOf(ctx));
       const me = ctxPerson(ctx);
-      if (!dir || !fs.existsSync(dir) || (me && !insideHome(me, dir))) return json(res, 200, { exists: false, branch: null, changed: 0, ahead: 0 });
+      if (!dir || !isExistingDir(dir) || (me && !insideHome(me, dir))) return json(res, 200, { exists: false, branch: null, changed: 0, ahead: 0 });
       // `instructions`: the folder has a CLAUDE.md or AGENTS.md (the new-task view offers to write one when not).
       const instructions = ['CLAUDE.md', '.claude/CLAUDE.md', 'AGENTS.md'].some((f) => fs.existsSync(path.join(dir, f)));
       return json(res, 200, { exists: true, instructions, ...(await gitInfoAs(me, dir)) });
@@ -476,10 +477,10 @@ export function register(router: Router) {
     }
     if (parts[1] === 'auth-events' && method === 'GET') {
       // The sign-in log (authevents.ts): renewals, refusals and sign-outs of AI provider logins. A person sees their own
-      // rows; an admin's `?all=1` sees everyone's (server diagnosis). Never a secret in a row.
+      // rows; an admin's own `?all=1` (not their agent's) sees everyone's (server diagnosis). Never a secret in a row.
       const since = Date.parse(url.searchParams.get('since') ?? '') || Date.now() - 7 * 864e5;
       const until = Date.parse(url.searchParams.get('until') ?? '') || Date.now();
-      const all = url.searchParams.get('all') === '1' && isAdmin(ctx);
+      const all = url.searchParams.get('all') === '1' && isAdmin(ctx) && !byAgent(ctx);
       const rows = readAuthEvents(since, until, all ? null : ctx.person);
       return json(res, 200, { summary: summarizeAuthEvents(rows), events: rows });
     }

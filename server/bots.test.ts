@@ -252,6 +252,24 @@ test('assistantStats: the WhatsApp chat as a read-only Bot (messages this week, 
   assert.equal(off.stuck?.why, 'No messenger is linked');
 });
 
+test('a fixed Bot keeps only what the person changed: renamed with Telegram linked, it still names Telegram', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  const { registerChannel } = await import('./channels.ts');
+  registerChannel({ id: 'telegram', label: 'Telegram', available: () => true, live: () => true, linked: () => true, format: (md) => md, maxLen: 4000, async send() {} });
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet', channel: 'whatsapp' });
+  const shown = () => bots.assistantStats(store.getTask(t.id)!, [], { linked: true, via: ['Telegram'], state: 'off', number: null, allowed: 0, guests: 0 }, 0).bot;
+  const job = shown().job;
+  assert.match(job, /^Your personal assistant in Telegram:/);
+  // Bot settings sends the description it shows along with the new name.
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/bot`, { name: 'Reel', job })).status, 200);
+  assert.equal(shown().name, 'Reel');
+  assert.equal(shown().job, job);
+  const saved = store.getTask(t.id)!.bot!;
+  assert.equal(saved.name, 'Reel');
+  assert.ok(!('job' in saved) && !('face' in saved), 'no copy of the default in task.bot');
+});
+
 test('runJobNow: Run now wakes a Bot at once, skips the gate, keeps the schedule; refuses a busy one', () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
   const b = bots.botFrom({ name: 'Now', job: 'j' }, null, t.id);
@@ -266,6 +284,26 @@ test('runJobNow: Run now wakes a Bot at once, skips the gate, keeps the schedule
   assert.equal(after.workflow?.jobs[0].nextRunAt, next, 'the schedule stays');
   store.updateTask(t.id, { busy: true });
   assert.match(runJobNow(t.id, 'r1') ?? '', /busy/);
+});
+
+test('runJobNow: a chat that stopped on an error, was stopped or waits in Later runs on Run now, never by the timer; a limit or a wait for the computer still refuses', () => {
+  const chat = (state: Parameters<typeof store.updateTask>[1]) => {
+    const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+    store.updateTask(t.id, { status: 'input', pending: null, workflow: { jobs: [{ id: 'r1', cron: '0 9 * * *', prompt: 'x', nextRunAt: Date.now() - 1000, fresh: true }] }, ...state });
+    return t.id;
+  };
+  for (const state of [{ pending: 'error' }, { pending: 'stopped' }, { remindAt: Date.now() + 3_600_000 }] as const) {
+    const id = chat(state);
+    tick();
+    assert.ok(!store.getTask(id)!.freshRun, `the timer skips it: ${JSON.stringify(state)}`);
+    assert.equal(runJobNow(id, 'r1'), null, JSON.stringify(state));
+    assert.ok(store.getTask(id)!.freshRun, `the run started: ${JSON.stringify(state)}`);
+  }
+  for (const state of [{ busy: true }, { pending: 'limit' }, { macWait: Date.now() }] as const) {
+    const id = chat(state);
+    assert.match(runJobNow(id, 'r1') ?? '', /It is busy now/, JSON.stringify(state));
+    assert.ok(!store.getTask(id)!.freshRun, `nothing started: ${JSON.stringify(state)}`);
+  }
 });
 
 test('botFrom: team, manager and notify; botNote tells the agent its team and manager', () => {

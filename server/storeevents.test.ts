@@ -13,8 +13,18 @@ process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 
 const store = await import('./store.ts');
+const { FORKED_FROM, forkedFromNote } = await import('../shared/items/noteitem.ts');
 
 const card = { kind: 'ask' as const, question: 'Q?', options: [], links: [], commands: [] };
+
+test("a fork's first line keeps its key with no title and no text (an image-only message), also from its file", () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  store.addEvent(t.id, forkedFromNote('', ''));
+  const line = () => store.getEvents(t.id).find((e) => e.kind === 'status') as { labelKey?: string } | undefined;
+  assert.equal(line()?.labelKey, FORKED_FROM);
+  store.sweepEvents(0);
+  assert.equal(line()?.labelKey, FORKED_FROM);
+});
 
 test('an idle list is dropped and comes back the same from its file, patches included', () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
@@ -279,6 +289,17 @@ test('Task.plan: the step list follows the plan tools, a done card closes it, a 
   store.getEvents(t.id);
   await new Promise((r) => queueMicrotask(() => r(null))); // allow: the backfill runs in a microtask after the read
   assert.deepEqual(plan(), ['A:completed', 'B:completed']);
+});
+
+test('Task.plan: a done card closes the list only once the orchestrator took it', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  const ev = store.addEvent(t.id, { kind: 'tool', name: 'TaskCreate', summary: 'A', input: JSON.stringify({ subject: 'A' }) });
+  store.patchEvent(t.id, ev.id, { result: 'Task #1 created successfully: A' });
+  const plan = () => store.getTask(t.id)?.plan?.map((p) => p.status);
+  const done = store.addEvent(t.id, { kind: 'done', summary: 'ok', links: [], deciding: true });
+  assert.deepEqual(plan(), ['pending']);
+  store.patchEvent(t.id, done.id, { deciding: false });
+  assert.deepEqual(plan(), ['completed']);
 });
 
 test('the Now line of a step is in present tense with its key, so each app translates it', () => {

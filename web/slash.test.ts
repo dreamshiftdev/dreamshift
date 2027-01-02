@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isAgentCommand, matchSlash, parseSlash, shownCommands, slashAction, slashList, slashQuery } from "./slash.ts";
+import { commandText, isAgentCommand, matchSlash, parseSlash, shownCommands, slashAction, slashList, slashQuery } from "./slash.ts";
 
 const session = shownCommands(
   [
@@ -48,6 +48,11 @@ test("sending: a mapped command runs in Dreamshift; /compact with instructions a
   const list = slashList(session);
   assert.deepEqual(parseSlash("/review 123"), { name: "review", args: "123" });
   assert.equal(parseSlash("no command"), null);
+  // A Chinese or Japanese keyboard's full-width name is the same command; its arguments stay as typed.
+  assert.deepEqual(parseSlash("／ｒｅｖｉｅｗ １２３"), { name: "review", args: "１２３" });
+  assert.equal(commandText("／ｃｏｍｐａｃｔ 要点，保留"), "/compact 要点，保留");
+  assert.equal(commandText("不是命令／ｘ"), "不是命令／ｘ");
+  assert.equal(slashAction("／ｍｏｄｅｌ", list)?.slash.name, "model");
   assert.equal(slashAction("/model", list)?.slash.name, "model");
   assert.equal(slashAction("/Model", list)?.slash.name, "model");
   assert.equal(slashAction("/cost", list)?.slash.name, "usage");
@@ -90,4 +95,14 @@ test("shownCommands keeps a long description and argument hint whole at their li
   const [c] = shownCommands([{ name: "x", description: `${"d".repeat(199)}\u{1F600}tail`, argumentHint: `${"h".repeat(79)}\u{1F600}tail` }]);
   assert.equal(c.description, "d".repeat(199));
   assert.equal(c.argumentHint, "h".repeat(79));
+});
+
+test("commands typed with Japanese ・ or Chinese 、 on the slash key parse and normalize", () => {
+  const list = slashList(session);
+  assert.deepEqual(parseSlash("・model"), { name: "model", args: "" });
+  assert.equal(slashAction("・model", list)?.slash.name, "model");
+  assert.equal(slashAction("、clear", list)?.slash.run.kind, "clear");
+  assert.equal(commandText("・compact 要点，保留"), "/compact 要点，保留");
+  assert.equal(isAgentCommand("、review 123", session), true);
+  assert.equal(parseSlash("・項目"), null);
 });

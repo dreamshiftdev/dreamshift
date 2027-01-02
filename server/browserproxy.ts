@@ -10,7 +10,8 @@
 // away from here anyway).
 //
 // It runs in the browser host (browserhost.ts: it lives as long as the Chromes that use it, through service restarts)
-// or, without a host (a Mac, a test instance), in the service. Like the host it imports nothing from server/.
+// or, without a host (a Mac, a test instance), in the service. Like the host it imports nothing from server/ but the
+// small pure files beside it (relaystatus.ts) and kit/lib/localaddr.mjs. Which hosts go direct: staysDirect there.
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -18,6 +19,7 @@ import path from 'node:path';
 import tls from 'node:tls';
 import { relayStatus } from './relaystatus.ts';
 import { domainToASCII } from 'node:url';
+import { staysDirect } from '../kit/lib/localaddr.mjs';
 
 export type ProxyConfig = {
   /** The default exit (null: direct). */
@@ -47,13 +49,6 @@ function loginOf(p: URL): { user: string; pass: string } | null {
   return { user: decodeURIComponent(p.username), pass: decodeURIComponent(p.password) };
 }
 
-/** Hosts that never take an exit: loopback, private and Dreamshift network (100.64.0.0/10) addresses and *.local (same as the old PAC). */
-export function isLocalHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
-  if (h === 'localhost' || h.endsWith('.localhost') || h === '::1' || h.endsWith('.local')) return true;
-  if (!net.isIPv4(h)) return false;
-  return /^(127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h);
-}
 
 /** A site's host name: two labels or more, the last of letters or punycode (xn--p1ai is .рф, xn--fiqs8s .中国). */
 const SITE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9]([a-z0-9-]{0,57}[a-z0-9])?)$/;
@@ -125,7 +120,7 @@ export class SiteProxy {
   /** The upstream for a host: a proxy URL, or '' for direct. */
   upstreamFor(host: string): string {
     const h = host.toLowerCase().replace(/\.$/, '');
-    if (isLocalHost(h) || net.isIP(h.replace(/^\[|\]$/g, ''))) return isLocalHost(h) ? '' : (this.cfg.fallback ?? '');
+    if (staysDirect(h) || net.isIP(h.replace(/^\[|\]$/g, ''))) return staysDirect(h) ? '' : (this.cfg.fallback ?? '');
     const labels = h.split('.');
     for (let i = 0; i < labels.length - 1; i++) {
       const p = this.table.get(labels.slice(i).join('.'));
@@ -431,11 +426,12 @@ function basic(l: { user: string; pass: string }): string {
   return `Basic ${Buffer.from(`${l.user}:${l.pass}`).toString('base64')}`;
 }
 
-function ipv6Bytes(ip: string): Buffer {
-  const [a, b = ''] = ip.split('::');
+export function ipv6Bytes(ip: string): Buffer {
+  const norm = ip.replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_, a, b, c, d) => `${((+a << 8) | +b).toString(16)}:${((+c << 8) | +d).toString(16)}`);
+  const [a, b = ''] = norm.split('::');
   const left = a ? a.split(':') : [];
   const right = b ? b.split(':') : [];
-  const parts = ip.includes('::') ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left;
+  const parts = norm.includes('::') ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left;
   const out = Buffer.alloc(16);
   parts.forEach((h, i) => out.writeUInt16BE(parseInt(h || '0', 16), i * 2));
   return out;

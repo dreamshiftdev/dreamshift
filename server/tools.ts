@@ -13,6 +13,7 @@ import os from 'node:os';
 import { activity } from './activity.ts';
 import { noteToolCall, toolCallsOf } from './toolcalls.ts';
 import { readHistory, type HistoryKind } from './sessionhandover.ts';
+import { matches } from '../web/search.ts';
 import { isThinking } from '../web/toolitem.ts';
 import { getPlace, isMacPlace, isRemote, listPlaces } from './places.ts';
 import { fileTarget, localBrowserUrlFor, refuseSecret } from './localbrowser.ts';
@@ -31,7 +32,7 @@ import { NOT_REACHABLE, reachableFrom, startNoteFor, tellChat } from './overlap.
 import { type Ctx, LOCAL_CTX } from './ctx.ts';
 import { isMultiplayer, getPerson } from './people.ts';
 import { asPerson, getSettings, userName } from './settings.ts';
-import { clockLabel, personZone, timeLabel } from './cronzone.ts';
+import { clockLabel, personZone, timeLabel, zoneForEdit } from './cronzone.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
 import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, sudoCardError } from './asks.ts';
@@ -41,9 +42,10 @@ import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { deriveWatch, parseWatch, type CardWatch, type DerivedWatch } from './cardwatch.ts';
 import { askBeforeAnswer, cardNeedsText, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
-import { jobConnectors } from './schedgate.ts';
-import { addJob, checkCron, normalizeCron } from './addjob.ts';
+import { jobConnectors, jobEnded } from './schedgate.ts';
+import { addJob, checkCron, jobWithCron, normalizeCron } from './addjob.ts';
 import { metrics } from './goaltypes.ts';
+import { cleanDue } from '../web/todos.ts';
 import { workText } from './worklist.ts';
 import { can, deniedMessage, isAdmin, personHome } from './authz.ts';
 import { proposeSplit } from './streams.ts';
@@ -74,7 +76,7 @@ const prRefused = new Map<string, Set<string>>();
 const scheduleRefused = new Map<string, string>();
 import { memoryChanged, memoryMode, memoryOp, whoOf } from './memory.ts';
 import { meshNet, notDoneWhilePrOpen, pagesByUrl } from './prompts.ts';
-import { clip, clipEnd } from '../web/imagerefs.ts';
+import { clip, clipDots, clipEnd } from '../shared/text/clip.ts';
 
 /** What a tool call changes of the running turn: the card it showed, or the done report. */
 
@@ -562,14 +564,8 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         }) as AskEv;
         // The orchestrator decides now, inside the call: an answer goes straight back to the agent (not for the cards
         // orchestratorMayAnswer keeps for the person).
-        let answer: string | null = null;
-        try {
-          answer = orchestratorMayAnswer(ev, getTask(taskId)?.channel) ? await orchestrate(taskId, 'ask') : null;
-        } finally {
-          if (!answer) patchEvent(taskId, ev.id, { deciding: false });
-        }
+        const answer = await decideOn(taskId, ev.id, 'ask', orchestratorMayAnswer(ev, getTask(taskId)?.channel));
         if (answer) {
-          patchEvent(taskId, ev.id, { answered: true, deciding: false, byOrchestrator: true });
           return text(`${n} is not needed for this. The orchestrator answers (not ${n}: they did not see this card, so never tell them or anyone that they approved or chose it):\n${answer}\nContinue the work.`);
         }
         outcome().ask = ev;
@@ -583,7 +579,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
           ? `\nOnly one card is open at a time, so this card replaced your earlier open ${older.length === 1 ? 'card' : 'cards'}:\n${older.map((a) => `- ${a.question}`).join('\n')}\nIf ${n} must still answer one of them and this card does not ask it, call ask_user once more with everything on one card. Else end your turn.`
           : '';
         const selfWatch = [
-          watchCmd ? ` Dreamshift runs your watch \`${watchCmd.length > 120 ? `${watchCmd.slice(0, 120)}…` : watchCmd}\` every few seconds and, once it exits 0, closes the card and sends you a message to go on.` : '',
+          watchCmd ? ` Dreamshift runs your watch \`${clipDots(watchCmd, 120)}\` every few seconds and, once it exits 0, closes the card and sends you a message to go on.` : '',
           login ? ` Dreamshift watches your server-browser tab: once ${n}'s sign-in left the sign-in pages, it closes the card and sends you a message to check it and go on.` : '',
           derived ? ` You gave no \`watch\`, so Dreamshift watches by itself for ${derivedWhat(derived)} and, once it sees that, closes the card and sends you a message to go on. For any other step a command can check, give \`watch\` next time.` : '',
         ].join('');
@@ -628,7 +624,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
               kind: z
                 .enum(['here', 'new', 'remind'])
                 .describe(
-                  `"here": you do it in this session (it continues with \`reply\`). "new": start a new chat in the same folder with \`prompt\` (for a separate topic; this chat stays open, the person archives it themselves); when ${n} keeps follow-ups in the same chat (their setting), it becomes a "here" step with \`prompt\` as its message. "remind": something you (the agent) can do or check once the time is right (follow up on a ticket, re-check a build, wait for a reply): the click hides the chat until \`at\` and wakes you up with \`reply\` (e.g. "Check the Telnyx ticket again"), or brings it back to ${n} if \`reply\` is omitted. Never use "remind" for something only ${n} can do${ownTodos ? ' — put that in \`open_todos\` with a \`due\` date' : ''}.`,
+                  `"here": you do it in this session (it continues with \`reply\`). "new": start a new chat in the same folder with \`prompt\` (for a separate topic; this chat stays open, the person archives it themselves); when ${n} keeps follow-ups in the same chat (their setting), it becomes a "here" step with \`prompt\` as its message. "remind": a reminder for you (see "To-do or reminder" in your Dreamshift instructions): the click hides the chat until \`at\` and wakes you up with \`reply\` (e.g. "Check the Telnyx ticket again"), or brings it back to ${n} if \`reply\` is omitted.`,
                 ),
               reply: z.string().optional().describe('kind "here": the message you get when clicked; default: the label. kind "remind": the message you get when the reminder is due; leave it out to only bring the chat back'),
               prompt: z.string().optional().describe('kind "new": the full prompt of the new chat. It must stand on its own: background, files, links, what done means.'),
@@ -650,14 +646,14 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
               z.object({
                 text: z.string().describe('The to-do, one short line'),
                 group: z.string().optional().describe(`The name of one of ${n}'s to-do groups that fits (${todoGroupsHelp(task0)})`),
-                due: z.string().optional().describe('When to act on it, local time: today ("YYYY-MM-DD") if actionable right now, or the future date/time ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM") if only doable later (e.g. a form opens next Monday, a call next week)'),
+                due: z.string().optional().describe('When to act on it, local time: "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM"'),
               }),
             ]),
           )
           .max(10)
           .optional()
           .describe(
-            `${todoMode === 'auto' ? '' : todoMode === 'off' ? `Leave empty: ${n} turned off agent edits of their to-dos (Dreamshift refuses them). ` : `Only when ${n} asked for a to-do, ${n}'s own rules say so, or ${n} said yes on an ask_user card (else leave it empty). `}Everything left that only ${n} can do — whether now or in the future (a form in their account, a key, a decision, a check on a device, a call next week), one short line each. Set \`due\` to today ("YYYY-MM-DD") if actionable right now, or to the future date/time ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM") if only doable later. They show as a checklist on the card and stay on ${n}'s to-do list (across chats) until ticked, also after Archive. Never list what you can do yourself (use a "remind" next step if you should check or act on it later). Give each the \`group\` that fits it (${todoGroupsHelp(task0)}); leave it out only when none fits.`,
+            `${todoMode === 'auto' ? '' : todoMode === 'off' ? `Leave empty: ${n} turned off agent edits of their to-dos (Dreamshift refuses them). ` : `Only when ${n} asked for a to-do, ${n}'s own rules say so, or ${n} said yes on an ask_user card (else leave it empty). `}Everything left that only ${n} can do (see "To-do or reminder" in your Dreamshift instructions), one short line each with its \`due\`. They show as a checklist on the card and stay on ${n}'s to-do list (across chats) until ticked, also after Archive. Give each the \`group\` that fits it (${todoGroupsHelp(task0)}); leave it out only when none fits.`,
           ),
       },
       async (args) => {
@@ -733,8 +729,10 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
           // Alternatives only mean something with two or more steps to start (reminders are chips of their own).
           ...(args.one_of && steps.filter((s) => s.kind !== 'remind').length > 1 ? { oneOf: true as const } : {}),
           ...(todos.length ? { todos } : {}),
+          // Not shown as open while the orchestrator decides whether the work is done (like ask_user's card).
+          deciding: true,
         }) as NonNullable<ToolOutcome['done']>;
-        const more = await orchestrate(taskId, 'done');
+        const more = await decideOn(taskId, ev.id, 'done');
         if (more) return text(`Not done yet. The orchestrator says:\n${more}\nContinue the work.`);
         outcome().done = ev;
         updateTask(taskId, { status: 'input', pending: 'done' });
@@ -759,27 +757,36 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         fresh: z.boolean().optional().describe('Default true for a new job: each run starts a new short session with only the prompt and a small state file (not this chat); its cards and done report still land in this chat. false only when a run really needs this chat. On an existing job: omitted keeps its setting.'),
         connectors: z.array(z.string()).optional().describe(`Fresh runs: the connectors the run needs, e.g. ["slack-acme"] or ["google-personal", "browser"] ("browser" = the server browser${computer === 'mac' ? ', "cua_mac" = computer use on the Mac' : computer ? `, "cua_pc" = computer use on the ${cw}` : ''}). Dreamshift's own tools are always there. Default: none (a lean session; every connector's tools cost tokens in every run).`),
         model: z.string().optional().describe('Optional model for the runs: "sonnet" (or "haiku") for simple triage runs on the quick model of whatever provider the chat uses (Claude, Codex, Gemini, …); a model id of the chat\'s own provider also works.'),
+        until: z.string().optional().describe('Only when it should end by itself: "2026-12-03 18:30" (no run starts from then on) or "2026-12-03" (the whole day still runs), in the job\'s time zone. Then the job pauses; its history stays. On an existing job: omitted keeps its end, empty removes it. A job that has ended needs one of the two.'),
         title: z.string().optional().describe('A short name for the job, 2-5 words, e.g. "Slack watch" or "Weekly report". The app shows it in the schedule.'),
         about: z.string().optional().describe('One plain sentence for the person: what each run checks or does and when it speaks up, e.g. "Checks Sentry for new errors and opens a fix PR for each new one". Shown on a Bot\'s work list.'),
       },
       async (args) => {
         // Calling it again with the same cron updates that job: fields not given keep their current values.
-        // Match addJob: a goal check at the same time is a separate job.
-        const task = getTask(taskId);
-        const goalIds = new Set(metrics(task?.bot).map((g) => g.id));
-        const cron = normalizeCron(args.cron);
-        const old = task?.workflow?.jobs.find((j) => !goalIds.has(j.id) && normalizeCron(j.cron) === cron);
+        const old = jobWithCron(getTask(taskId), args.cron);
         const gate = args.gate !== undefined ? args.gate.trim() || undefined : old?.gate;
-        const c = checkCron(args.cron, gate);
+        const zone = zoneForEdit(getTask(taskId)?.owner, old, undefined).run;
+        const c = checkCron(args.cron, gate, zone);
         if (!c.ok && c.why === 'invalid') return text('Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.', true);
         if (!c.ok && c.why === 'one-date') return text('Not scheduled: this cron fires on one date only, so it is a one-off timer, not a recurring run. A scheduled chat keeps only recurring runs: set it as a reminder instead (task_action remind with `until` and a `text` that stands on its own); in a scheduled chat Dreamshift puts it into a chat of its own that starts when it is due.', true);
         if (!c.ok) return text(`Not scheduled: this cron runs more than once an hour (every ${Math.round((c.gap ?? 0) / 60_000)} min at times). Add a \`gate\` (a shell command that passes only when there is something new), or run it at most once an hour.`, true);
+        let endsAt: number | null | undefined;
+        if (args.until === undefined) {
+          if (jobEnded(old)) return text(`Not scheduled: this job ended ${timeLabel(old!.endsAt!, zone)}. Only when the person wants it to go on: give \`until\` a new end, or an empty one for none.`, true);
+        } else {
+          try {
+            endsAt = parseWhen(args.until, true, zone) ?? null;
+          } catch (e) {
+            return text((e as Error).message, true);
+          }
+          if (endsAt && c.next >= endsAt) return text('Not scheduled: `until` is before its next run.', true);
+        }
         const fresh = args.fresh ?? (old ? old.fresh === true : true);
         // A job that ran in the task's own session has no list: made fresh, it starts with none, like a new job. A fresh
         // job without a list (New task's Repeat, jobs from before) keeps every connector.
         const connectors = args.connectors !== undefined ? (jobConnectors(args.connectors) ?? []) : old?.fresh ? old.connectors : [];
-        const { next, connectors: saved, task: t, tz } = addJob(taskId, { cron: c.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? connectors : null, model: args.model ?? old?.model, title: args.title, about: args.about });
-        return text(`Scheduled. Next run: ${new Date(next).toISOString()}${tz ? ` (${timeLabel(next, tz)} in ${tz})` : ' (the server\'s time zone: the person\'s is not known yet)'}.${fresh ? ` Fresh runs with ${!saved ? 'every connector of the task' : saved.length ? `the connectors ${saved.join(', ')}` : 'no connectors'} (plus Dreamshift's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The chat waits in the Scheduled list between runs.'}`);
+        const { next, connectors: saved, task: t, tz, endsAt: end } = addJob(taskId, { cron: c.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? connectors : null, model: args.model ?? old?.model, title: args.title, about: args.about, endsAt });
+        return text(`Scheduled. Next run: ${new Date(next).toISOString()}${tz ? ` (${timeLabel(next, tz)} in ${tz})` : ' (the server\'s time zone: the person\'s is not known yet)'}.${end ? ` It ends ${timeLabel(end, tz)}.` : ''}${fresh ? ` Fresh runs with ${!saved ? 'every connector of the task' : saved.length ? `the connectors ${saved.join(', ')}` : 'no connectors'} (plus Dreamshift's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The chat waits in the Scheduled list between runs.'}`);
       },
     ),
     def(
@@ -794,11 +801,12 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         const kept = all.filter((j) => goals.has(j.id));
         const jobs = all.filter((j) => !goals.has(j.id));
         const cron = normalizeCron(args.cron ?? '');
-        const same = (j: { cron: string }) => normalizeCron(j.cron) === cron;
-        if (cron && jobs.some((j) => !same(j))) {
-          if (!jobs.some(same)) return text(`No job with the cron "${cron}". Jobs: ${jobs.map((j) => j.cron).join('; ')}`, true);
+        // The same search as schedule (addJob): the job with this cron that is not a goal check.
+        const job = cron ? jobWithCron(t, cron) : undefined;
+        if (cron && jobs.some((j) => j !== job)) {
+          if (!job) return text(`No job with the cron "${cron}". Jobs: ${jobs.map((j) => j.cron).join('; ')}`, true);
           scheduleRefused.delete(taskId);
-          updateTask(taskId, { workflow: { jobs: all.filter((j) => goals.has(j.id) || !same(j)) } });
+          updateTask(taskId, { workflow: { jobs: all.filter((j) => j !== job) } });
           activity(taskId, 'unschedule', `Job ${cron} ended`);
           return text(`The job ${cron} is ended. The other jobs go on.`);
         }
@@ -837,9 +845,10 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         const r = await callApi(ctx(), 'GET', '/api/tasks');
         if (!Array.isArray(r.body)) return text(JSON.stringify(r.body));
         // One short line per task: the whole list as JSON was over 30k tokens in every session that asked for it.
-        const q = args.query?.trim().toLowerCase();
+        const query = args.query ?? '';
         const all = r.body as Record<string, unknown>[];
-        const rows = all.filter((t) => (args.archived || t.status !== 'archived') && (!q || [t.title, t.id, t.cwd].some((v) => typeof v === 'string' && v.toLowerCase().includes(q))));
+        const rows = all.filter((t) => (args.archived || t.status !== 'archived') &&
+          matches([t.title, t.id, t.cwd].filter((v) => typeof v === 'string'), query));
         const home = os.homedir();
         const lines = rows.map((t) => {
           const owner = multi && typeof t.owner === 'string' ? ` · ${getPerson(t.owner)?.name ?? t.owner}` : '';
@@ -1026,6 +1035,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         id: z.string().optional(),
       },
       async (args) => {
+        // Agents' saved prompts and skills may still call these (saved data: accepted with no end date).
         // Normalize legacy action names (`open_artifact` / `close_artifact`) to `open_local_browser` / `close_local_browser`.
         const action = args.action === 'open_artifact' ? 'open_local_browser' : args.action === 'close_artifact' ? 'close_local_browser' : args.action;
         args = { ...args, action };
@@ -1048,7 +1058,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
           } catch (e) {
             return text((e as Error).message, true);
           }
-          if (!args.label) args.label = path.basename(file.replace(/\/$/, ''));
+          if (!args.label) args.label = path.basename(sourcePath(file).replace(/\/$/, ''));
         }
         // Reject unsafe schemes (javascript:, data:, vbscript:, …) before storing or broadcasting.
         if ((action === 'open_local_browser' || action === 'open_browser') && args.url) {
@@ -1141,7 +1151,7 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
         const url = widgetLocalBrowser(taskId, ev.id);
         if (!t || !url) return text('Shown in the chat.');
         // It opens beside the chat from the local browser's page list (web/localbrowser.ts `pageToOpen`, the phones' unseen page); the
-        // message is for older apps.
+        // message is for older apps. COMPAT-UNTIL 2027-07-05: older apps without the local browser's page list
         broadcast({ type: 'ui', action: 'open_local_browser', url, label: title, widget: true, taskId, from: taskId, ...(isMultiplayer() && t.owner ? { person: t.owner } : {}) });
         return text('Shown in the chat and in the local browser next to the chat (on a phone the app offers it as "Opened in the local browser"), and kept in the page list of the local browser.');
       },
@@ -1192,15 +1202,13 @@ export function pageRow(taskId: string, url: string, label: string, where: 'loca
 export function parseWhen(v: string | undefined, end = false, tz?: string | null): number | undefined {
   if (!v?.trim()) return undefined;
   const bad = () => new Error(`Not a date: "${v}" (use 2026-12-03 or 2026-12-03 18:30)`);
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?$/.exec(v.trim());
-  if (!m) throw bad();
-  const [y, mo, d, h, mi] = m.slice(1).map((x) => (x === undefined ? undefined : Number(x)));
-  // Date.UTC rolls out-of-range fields over instead of failing (2026-02-31 → Mar 3, 25:10 → 1:10 next
-  // day); a field that moved means the caller reads a silently shifted range, so it is refused too.
-  const dt = new Date(Date.UTC(y!, mo! - 1, d!, h ?? 0, mi ?? 0));
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo! - 1 || dt.getUTCDate() !== d || dt.getUTCHours() !== (h ?? 0) || dt.getUTCMinutes() !== (mi ?? 0)) throw bad();
-  if (h !== undefined || !end) return instantAt(dt.getTime(), tz);
-  return instantAt(dt.getTime() + 86_400_000, tz) - 1;
+  // The to-do due check (cleanDue) also refuses impossible dates and times (2026-02-31, 25:10).
+  const due = cleanDue(v.trim().replace(/^(\S+)[ T](\d):/, '$1T0$2:').replace(' ', 'T'));
+  if (!due) throw bad();
+  const [y, mo, d, h, mi] = due.split(/[-T:]/).map(Number);
+  const wall = Date.UTC(y, mo - 1, d, h ?? 0, mi ?? 0);
+  if (h !== undefined || !end) return instantAt(wall, tz);
+  return instantAt(wall + 86_400_000, tz) - 1;
 }
 
 /** `cwd` with a home-dir prefix shown as `~`; a home-dir string mid-path is left alone. */
@@ -1433,6 +1441,24 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
 /** Normalized question text, for matching what the agent quotes from the "still open" note. */
 const norm = (q: string) => q.toLowerCase().replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 
+
+/** A card the orchestrator decides on inside the tool call (ask_user, report_done; the card was added with
+ *  `deciding: true`): its words, or null when it leaves the card to the person (`may` false: it is not asked at all).
+ *  The card leaves deciding in one patch that also says what happened: answered by the orchestrator (ask), or "Not
+ *  done yet" closed (done), so it never shows as open in between and keeps no to-dos (`todoCardOf`), also when Back to
+ *  Bots closed it meanwhile. A failed decision leaves deciding too. The one rule for both tools. */
+async function decideOn(taskId: string, evId: string, kind: 'ask' | 'done', may = true): Promise<string | null> {
+  let said: string | null = null;
+  try {
+    said = may ? await orchestrate(taskId, kind) : null;
+  } finally {
+    // One patch: a "Not done yet" card is closed as it leaves deciding, so it never shows as open in between; it keeps no
+    // to-dos (`doneReportOf`), also when Back to Bots closed it meanwhile.
+    const decided = !said ? {} : kind === 'ask' ? { answered: true, byOrchestrator: true } : { closed: 'Not done yet.', turnedBack: true };
+    patchEvent(taskId, evId, { ...decided, deciding: false });
+  }
+  return said;
+}
 /**
  * Whether the orchestrator may answer an ask_user card in the person's place. Never a card with a command for the
  * person's computer (only the person approves what runs there), an approval card (only their passkey answers it), a
@@ -1999,7 +2025,7 @@ export async function fileLocalBrowserUrl(taskId: string, file: string): Promise
   const t = getTask(taskId);
   if (!t) throw new Error('No such chat.');
   const place = getPlace(t.sessionPlace ?? t.place, t.owner ?? null);
-  let local = file.replace(/^file:\/\//, '');
+  let local = sourcePath(file);
   if (isRemote(place) || isMacPlace(place)) {
     if (!path.isAbsolute(local)) throw new Error('This chat runs on another computer: give the absolute path of one file (HTML, PDF, image, Markdown); folders cannot be shown from there.');
     // Before the copy: its name starts with a stamp, which hides a name like `.npmrc`.

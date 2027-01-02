@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › Webhooks, as the web's (web/Webhooks.tsx): incoming webhooks that start a task from CI, Sentry or a form.
+/// Settings › Webhooks, as the web's (web/Webhooks.tsx): incoming webhooks that start a task from CI, Sentry or any service that posts JSON.
 /// The new URL is shown once (only a hash of the token stays on the server), the list with replies on or off and Revoke,
 /// and the form for a new one. The same calls as the web (server/routes/webhooks.ts); made on the phone, the URL uses
 /// the server's public name, never the phone's own address (`viaPhoneListener`).
@@ -40,7 +40,7 @@ struct WebhooksView: View {
     @State private var loading = true
     @State private var loadError: String?
     @State private var privateBase = false
-    @State private var created: (name: String, url: String)?
+    @State private var created: (id: String, name: String, url: String)?
     @State private var adding = false
     @State private var name = ""
     @State private var cwd = ""
@@ -54,7 +54,7 @@ struct WebhooksView: View {
         Form {
             if privateBase {
                 Section {
-                    Text(tr("This address is reachable only on your private network (the Dreamshift network), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")).foregroundStyle(.orange)
+                    Text(tr("This address is reachable only on your private network (the Dreamshift network), so CI or Sentry on the internet cannot reach it. Put a reverse proxy with a public name in front of Dreamshift and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")).foregroundStyle(.orange)
                 }
             }
             if let created {
@@ -83,7 +83,7 @@ struct WebhooksView: View {
                 ForEach(items) { item in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.name)
-                        Text("\(item.prefix)…" + (item.cwd.map { " · \($0)" } ?? "") + " · " + (item.useCount == 1 ? tr("1 use") : tr("{n} uses", ["n": item.useCount]))).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text("\(item.prefix)…" + (item.cwd.map { " · \($0)" } ?? "") + " · " + (plural("1 use", "{n} uses", item.useCount))).font(.caption.monospaced()).foregroundStyle(.secondary)
                         HStack {
                             Button(item.allowReply ? tr("Replies: on") : tr("Replies: off")) { Task { await toggle(item) } }
                                 .buttonStyle(.bordered).controlSize(.small).disabled(working != nil)
@@ -97,7 +97,7 @@ struct WebhooksView: View {
                     Button(tr(W.newWebhook)) { adding = true }
                 }
             } header: { Text(tr(W.active)) } footer: {
-                Text(tr("Start a chat from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Dreamshift (a reverse proxy with a public name)."))
+                Text(tr("Start a chat from CI, Sentry or any service that posts JSON. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Dreamshift (a reverse proxy with a public name)."))
             }
             if adding {
                 Section {
@@ -162,7 +162,7 @@ struct WebhooksView: View {
             let c = cwd.trimmingCharacters(in: .whitespaces)
             let r = try await api.createWebhook(name: n, cwd: c.isEmpty ? nil : c, allowReply: allowReply)
             items.insert(r.webhook, at: 0)
-            created = (r.webhook.name, r.url)
+            created = (r.webhook.id, r.webhook.name, r.url)
             adding = false
             if r.isPublic == false { privateBase = true }
             name = ""
@@ -193,6 +193,7 @@ struct WebhooksView: View {
         do {
             try await api.revokeWebhook(item.id)
             items.removeAll { $0.id == item.id }
+            if created?.id == item.id { created = nil }
             store.show(tr("Webhook “{name}” revoked", ["name": item.name]), undo: nil, reopen: nil)
         } catch {
             store.show(error.localizedDescription, undo: nil, reopen: nil, icon: "exclamationmark.circle")

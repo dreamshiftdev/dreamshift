@@ -152,3 +152,18 @@ test('a card with several questions exports every question, and the message that
   ]);
   assert.equal(md, `# Plan\n\n## Question\n\nWhich database?\n\n- [ ] Postgres\n\nDeploy where?\n\n- [ ] Fly\n\n## You\n\n${answer}\n`);
 });
+
+test('a reminder before the picked option does not move the tick to another option', () => {
+  const md = eventsToMarkdown({ title: 'Mail', cwd: '', incognito: false }, [
+    ev({ kind: 'ask', question: 'Send it?', options: [{ label: 'Remind me', kind: 'remind' }, { label: 'Send now' }, { label: 'Discard' }], links: [], commands: [], answered: true }),
+    ev({ kind: 'user', by: 'person', mode: 'continue', text: 'Send now' }),
+  ]);
+  assert.equal(md, '# Mail\n\n## Question\n\nSend it?\n\n- [x] Send now\n- [ ] Discard\n');
+});
+
+test('an answered proposal card ticks its chosen option in the Markdown export', () => {
+  const md = eventsToMarkdown({ title: 'Deploy', cwd: '', incognito: false }, [
+    ev({ kind: 'ask', question: 'Split this into a separate chat?', options: [{ label: 'Split it', reply: 'split' }, { label: 'Keep here', reply: 'keep' }], links: [], commands: [], proposal: { kind: 'split', title: 'Follow-up' }, answered: true, chosen: 0 }),
+  ]);
+  assert.equal(md, '# Deploy\n\n## Question\n\nSplit this into a separate chat?\n\n- [x] Split it\n- [ ] Keep here\n');
+});

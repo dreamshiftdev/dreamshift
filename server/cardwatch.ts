@@ -23,7 +23,8 @@
 //   pages, as with `browser`.
 // Never for a card that asks for a choice or values (options, a form, several pages, a written answer).
 import type { ChatEvent } from './store.ts';
-import { clip } from '../web/imagerefs.ts';
+import { asciiFold } from '../kit/lib/letters.mjs';
+import { clip, clipDots } from '../shared/text/clip.ts';
 
 export type CardWatch = {
   /** A shell command that exits 0 once the step worked. */
@@ -159,7 +160,7 @@ const CONNECTOR_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** Phrases of a card that waits for a sign-in or a key (a connector found by name needs one of them). Not bare
  *  "account", "token" or "connect": too many cards that wait for no sign-in have them. */
 export const SIGNIN_WORDS = /\b(log[ -]?in(?: again)?|sign[ -]?in(?: again)?|re-?log[ -]?in|re-?authori[sz]e|re-?connect|replace (?:the |its |your )?(?:api )?key|store (?:the |a |your )?(?:api )?key|api key)\b/i;
-const CONNECTORS_LINK = /#\/settings\/connectors?(?:$|[/?#])/;
+const CONNECTORS_LINK = /#\/settings\/(?:connectors?|logins)(?:$|[/?#])/;
 const CONNECTOR_LINK = /#\/settings\/connector-([A-Za-z0-9._-]+)/;
 const ACCOUNTS_LINK = /#\/settings\/accounts(?:$|[/?#])/;
 
@@ -172,7 +173,7 @@ function shellWords(cmd: string): string[][] {
 }
 
 /** Flags of the kit's commands that take a value (`--service S`): their value is no argument. */
-const VALUE_FLAGS = new Set(['--service', '--level', '--title', '--account', '--name']);
+const VALUE_FLAGS = new Set(['--service', '--level', '--title', '--account', '--name', '--email', '--var', '--client-id', '--client-secret-key']);
 
 /** The first argument after `words[i..]` that is no flag and no flag's value. */
 function firstArg(words: string[], i: number): string | undefined {
@@ -228,6 +229,18 @@ export function secretsSet(commands: { command: string; where?: string }[] = [])
   return [...out.values()];
 }
 
+/** Connector name `taskdesk add` saves under: `--name`, else `<base>-<slug(account)>`, else `<base>`. */
+function addCommandName(w: string[], i: number): string | undefined {
+  const wanted = flagValue(w, i, '--name');
+  if (wanted !== undefined) return wanted;
+  const base = firstArg(w, i);
+  if (!base) return undefined;
+  const account = flagValue(w, i, '--account');
+  if (account === undefined) return base;
+  const label = asciiFold(account).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return label ? `${base}-${label}` : undefined;
+}
+
 /** Connectors a card's commands sign in or add (`taskdesk login <name>`, `taskdesk gateway login <name>`, `taskdesk add
  *  <name>`, `taskdesk github login`). */
 function connectorCommands(commands: { command: string; where?: string }[] = []): string[] {
@@ -237,7 +250,7 @@ function connectorCommands(commands: { command: string; where?: string }[] = [])
       const at = w.findIndex(isKitCommand);
       if (at < 0) continue;
       const [a, b] = [w[at + 1], w[at + 2]];
-      const name = a === 'login' ? firstArg(w, at + 2) : a === 'gateway' && b === 'login' ? firstArg(w, at + 3) : a === 'add' ? firstArg(w, at + 2) : a === 'github' && b === 'login' ? 'github' : undefined;
+      const name = a === 'login' ? firstArg(w, at + 2) : a === 'gateway' && b === 'login' ? firstArg(w, at + 3) : a === 'add' ? addCommandName(w, at + 2) : a === 'github' && b === 'login' ? 'github' : undefined;
       if (name && CONNECTOR_NAME.test(name)) out.add(name);
     }
   return [...out];
@@ -303,7 +316,7 @@ export function commandKey(cmd: string): string {
 export const commandNote = (ask: Pick<AskEv, 'question'>, cmd: string, out: string, who: string) => {
   const last = out.trim().split('\n').filter(Boolean).pop();
   const line = last ? clip(last, 300) : undefined;
-  return `[Dreamshift] The card "${ask.question}" is answered by itself: your watch \`${cmd.length > 200 ? `${clip(cmd, 200)}…` : cmd}\` now exits 0${line ? ` (last line: ${line})` : ''}, so ${who} did the step. The card is closed. Check the result and continue.`;
+  return `[Dreamshift] The card "${ask.question}" is answered by itself: your watch \`${clipDots(cmd, 200)}\` now exits 0${line ? ` (last line: ${line})` : ''}, so ${who} did the step. The card is closed. Check the result and continue.`;
 };
 
 /** What the agent reads when the server browser's sign-in went through. */
@@ -390,9 +403,8 @@ export async function checkWatches(d: WatchDeps, now = Date.now()) {
             if (!note) return;
             const task = d.tasks().find((task) => task.id === t.id);
             if (!task || task.status === 'archived') return;
-            // The person or the agent may have answered it while the check ran.
-            const cur = d.events(t.id).find((e) => e.id === ask.id);
-            if (!cur || cur.kind !== 'ask' || cur.answered || cur.closed) return;
+            // The person or the agent may have answered it, rewound it or started deciding it while the check ran.
+            if (!watchedCards(d.events(t.id), now).some((e) => e.id === ask.id)) return;
             browserStates.delete(ask.id);
             derivedStates.delete(ask.id);
             d.through(t.id, ask, note);

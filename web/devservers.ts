@@ -2,7 +2,7 @@
 // pane can start or restart it in one click. Pure, tested in devservers.test.ts.
 
 import { PREVIEW_OK } from "./links.ts";
-import { clip } from "./imagerefs.ts";
+import { clipDots } from "../shared/text/clip.ts";
 import { previewUrlHere, routeLink } from "./netlinks.ts";
 
 export type DevServer = { name: string; port: number | null; url: string | null; running: boolean; startedAt: number | null; configured: boolean };
@@ -70,9 +70,26 @@ export function logTail(log: string | undefined, n = 12): string {
 export function devStartTarget(returnedUrl: string | null | undefined, currentUrl: string, origin: string): string | null {
   if (!returnedUrl) return null;
   const resolved = previewUrlHere(returnedUrl, origin);
-  if (!resolved || resolved === currentUrl || !PREVIEW_OK.test(resolved)) return null;
+  if (!resolved || resolved === currentUrl) return null;
   try {
-    return new URL(resolved).origin !== new URL(currentUrl).origin ? resolved : null;
+    const nextUrl = new URL(resolved);
+    const currUrl = new URL(currentUrl);
+    let originUrl: URL | null = null;
+    try {
+      originUrl = origin ? new URL(origin) : null;
+    } catch {
+      originUrl = null;
+    }
+    const hosts = originUrl?.hostname ? [originUrl.hostname] : [];
+    const nextShare = routeLink(resolved, { mesh: false, hosts });
+    const ownShare = nextShare.kind === 'share' && originUrl !== null && nextUrl.origin === originUrl.origin;
+    if (!PREVIEW_OK.test(resolved) && !ownShare) return null;
+    if (nextUrl.origin !== currUrl.origin) return resolved;
+    const currShare = routeLink(currentUrl, { mesh: false, hosts });
+    if (nextShare.kind === 'share' || currShare.kind === 'share') {
+      return nextShare.kind === 'share' && currShare.kind === 'share' && nextShare.id === currShare.id ? null : resolved;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -83,8 +100,7 @@ export function devStartTarget(returnedUrl: string | null | undefined, currentUr
 export function shareErrorDetail(body: string | null | undefined): string {
   const text = (body ?? '').replace(/\s+/g, ' ').trim();
   if (!text || text.length > 500 || /^<!doctype\b|^<html\b/i.test(text)) return '';
-  // clip, not slice: the cut never leaves half an emoji before the "…".
-  return text.length > 240 ? `${clip(text, 239).trimEnd()}…` : text;
+  return clipDots(text, 240);
 }
 
 /** Whether a plain-text proxy error explicitly says nothing is listening on the target port. */

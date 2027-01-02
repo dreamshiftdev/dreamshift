@@ -6,18 +6,25 @@ desktop app, the iPhone and iPad, and Android. Change the three apps together.
 
 ## Matching: one rule
 
-The rule lives in `web/search.ts`. `ios/Dreamshift/SearchMatch.swift` and
+The rule lives in `web/search.ts`, its fold in `kit/lib/fold.mjs` (shared with the memory search and the chat-title
+overlap on the server). `ios/Dreamshift/SearchMatch.swift` and
 `android/app/src/main/java/dev/taskdesk/mobile/SearchMatch.kt` are ports of it. The cases are in
 `web/search.cases.json`, and all three apps run every case: `web/search.test.ts`, iOS `SearchMatchTests`, Android
 `SearchMatchTest`. A change to the rule changes the three files and gets a case.
 
 - **fold(text)** ignores case and accents. Unicode NFD with the combining accents (U+0300 to U+036F) taken off,
   plus the letters that do not come apart: ß/ẞ → ss, æ → ae, œ → oe, ø → o, ł → l, đ/ð → d, þ → th, ı/İ → i,
-  final ς → σ, the apostrophes ’/ʼ → ', and the Lao and Thai letters keyboards also type as two (ຳ, ໜ, ໝ, ำ; with a
-  tone mark in either order). Then lower case. Every whitespace becomes a plain space. Kana voicing marks stay as
+  the Kazakh and Uzbek Cyrillic letters that a Russian keyboard does not have (ә → а, ғ → г, қ → к, ң → н, ө → о, ұ/ү → у, һ/ҳ → х; not і), the Ukrainian ґ → г,
+  final ς → σ, the apostrophes ’/‘/ʼ/ʻ → ', and the Lao and Thai letters keyboards also type as two (ຳ, ໜ, ໝ, ำ; with a
+  tone mark in either order). In every script, digits fold to ASCII digits (Persian ۱۴۰۴, Arabic-Indic ٢٠٢٦ and
+  Devanagari ४ as 1404, 2026 and 4), and invisible format characters (zero-width non-joiner and joiner, bidi marks,
+  the soft hyphen) and the Arabic tatweel ـ drop. On top, a small Arabic-script block: the vowel and hamza marks
+  (U+064B to U+065F, U+0670) drop like accents, and the letters Arabic, Persian and Urdu keyboards type differently
+  fold to one (ی and ى → ي, ک → ك, ة, ہ and ۃ → ه). Then lower case. Every whitespace becomes a plain space. Kana voicing marks stay as
   they are. Modern Hangul syllables stay whole: canonically equivalent decomposed jamo are composed so NFC and NFD
-  forms match. `foldMap` keeps the way back to the original text, so a highlight lands on the original letters (the
-  "ss" of "ß" marks the ß).
+  forms match. The same in every script for a vowel sign or voicing mark written as characters of its own (Bengali
+  ে + া as ো, kana カ + ゛ as ガ). `foldMap` keeps the way back to the original text, so a highlight lands on the
+  original letters (the "ss" of "ß" marks the ß).
 - **terms(query)** cuts the folded query at whitespace. A "quoted phrase" (also “…” or „…“, as phone keyboards
   type them) is one term. An empty query has no terms and filters nothing: everything shows.
 - **matches(fields, query)**: every term is in at least one of the fields. Word order does not count: "deploy mac"
@@ -35,6 +42,11 @@ Searches with extras keep them, but use `fold` and `terms` underneath: the Inbox
 chat (`web/find.ts`). The omnibox and the browser's address bar are address bars, not list search, and keep their
 own behaviour. The server's archive search (`server/tasklist.ts`) uses the same terms and fold, so the phones and
 the web find the same archived chats.
+
+The chat lists also find a chat by a pull request its chat names (`Task.prs`, "owner/repo#123"): a search text that
+is "123", "#123", "repo#123", "owner/repo#123" or the PR's link (`web/prs.ts` `prQuery`/`hasPr`, ported as
+`SearchMatch.prQuery`/`hasPr`/`chatHit` on the iPhone and Android, the `pr` cases of `web/search.cases.json`). The
+phone's list carries `prs` for it.
 
 ## The field: one per platform
 

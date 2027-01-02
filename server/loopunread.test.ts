@@ -30,6 +30,8 @@ let hold: Promise<void> | null = null;
 let asked = 0;
 /** The person's and Dreamshift's messages in the last request the model answered. */
 let read = '';
+/** What it answers with. */
+let answer = 'ok';
 const model = http.createServer((q, res) => {
   let body = '';
   q.on('data', (d) => (body += d));
@@ -43,7 +45,7 @@ const model = http.createServer((q, res) => {
     if (step) fine--;
     else if (status !== 200 && j.tools) return void res.writeHead(status).end(JSON.stringify({ error: { message: why } }));
     if (j.tools) read = j.messages.filter((m) => m.role === 'user').map((m) => String(m.content)).join('\n');
-    const message = step ? { tool_calls: [{ id: 'c1', function: { name: 'Bash', arguments: '{"command": "true"}' } }] } : { content: 'ok' };
+    const message = step ? { tool_calls: [{ id: 'c1', function: { name: 'Bash', arguments: '{"command": "true"}' } }] } : { content: answer };
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ choices: [{ message, finish_reason: 'stop' }], ...(usage ? { usage: { prompt_tokens: 9, completion_tokens: 1 } } : {}) }));
   });
@@ -52,7 +54,7 @@ await new Promise<void>((r) => model.listen(0, '127.0.0.1', r));
 
 const store = await import('./store.ts');
 const providers = await import('./providers.ts');
-const { cancelQueued, isRunning, send, stop } = await import('./runner.ts');
+const { cancelQueued, isRunning, notRead, rewind, send, stop } = await import('./runner.ts');
 // LM Studio: an OpenAI-compatible local server (Ollama runs on its own native API, ollamaloop.test.ts).
 const p = providers.addProvider({ kind: 'lmstudio', name: 'Loop', baseUrl: `http://127.0.0.1:${(model.address() as AddressInfo).port}`, models: ['mock'] });
 
@@ -168,4 +170,133 @@ test('refused again at the reset its provider named, a chat waits longer instead
   status = 200;
   await c.tell('go on');
   assert.equal(now().wakeups?.tries?.limit, undefined, 'a turn that works starts the count again');
+});
+
+test('a usage limit with a queued follow-up still pauses at the limit and keeps the follow-up queued', async () => {
+  const { id } = store.createTask({ prompt: 'first prompt', cwd: dir, model: 'mock', provider: p.id });
+  status = 402;
+  why = 'Insufficient credits: quota exceeded.';
+  let release = () => {};
+  hold = new Promise((r) => (release = r));
+  const before = asked;
+  const turn = send(id, 'first prompt', 'wait', 'person');
+  await until('model request in flight', () => asked > before && isRunning(id));
+  await send(id, 'queued follow-up', 'wait', 'person');
+  hold = null;
+  release();
+  await turn;
+  await until('turn settles', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  assert.equal(asked - before, 1, 'does not immediately retry the exhausted provider');
+  assert.equal(store.getTask(id)?.pending, 'limit');
+  const follow = store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'queued follow-up') as { queued?: boolean };
+  assert.equal(!!follow?.queued, true, 'queued follow-up waits in Task.unread');
+  status = 200;
+  await send(id, 'resume now', 'wait', 'person');
+  await until('resumed turn finishes', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  assert.deepEqual([times('first prompt'), times('queued follow-up'), times('resume now')], [1, 1, 1]);
+  assert.equal(!!(store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'queued follow-up') as { queued?: boolean })?.queued, false);
+});
+
+test('a new session whose first call failed hears the conversation so far with the next message', async () => {
+  const { id } = store.createTask({ prompt: 'the launch is on Friday', cwd: dir, model: 'mock', provider: p.id });
+  const tell = async (text: string) => {
+    await send(id, text, 'wait', 'person');
+    await until('the turn ends', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  };
+  status = 200;
+  await tell('the launch is on Friday');
+  await tell('something else');
+  // After a rewind the next turn starts a new session.
+  await rewind(id, store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'something else')!.id, { code: false, conversation: true });
+  status = 400;
+  await tell('write the invitation');
+  status = 200;
+  read = '';
+  await tell('try again');
+  assert.match(read, /the launch is on Friday/);
+});
+
+test('a /compact that gets no summary back says so in the chat', async () => {
+  const { id, tell } = await failed(200);
+  answer = '';
+  await tell('/compact');
+  answer = 'ok';
+  assert.equal(store.getTask(id)!.pending, 'error');
+  assert.ok(store.getEvents(id).some((e) => e.kind === 'error' && e.text === 'Loop could not compact this conversation.'));
+});
+
+// The loop has the message once it saved it in its session, before it asks the model (engineGot): a crash before that
+// hands it to the next turn (Task.unsent, notRead), one after does not.
+test('a crash before the loop saved the message hands it over; once saved, never', async () => {
+  // Given: a new Ollama chat, whose context window lookup comes before the loop saves the message (a model whose
+  // window no earlier test looked up).
+  status = 200;
+  const ollama = providers.listProviders().find((x) => x.kind === 'ollama') ?? providers.addProvider({ kind: 'ollama', name: 'Ollama', baseUrl: p.baseUrl, models: ['mock'] });
+  const { id } = store.createTask({ prompt: 'count the files', cwd: dir, model: 'mock-count', provider: ollama.id });
+  const seen: [string, string[]][] = [];
+  // The model's answer is not needed: the turn stops at its call (this fake speaks only the OpenAI API).
+  const look = (q: http.IncomingMessage) => {
+    seen.push([q.url ?? '', notRead(store.getTask(id)!, []).map((m) => m.text)]);
+    if (q.url === '/api/chat') stop(id);
+  };
+  model.on('request', look);
+  // When: the turn runs up to the model's call.
+  try {
+    await send(id, 'count the files', 'wait', 'person');
+    await until('the turn ends', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  } finally {
+    model.off('request', look);
+  }
+  // Then: at the lookup a crash hands it over; at the model's call it is in the session.
+  assert.deepEqual(seen, [['/api/show', ['count the files']], ['/api/chat', []]]);
+});
+
+test('a Stop before the model answered a message taken in between tool calls leaves it Queued, out of the session', async () => {
+  const { id } = store.createTask({ prompt: 'list files', cwd: dir, model: 'mock', provider: p.id });
+  status = 200;
+  fine = 1; // the first call asks for a tool, so the loop takes the waiting message before its next call
+  let [first, second] = [() => {}, () => {}];
+  hold = new Promise((r) => (first = r));
+  const before = asked;
+  const turn = send(id, 'list files', 'wait', 'person');
+  await until('the model works on the first step', () => asked > before && isRunning(id));
+  await send(id, 'also count them', 'wait', 'person');
+  hold = new Promise((r) => (second = r));
+  first();
+  await until('the loop asks the model about the taken message', () => asked > before + 1);
+  stop(id);
+  await turn;
+  await until('the turn ends', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  (hold = null), second();
+  const row = store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'also count them') as { queued?: boolean };
+  const file = path.join(process.env.TASKDESK_DATA!, 'loop', `${store.getTask(id)!.sessionId}.json`);
+  assert.deepEqual({ queued: !!row.queued, inSession: fs.readFileSync(file, 'utf8').includes('also count them') }, { queued: true, inSession: false });
+  read = '';
+  await send(id, 'what now', 'wait', 'person');
+  await until('the next turn ends', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  assert.deepEqual([times('also count them'), /Stop was pressed[^)]*also count them/.test(read)], [1, false]);
+});
+
+test('an error before the model answered a message taken in between tool calls leaves it Queued, and a Delete keeps it from the agent', async () => {
+  const { id } = store.createTask({ prompt: 'list files', cwd: dir, model: 'mock', provider: p.id });
+  const settled = () => until('the turn ends', () => !isRunning(id) && store.getTask(id)?.status === 'input');
+  status = 400;
+  why = 'no';
+  fine = 1; // the first call asks for a tool, the next one, with the waiting message, fails
+  let first = () => {};
+  hold = new Promise((r) => (first = r));
+  const before = asked;
+  const turn = send(id, 'list files', 'wait', 'person');
+  await until('the model works on the first step', () => asked > before && isRunning(id));
+  await send(id, 'also delete them', 'wait', 'person');
+  (hold = null), first();
+  await turn;
+  await settled();
+  const row = store.getEvents(id).find((e) => e.kind === 'user' && e.text === 'also delete them') as { id: string; queued?: boolean };
+  assert.equal(row.queued, true);
+  await cancelQueued(id, row.id);
+  status = 200;
+  await send(id, 'what now', 'wait', 'person');
+  await settled();
+  assert.deepEqual([times('also delete them'), times('what now')], [0, 1]);
 });

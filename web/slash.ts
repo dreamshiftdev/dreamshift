@@ -4,7 +4,8 @@
 // runs it. The list comes from the task's session (`Task.commands`, Claude Code's supportedCommands, kept by
 // server/runner.ts); before a session has one, the built-in list below. Pure, tested in slash.test.ts; shared with
 // the server (`shownCommands`).
-import { clip } from "./imagerefs.ts";
+import { slashDraft } from "./textin.ts";
+import { clip } from "../shared/text/clip.ts";
 
 /** One command as Claude Code describes it (the SDK's SlashCommand). */
 export type SessionCommand = { name: string; description: string; argumentHint?: string; aliases?: string[]; builtin?: boolean };
@@ -84,9 +85,10 @@ export function slashList(session: SessionCommand[] | null | undefined): Slash[]
   return out;
 }
 
-/** The command name being typed: the reply box holds only "/" and a name so far (no space yet), else null. */
+/** The command name being typed: the reply box holds only "/" and a name so far (no space yet), else null. The slash
+ *  and name as a Chinese or Japanese keyboard types them count too ("／ｍｏ", "・mo": textin.ts slashDraft). */
 export function slashQuery(draft: string): string | null {
-  const m = /^\/([\p{L}\p{M}\p{N}_:.-]*)$/u.exec(draft);
+  const m = /^\/([\p{L}\p{M}\p{N}_:.-]*)$/u.exec(slashDraft(draft) ?? "");
   return m ? m[1] : null;
 }
 
@@ -113,8 +115,17 @@ export function matchSlash(query: string, list: Slash[]): Slash[] {
 /** A message that is a command: "/name args". */
 export function parseSlash(text: string): { name: string; args: string } | null {
   // A trailing " (MCP)" is part of an MCP prompt's command name (the SDK's note).
-  const m = /^\/([\p{L}\p{M}\p{N}_:.-]+(?: \(MCP\))?)(?:[ \t]+([\s\S]*))?$/u.exec(text.trim());
+  // The name as a Chinese or Japanese keyboard types it ("／ｃｏｍｐａｃｔ", "・model", "、model") is the same command
+  // (textin.ts slashDraft); the arguments stay as typed.
+  const head = slashDraft(text.trim());
+  const m = head ? /^\/([\p{L}\p{M}\p{N}_:.-]+(?: \(MCP\))?)(?:[ \t]+([\s\S]*))?$/u.exec(head) : null;
   return m ? { name: m[1], args: (m[2] ?? "").trim() } : null;
+}
+
+/** A command as Claude Code reads it: its name in ASCII ("／ｃｏｍｐａｃｔ 要点" → "/compact 要点"), the rest as typed. Any
+ *  other text as it is. For the copy the agent gets; the chat shows what was typed. */
+export function commandText(text: string): string {
+  return parseSlash(text) ? (slashDraft(text.trim()) ?? text) : text;
 }
 
 /** What sending `text` does: a Dreamshift action (with its command), or null (it goes to the agent as typed). */

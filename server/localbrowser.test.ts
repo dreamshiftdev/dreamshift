@@ -49,7 +49,7 @@ test('a file gets an address under its folder; the same folder keeps its token',
   const b = pv.localBrowserUrlFor(task, path.join(work, 'site/notes.md'));
   assert.match(a, /^\/local-browser\/[\w-]{22}\/index\.html$/);
   assert.equal(a.split('/')[2], b.split('/')[2]);
-  assert.match(pv.localBrowserUrlFor(task, `file://${work}/site`), /^\/local-browser\/[\w-]{22}\/$/);
+  assert.match(pv.localBrowserUrlFor(task, path.join(work, 'site')), /^\/local-browser\/[\w-]{22}\/$/);
   // Another task: a token of its own.
   assert.notEqual(pv.localBrowserUrlFor({ id: 't2', cwd: work }, 'site/index.html').split('/')[2], a.split('/')[2]);
   assert.ok(JSON.parse(fs.readFileSync(path.join(data, 'local-browser.json'), 'utf8')).length >= 2);
@@ -284,12 +284,21 @@ test('a Markdown page is titled by its first heading, never by a # comment in a 
   assert.equal(title('Intro.\n\n```python\n# load the data\nimport csv\n```\n\n# Sales report\n'), 'Sales report');
   assert.equal(title('Sales report\n============\n'), 'Sales report');
   assert.equal(title('## Steps\n\n```bash\n# install the tools\npnpm install\n```\n'), 'notes.md');
+  const withHeader = pv.markdownPage('SKILL.md', '---\nname: release-notes\n---\n\n# Release notes\n', '');
+  assert.deepEqual([/<title>([^<]*)<\/title>/.exec(withHeader)?.[1], /<h2\b/.test(withHeader)], ['Release notes', false]);
 });
 
 test('a UTF-16 text file reads as text, as a UTF-16 CSV does (what Windows PowerShell writes for >) (#4715)', async () => {
   fs.writeFileSync(path.join(work, 'site/files.txt'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Grüße aus Köln\r\n', 'utf16le')]));
   const { body } = await get(pv.localBrowserUrlFor(task, 'site/files.txt'));
   assert.match(body, /<pre>Grüße aus Köln\r?\n/);
+});
+
+test('a text or Markdown file from an old Windows editor (Windows-1252) shows its umlauts and € (web/csvtext.ts)', async () => {
+  fs.writeFileSync(path.join(work, 'site/ansi.txt'), Buffer.from([0x4b, 0xf6, 0x6c, 0x6e, 0x20, 0x80, 0x35, 0x0d, 0x0a])); // "Köln €5"
+  assert.match((await get(pv.localBrowserUrlFor(task, 'site/ansi.txt'))).body, /<pre>Köln €5\r?\n/);
+  fs.writeFileSync(path.join(work, 'site/ansi.md'), Buffer.from([0x23, 0x20, 0x47, 0x72, 0xfc, 0xdf, 0x65, 0x0a])); // "# Grüße"
+  assert.match((await get(pv.localBrowserUrlFor(task, 'site/ansi.md'))).body, /<h1[^>]*>Grüße<\/h1>/);
 });
 
 test('unreadable parent folders or files report a permission error instead of "does not exist"', (t) => {

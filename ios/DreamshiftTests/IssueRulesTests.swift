@@ -7,6 +7,29 @@ final class IssueRulesTests: XCTestCase {
         Issue(id: id, key: id.uppercased(), text: text ?? id, status: status, priority: priority, labels: [], assignee: assignee, creator: "me", due: due, order: order, doneAt: doneAt, at: at, updatedAt: updatedAt ?? at)
     }
 
+    /// web/issues.test.ts: the new to-do page closes only once the add went through; a failed add (a 503) keeps it
+    /// open with the typed title.
+    func testAddThenCloseKeepsThePageWhenAddingFails() {
+        var closed = false
+        let failed = IssueRules.addThenClose("Not connected", close: { closed = true })
+        XCTAssertFalse(failed)
+        XCTAssertFalse(closed, "a failed add keeps the page and its title")
+        let added = IssueRules.addThenClose(nil, close: { closed = true })
+        XCTAssertTrue(added)
+        XCTAssertTrue(closed)
+    }
+
+    func testHandingOffAfterARefreshOnlyAddsANoteTypedHere() {
+        var opened = issue("1", "todo", nil)
+        opened.notes = "Monday"
+        var refreshed = opened
+        refreshed.notes = "Tuesday"
+        XCTAssertNil(IssueRules.handOffNote(opened: opened, current: refreshed, notes: "Monday"))
+        XCTAssertNil(IssueRules.handOffNote(opened: opened, current: refreshed, notes: " Tuesday "))
+        XCTAssertNil(IssueRules.handOffNote(opened: opened, current: refreshed, notes: " "))
+        XCTAssertEqual(IssueRules.handOffNote(opened: opened, current: refreshed, notes: "Use the PDF"), "Use the PDF")
+    }
+
     func testLaneOf() {
         XCTAssertEqual(IssueRules.lane(issue("a", "done", "me")), .done)
         XCTAssertEqual(IssueRules.lane(issue("b", "canceled", nil)), .done)
@@ -161,12 +184,37 @@ final class IssueRulesTests: XCTestCase {
             Issue(id: "m\(k)", key: "M\(k)", text: "m\(k)", status: r["status"] as! String, priority: 0, labels: [], group: r["group"] as? String,
                   assignee: r["assignee"] as? String, creator: "me", due: nil, order: 0, doneAt: mgNow - (r["doneAgoDays"] as! NSNumber).doubleValue * 86_400_000, at: 0, updatedAt: 0)
         }
+        for (id, n) in try XCTUnwrap(mg["open"] as? [String: Int]) { XCTAssertEqual(IssueRules.groupOpenCount(mgRows, id), n, "open in \(id)") }
         for c in try XCTUnwrap(mg["cases"] as? [[String: Any]]) {
             let window = (c["windowDays"] as? NSNumber).map { $0.doubleValue * 86_400_000 } ?? .infinity
             let made = c["made"] as? [String] ?? []
             let ids = IssueRules.mineGroupIds(mgRows, who: IssueRules.cleanWho(c["who"] as? String), me: mg["me"] as! String, team: c["team"] as! Bool,
                                               simple: c["simple"] as! Bool, now: mgNow, windowMs: window, made: made)
             XCTAssertEqual(ids.map { $0.sorted() }, c["expect"] as? [String], "group chips \(c)")
+        }
+    }
+
+    /// web/issues.cases.json `groupKeys` and `cleanNames`: a new group's key and the names of tags and groups, shared with
+    /// the web (web/issues.test.ts) and Android (IssueRulesTest).
+    func testSharedKeyAndNameCases() throws {
+        let url = try XCTUnwrap(Bundle(for: IssueRulesTests.self).url(forResource: "issues.cases", withExtension: "json"))
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        for c in try XCTUnwrap((root["groupKeys"] as? [String: Any])?["cases"] as? [[String: Any]]) {
+            let name = c["name"] as! String
+            XCTAssertEqual(IssueRules.groupKeyFor(name, taken: c["taken"] as! [String]), c["key"] as? String, name)
+        }
+        for c in try XCTUnwrap((root["cleanNames"] as? [String: Any])?["cases"] as? [[String: Any]]) {
+            let text = c["text"] as! String
+            XCTAssertEqual(IssueRules.cleanName(text, max: c["kind"] as? String == "label" ? 30 : 40), c["name"] as? String, text)
+        }
+        for (k, valid) in try XCTUnwrap((root["groupKeyChecks"] as? [String: Any])?["keys"] as? [String: Bool]) {
+            XCTAssertEqual(IssueRules.isGroupKey(k), valid, k)
+        }
+        let colors = try XCTUnwrap(root["nextColors"] as? [String: Any])
+        XCTAssertEqual(IssueRules.groupColors, colors["colors"] as? [String])
+        for c in try XCTUnwrap(colors["cases"] as? [[String: Any]]) {
+            let used = c["used"] as! [String]
+            XCTAssertEqual(IssueRules.nextColor(used), c["color"] as? String, "\(used.count)")
         }
     }
 
