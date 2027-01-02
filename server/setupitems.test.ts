@@ -1,6 +1,7 @@
 // The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PLAY_OPT_IN, PLAY_STORE } from '../web/phoneapp.ts';
 import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, localCuaState, loginsState, messengerState, openItems, phoneState, resolve, resolveOne, serverCuaState, type Stored } from './setupitems.ts';
 
 const empty: Stored = { skipped: {}, done: {} };
@@ -49,6 +50,13 @@ test('the phone item has no steps: its button opens Settings â€º Environments â€
     assert.doesNotMatch(phone.agent.you, /TestFlight|Xcode/);
   }
   assert.ok(!/tailscale|tailnet/i.test(JSON.stringify(SETUP_ITEMS)), 'no item names Tailscale');
+});
+
+test('the phone item sends Android to Google Play, not to a test group or a build of their own', () => {
+  const { how, you } = SETUP_ITEMS.find((i) => i.id === 'iphone')!.agent;
+  assert.ok(how.includes(PLAY_STORE) && how.includes(PLAY_OPT_IN));
+  assert.match(you, /Google Play on Android/);
+  assert.doesNotMatch(`${how} ${you}`, /not live yet|internal test|Google Play test|docs\/android\.md/);
 });
 
 test('the passwords item names the password manager really connected', () => {
