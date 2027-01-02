@@ -134,7 +134,7 @@ fun PreviewsButton(
     Box {
         IconButton(onClick = { if (previews.size == 1 && servers.isEmpty()) onOpen(previews[0]) else menu = true }) {
             Box {
-                Icon(Glyphs.Preview, if (previews.size == 1) tr("Open the local browser") else tr("Local browser ({n})", "n" to previews.size), tint = if (fresh) p.info else androidx.compose.ui.graphics.Color.Unspecified)
+                Icon(Glyphs.Preview, if (previews.size == 1) tr("Open the local browser") else tr("Local browser ({n})", "n" to previews.size), tint = if (fresh) p.info else p.inkMuted)
                 // A dot while the agent's newest page was not opened on this phone (#1413).
                 if (fresh) Box(
                     Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp).size(9.dp)
