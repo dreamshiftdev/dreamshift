@@ -49,7 +49,7 @@ struct BotSheet: View {
     private var jobRows: [(key: String, job: TaskItem.Workflow.Job)] {
         routines.enumerated().map { i, j in (key: j.id.map { id in "id:\(id)" } ?? "#\(i)", job: j) }
     }
-    private var budgetValue: Double? { budget.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : Double(budget.replacingOccurrences(of: ",", with: ".")) }
+    private var budgetValue: Double? { TextIn.plain(budget).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : TextIn.parseAmount(budget) }
     private var changed: Bool {
         guard let b else { return false }
         if face != b.bot.face || name.trimmingCharacters(in: .whitespaces) != b.bot.name || job.trimmingCharacters(in: .whitespacesAndNewlines) != b.bot.job || budgetValue != b.bot.budget || level != b.bot.level { return true }
@@ -592,8 +592,7 @@ private struct BotAILimitSection: View {
 
     private var limit: BotAILimit? {
         guard enabled else { return nil }
-        let input = mode == "subscription" ? pct : usd
-        guard let value = Double(input.replacingOccurrences(of: ",", with: ".")), value.isFinite else { return nil }
+        guard let value = (mode == "subscription" ? TextIn.parseNumber(pct) : TextIn.parseAmount(usd)), value.isFinite else { return nil }
         if mode == "subscription" {
             let rounded = value.rounded()
             return (1...100).contains(rounded) ? BotAILimit(mode: mode, pct: rounded, usd: nil) : nil

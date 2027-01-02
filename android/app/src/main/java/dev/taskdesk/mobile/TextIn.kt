@@ -11,6 +11,10 @@ import java.text.Normalizer
 object TextIn {
     private val LONG_VOWEL_DASH = Regex("(?<=[!-~])ー(?=[!-~])")
     private val NUMBER = Regex("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)$")
+    private val COMMA_GROUP = Regex("^(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]?(?:,[0-9]{2})+,[0-9]{3})$")
+    private val DOT_GROUP = Regex("^[1-9][0-9]{0,2}(?:\\.[0-9]{3})+$")
+    private val SINGLE_COMMA = Regex("^(?:[0-9]+,[0-9]*|,[0-9]+)$")
+    private val SINGLE_DOT = Regex("^(?:[0-9]+\\.[0-9]*|\\.[0-9]+)$")
 
     /** The ASCII form for parsing only: NFKC, then 、 as ",", 。 as "." and ー between two ASCII signs as "-". */
     fun plain(s: String): String =
@@ -24,6 +28,45 @@ object TextIn {
         val t = plain(s).trim()
         if (!NUMBER.matches(t)) return null
         return t.toDoubleOrNull()
+    }
+
+    /** A non-negative amount typed in a budget or spend limit field ("12.50", "12,50", "1,000", "1,250.50", "1.250,50");
+     *  null when it is not a valid amount. */
+    fun parseAmount(s: String): Double? {
+        var t = plain(s).trim()
+        if (t.startsWith('$')) t = t.substring(1).trim()
+        if (t.isEmpty() || !t.all { it in '0'..'9' || it == '.' || it == ',' }) return null
+        val hasDot = '.' in t
+        val hasComma = ',' in t
+        val norm = when {
+            !hasDot && !hasComma -> t
+            hasDot && hasComma -> {
+                val dot = t.lastIndexOf('.')
+                val comma = t.lastIndexOf(',')
+                if (dot > comma) {
+                    val head = t.substring(0, dot)
+                    val tail = t.substring(dot + 1)
+                    if (!COMMA_GROUP.matches(head)) return null
+                    head.replace(",", "") + if (tail.isEmpty()) "" else ".$tail"
+                } else {
+                    val head = t.substring(0, comma)
+                    val tail = t.substring(comma + 1)
+                    if (!DOT_GROUP.matches(head)) return null
+                    head.replace(".", "") + if (tail.isEmpty()) "" else ".$tail"
+                }
+            }
+            hasComma -> when {
+                COMMA_GROUP.matches(t) -> t.replace(",", "")
+                SINGLE_COMMA.matches(t) -> t.replace(',', '.')
+                else -> return null
+            }
+            else -> when {
+                SINGLE_DOT.matches(t) -> t
+                DOT_GROUP.matches(t) -> t.replace(".", "")
+                else -> return null
+            }
+        }
+        return norm.toDoubleOrNull()?.takeIf { it.isFinite() }
     }
 
     /**

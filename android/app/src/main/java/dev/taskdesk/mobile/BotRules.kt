@@ -45,11 +45,10 @@ object BotRules {
         else -> tr("no budget")
     }
 
-    /** The budget field: empty = 0, a comma counts as a point; null = not a number. */
+    /** The budget field: empty = 0, else the shared amount rule (TextIn.parseAmount); null = not a valid amount. */
     fun budget(text: String): Double? {
-        val t = text.trim()
-        if (t.isEmpty()) return 0.0
-        return t.replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 && !it.isNaN() && !it.isInfinite() }
+        if (TextIn.plain(text).trim().isEmpty()) return 0.0
+        return TextIn.parseAmount(text)
     }
 
     /** The budget as the field shows it first: empty for none, else the exact amount (`money` rounds $100+, and Save would send that). */

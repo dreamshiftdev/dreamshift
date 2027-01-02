@@ -34,6 +34,16 @@ class TextInTest {
     }
 
     @Test
+    fun amounts() {
+        assertTrue(cases("amount").size > 10)
+        for (c in cases("amount")) {
+            val o = c["out"]
+            val want = if (o == null || o is JsonNull) null else o.jsonPrimitive.double
+            assertEquals(c["in"].toString(), want, TextIn.parseAmount(str(c, "in")))
+        }
+    }
+
+    @Test
     fun triggers() {
         assertTrue(cases("trigger").size > 10)
         for (c in cases("trigger")) {

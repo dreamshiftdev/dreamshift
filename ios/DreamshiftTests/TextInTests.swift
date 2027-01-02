@@ -6,6 +6,7 @@ final class TextInTests: XCTestCase {
     struct Cases: Decodable {
         var plain: [Plain]
         var number: [Number]
+        var amount: [Number]
         var trigger: [Trigger]
         var slash: [Slash]
         var spaces: [String]
@@ -26,6 +27,8 @@ final class TextInTests: XCTestCase {
         XCTAssertGreaterThan(cases.plain.count, 10)
         for c in cases.plain { XCTAssertEqual(TextIn.plain(c.in), c.out, "\(c.in) (\(c.why))") }
         for c in cases.number { XCTAssertEqual(TextIn.parseNumber(c.in), c.out, c.in) }
+        XCTAssertGreaterThan(cases.amount.count, 10)
+        for c in cases.amount { XCTAssertEqual(TextIn.parseAmount(c.in), c.out, c.in) }
         XCTAssertGreaterThan(cases.trigger.count, 10)
         for c in cases.trigger {
             let got = TextIn.triggerAt(c.text, caret: (c.text as NSString).length, sign: c.sign, max: c.max).map { Hit(start: $0.start, query: $0.query) }

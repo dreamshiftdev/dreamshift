@@ -20,6 +20,54 @@ enum TextIn {
         return Double(t)
     }
 
+    private static let commaGroup = "^(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]?(?:,[0-9]{2})+,[0-9]{3})$"
+    private static let dotGroup = "^[1-9][0-9]{0,2}(?:\\.[0-9]{3})+$"
+
+    /// A non-negative amount typed in a budget or spend limit field ("12.50", "12,50", "1,000", "1,250.50", "1.250,50");
+    /// nil when it is not a valid amount.
+    static func parseAmount(_ s: String) -> Double? {
+        var t = plain(s).trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("$") { t = String(t.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard !t.isEmpty, t.unicodeScalars.allSatisfy({ ($0.value >= 0x30 && $0.value <= 0x39) || $0.value == 0x2e || $0.value == 0x2c }) else { return nil }
+        let hasDot = t.contains(".")
+        let hasComma = t.contains(",")
+        let norm: String
+        if !hasDot && !hasComma {
+            norm = t
+        } else if hasDot && hasComma {
+            guard let dot = t.lastIndex(of: "."), let comma = t.lastIndex(of: ",") else { return nil }
+            if dot > comma {
+                let head = String(t[..<dot])
+                let tail = String(t[t.index(after: dot)...])
+                guard head.range(of: commaGroup, options: .regularExpression) != nil else { return nil }
+                norm = head.replacingOccurrences(of: ",", with: "") + (tail.isEmpty ? "" : ".\(tail)")
+            } else {
+                let head = String(t[..<comma])
+                let tail = String(t[t.index(after: comma)...])
+                guard head.range(of: dotGroup, options: .regularExpression) != nil else { return nil }
+                norm = head.replacingOccurrences(of: ".", with: "") + (tail.isEmpty ? "" : ".\(tail)")
+            }
+        } else if hasComma {
+            if t.range(of: commaGroup, options: .regularExpression) != nil {
+                norm = t.replacingOccurrences(of: ",", with: "")
+            } else if t.range(of: "^(?:[0-9]+,[0-9]*|,[0-9]+)$", options: .regularExpression) != nil {
+                norm = t.replacingOccurrences(of: ",", with: ".")
+            } else {
+                return nil
+            }
+        } else {
+            if t.range(of: "^(?:[0-9]+\\.[0-9]*|\\.[0-9]+)$", options: .regularExpression) != nil {
+                norm = t
+            } else if t.range(of: dotGroup, options: .regularExpression) != nil {
+                norm = t.replacingOccurrences(of: ".", with: "")
+            } else {
+                return nil
+            }
+        }
+        guard let n = Double(norm), n.isFinite else { return nil }
+        return n
+    }
+
     /// Scripts written without spaces between words (Chinese, Japanese, Thai, Lao, Khmer, Burmese), as web/textin.ts
     /// UNSPACED: a sign after one of their letters starts a word as it would after a space.
     /// Script_Extensions where ICU knows it (so ー and 々 belong to them), else the scripts with those marks named.

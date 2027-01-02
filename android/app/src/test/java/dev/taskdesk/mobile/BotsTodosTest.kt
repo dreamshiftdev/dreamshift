@@ -30,6 +30,9 @@ class BotsTodosTest {
     @Test fun budgetField() {
         assertEquals(0.0, BotRules.budget(" ")!!, 0.0)
         assertEquals(12.5, BotRules.budget("12,5")!!, 0.0)
+        assertEquals(1000.0, BotRules.budget("1,000")!!, 0.0)
+        assertEquals(1250.5, BotRules.budget("1,250.50")!!, 0.0)
+        assertEquals(1250.5, BotRules.budget("1.250,50")!!, 0.0)
         assertNull(BotRules.budget("ten"))
         assertNull(BotRules.budget("-3"))
         assertEquals("", BotRules.budgetField(0.0))

@@ -35,8 +35,11 @@ Where it runs today (the parse inputs):
 - The phone code typed by hand (`normalizeCode` in `web/paircode.ts`, Android and iPhone `PairCode.normalize`; cases in
   `web/paircode.cases.json`).
 - CSV import dates and priorities (`csvDate`, `dayFirstDates`, `csvPriority` in `server/issueimport.ts`).
-- Number fields: `parseNumber` (usage caps `web/CapForm.tsx`, a Bot's AI limit in `web/BotDetails.tsx`, chats at once
-  in `web/Mac.tsx`). New number fields use it instead of `Number(value)`.
+- Number fields: `parseNumber` (usage caps `web/CapForm.tsx`, a Bot's subscription AI limit and goal target in
+  `web/BotDetails.tsx`, chats at once in `web/Mac.tsx`), and `parseAmount` for free-text dollar amounts (a Bot's AI
+  spend limit in `web/BotDetails.tsx` and `BotSheet` on iPhone and Android, and the phone apps' Bot budget in
+  `BotSheet.swift` and `BotRules.kt`), accepting decimal dot or comma and thousands grouping without rewriting what was
+  typed. New number fields use them instead of `Number(value)`.
 
 Menu triggers (`triggerAt`, `slashDraft`, `wordStart`, `UNSPACED` in `web/textin.ts`; iPhone and Android `TextIn`):
 
@@ -69,5 +72,5 @@ plain. A real exception gets `textin-lint: allow <reason>` on its line or the on
 `search.ts` joins to their letter).
 
 Tests: `web/textin.cases.json` runs in `web/textin.test.ts`, the iPhone's `TextInTests` and Android's `TextInTest`
-(change all three together): `plain`, `number`, `trigger` and `slash`. Each parse input has its own CJK case in its own test (channels, slash, when,
+(change all three together): `plain`, `number`, `amount`, `trigger` and `slash`. Each parse input has its own CJK case in its own test (channels, slash, when,
 paircode, codexcontext, issueimport).

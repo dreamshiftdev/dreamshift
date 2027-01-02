@@ -51,7 +51,7 @@ import { record, undoable } from "./undo.ts";
 import { safeHref } from "./links.ts";
 import { STATUS_LABEL, workBack, type WorkStatus } from "./worklist.ts";
 import { WORK_EVENT, type WorkEvent } from "./WorkList.tsx";
-import { parseNumber } from "./textin.ts";
+import { parseAmount, parseNumber } from "./textin.ts";
 import { escUsed } from "./typing.ts";
 
 type BotDetailsProps = {
@@ -1167,7 +1167,7 @@ function AiLimitView({
 
   // Full-width digits from a Chinese or Japanese keyboard count too (textin.ts).
   const parsedPct = Math.round(parseNumber(pctVal) ?? NaN);
-  const parsedUsd = Math.round((parseNumber(usdVal) ?? NaN) * 100) / 100;
+  const parsedUsd = Math.round((parseAmount(usdVal) ?? NaN) * 100) / 100;
   const validPct = Number.isFinite(parsedPct) && parsedPct >= 1 && parsedPct <= 100;
   const validUsd = Number.isFinite(parsedUsd) && parsedUsd > 0 && parsedUsd <= 100_000;
 
@@ -1333,7 +1333,7 @@ function AiLimitView({
                     value={usdVal}
                     onChange={(e) => {
                       setEnabled(true);
-                      setUsdVal(e.target.value.replace(/[^\d.]/g, "").slice(0, 8));
+                      setUsdVal(e.target.value);
                     }}
                     aria-label={tr("Actual monthly spend limit in dollars")}
                   />
