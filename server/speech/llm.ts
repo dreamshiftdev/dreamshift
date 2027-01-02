@@ -43,7 +43,9 @@ export async function cleanupChoices(
       } else models = p.models.filter(Boolean);
       const listed = await names(p).catch(() => ({}) as Record<string, string>);
       const labels = Object.fromEntries(models.map((m) => [m, listed[m] || modelName(m)]));
-      return { provider: p.id, name: p.name, kind: p.kind, models, labels };
+      // A further account standing in for its subscription shows the subscription's name, not the account's.
+      const name = p.id !== baseIdOf(p.id) ? KINDS[p.kind].label : p.name;
+      return { provider: p.id, name, kind: p.kind, models, labels };
     }),
   );
   return out.filter((c) => c.models.length);

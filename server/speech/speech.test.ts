@@ -232,7 +232,7 @@ test('clean-up: a subscription whose first account was removed still counts, onc
   const claude = prov('claude', 'claude');
   const [cx2, cx4, ag2] = [prov('codex-2', 'codex'), prov('codex-4', 'codex'), prov('antigravity-2', 'antigravity')];
   const out = await cleanupChoices(null, [claude, cx2, cx4, ag2], tiers, () => true, async () => ({}));
-  assert.deepEqual(out.map((c) => c.provider), ['claude', 'codex-2', 'antigravity-2']);
+  assert.deepEqual(out.map((c) => [c.provider, c.name]), [['claude', 'claude'], ['codex-2', 'OpenAI Codex'], ['antigravity-2', 'Google Antigravity']]);
   // Automatic names the subscription too, also when a further account comes first in the order.
   const auto = await autoCleanupModels(null, [claude, cx2, cx4, ag2], undefined, tiers, () => true, () => [claude, cx4, cx2, ag2]);
   assert.deepEqual(auto.map((c) => c.provider).sort(), ['antigravity-2', 'claude', 'codex-2']);
