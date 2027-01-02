@@ -136,7 +136,8 @@ export function triage(f: Finding, c: TriageContext): Verdict {
 export function portsToAsk(scan: Pick<Scan, 'ports' | 'containers'>, accepted: Accepted[], now: number): (Scan['ports'][number] & { to?: number })[] {
   const ok = new Set(accepted.filter((a) => a.until > now).map((a) => a.key));
   const published = (scan.containers ?? []).flatMap((c) => c.published.map((p) => ({ ...p, exposure: 'open', what: `${c.owner}/${c.name} (${imageName(c.image)})` })));
-  const ofContainer = (p: { proto: string; port: number }) => published.some((c) => c.proto === p.proto && p.port >= c.port && p.port <= (c.to ?? c.port));
+  // Docker's own helpers hold a container's port; another program may have the same one on another address.
+  const ofContainer = (p: { proto: string; port: number; what?: string }) => /^(docker-proxy|rootlesskit)$/.test(p.what ?? '') && published.some((c) => c.proto === p.proto && p.port >= c.port && p.port <= (c.to ?? c.port));
   const seen = new Set<string>();
   return [...scan.ports.filter((p) => !ofContainer(p)), ...published].filter((p) => {
     const key = portKey(p);

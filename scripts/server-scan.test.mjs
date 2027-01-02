@@ -272,3 +272,9 @@ test('a published port range: one entry, reachable when the firewall opens any p
   assert.ok(containerPublic(c, new Set(['udp/10150'])));
   assert.ok(!containerPublic(c, new Set(['udp/10200'])));
 });
+
+test('a system package keeps every fixed version, so an update can be held against the newest', () => {
+  const fixes = ['1.2', '1.3', '1.4', '1.5', '1.6', '1.7'];
+  const data = { Results: [{ Target: 'host (ubuntu 24.04)', Class: 'os-pkgs', Vulnerabilities: fixes.map((f, i) => vuln('thing', '1', `CVE-${i}`, 'HIGH', f)) }] };
+  assert.deepEqual(buildReport(base({ trivy: [{ kind: 'host', data }] })).findings[0].fixed, fixes);
+});

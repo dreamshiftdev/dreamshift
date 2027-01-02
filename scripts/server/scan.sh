@@ -118,7 +118,7 @@ if [ "$MODE" = shadow ]; then
   "$NODE" "$HERE/cooldown.mjs" apply --days 3 --state "$STATE_DIR/first-seen.json" --pins "$STATE_DIR/shadow-pins" --out "$UPDATES" >/dev/null \
     || err "the shadow update plan could not be worked out"
 else
-  "$HERE/apt-update.sh" >/dev/null 2>&1 || { : >"$R/apt-stale"; err "apt-get update failed: pending updates may be out of date"; }
+  APT_STALE_FLAG="$R/apt-stale" "$HERE/apt-update.sh" >/dev/null 2>&1 || { : >"$R/apt-stale"; err "apt-get update failed: pending updates may be out of date"; }
   apply_settings
 fi
 apt-mark showhold >"$R/held.txt" 2>/dev/null || true

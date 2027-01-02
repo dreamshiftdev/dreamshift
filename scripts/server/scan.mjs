@@ -292,7 +292,8 @@ export function buildReport(input) {
       ...(g.kind === 'host' ? { ...provider(g, input.owners, input.held), ...place(g) } : {}),
       pkg: g.pkg.slice(0, 120),
       installed: g.installed.slice(0, 80),
-      fixed: [...g.fixed].sort().slice(0, 5),
+      // A system package's fixed versions all count (securitytriage.ts): the newest must not fall off the end.
+      fixed: [...g.fixed].sort().slice(0, g.os ? 50 : 5),
       severity: g.sev,
       cves: [...g.cves].sort().slice(0, MAX_CVES),
       cveCount: g.cves.size,

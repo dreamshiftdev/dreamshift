@@ -254,7 +254,7 @@ export type Scan = {
   ok: boolean;
   errors: string[];
   counts: { act: number; watch: number; info: number; kev: number; exposed: number };
-  host: { kernel?: string; newestKernel?: string; rebootRequired?: boolean; aptSecurity?: number; aptOther?: number; /** The package lists could not be renewed. */ aptStale?: boolean };
+  host: { kernel?: string; newestKernel?: string; rebootRequired?: boolean; aptSecurity?: number; aptOther?: number; /** The package lists are from before: a source could not be reached. */ aptStale?: boolean };
   /** Containers the internet reaches, with the ports they publish (Docker's published ports bypass ufw). */
   containers?: { owner: string; name: string; image: string; published: { proto: string; port: number; /** The last port of a range. */ to?: number }[] }[];
   ports: { proto: string; port: number; exposure: string; what?: string; own?: boolean }[];
@@ -299,7 +299,7 @@ export function parseScan(raw: unknown): Scan | null {
         ...(typeof f.place === 'string' && f.place ? { place: str(f.place, 40) } : {}),
         pkg: str(f.pkg, 200),
         installed: str(f.installed, 120),
-        fixed: strs(f.fixed, 10),
+        fixed: strs(f.fixed, 50),
         severity: str(f.severity, 20),
         cves: strs(f.cves, 30, 40),
         cveCount: num(f.cveCount),

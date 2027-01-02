@@ -107,4 +107,6 @@ test('a container\'s public port asks whatever the firewall says, and accepting 
   const range = { ...db, published: [{ proto: 'udp', port: 10100, to: 10199 }] };
   const held = [10100, 10150, 10200].map((port) => ({ proto: 'udp', port, exposure: 'open', what: 'rootlesskit' }));
   assert.deepEqual(portsToAsk({ ports: held, containers: [range] }, [], NOW).map((p) => [p.port, p.to]), [[10200, undefined], [10100, 10199]], 'a range is one question');
+  const nginx = { proto: 'tcp', port: 5432, exposure: 'open', what: 'nginx' };
+  assert.deepEqual(portsToAsk({ ports: [nginx], containers: [db] }, [], NOW).map((p) => p.what), ['nginx', 'root/db (postgres)'], 'another program on the same port is its own question');
 });
