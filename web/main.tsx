@@ -54,15 +54,14 @@ class Crashed extends Component<{ children: ReactNode }, CrashState> {
   componentDidCatch(error: Error) {
     console.error('[taskdesk] render error', error);
     reportError('render', error);
-    let last = 0;
     try {
-      last = Number(sessionStorage.getItem(RELOAD_KEY)) || 0;
-    } catch {}
-    // A second error within a minute: the person decides (Load again, or report it).
-    if (Date.now() - last < 60_000) return this.setState({ waiting: true });
-    try {
+      const last = Number(sessionStorage.getItem(RELOAD_KEY)) || 0;
+      if (Date.now() - last < 60_000) return this.setState({ waiting: true });
       sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
-    } catch {}
+    } catch {
+      // Without a saved timestamp a lasting error would reload the window forever.
+      return this.setState({ waiting: true });
+    }
     setTimeout(() => location.reload(), 1500);
   }
   componentDidUpdate() {

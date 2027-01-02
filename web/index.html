@@ -98,9 +98,13 @@
         setTimeout(function () {
           var root = document.getElementById('root');
           if (!root || (root.childElementCount && !root.querySelector('[data-boot]'))) return;
-          var n = 0;
-          try { n = Number(sessionStorage.getItem(KEY)) || 0; sessionStorage.setItem(KEY, String(n + 1)); } catch (e) {}
-          if (n < 5) return location.reload();
+          try {
+            var n = Number(sessionStorage.getItem(KEY)) || 0;
+            sessionStorage.setItem(KEY, String(n + 1));
+            if (n < 5) return location.reload();
+          } catch (e) {
+            // Without a saved retry count every load would be the first. Offer Try again below.
+          }
           root.innerHTML = '<div style="font:14px -apple-system,sans-serif;color:#645d57;display:grid;place-items:center;height:100vh;text-align:center">Dreamshift could not start.<br><br><button onclick="location.reload()">Try again</button></div>';
         }, 10000);
       })();
