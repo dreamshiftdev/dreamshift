@@ -1,11 +1,11 @@
 // The demo in the page (web/demo.html): the app's calls to the service and its live connection are answered by
 // web/demo.ts instead of the network, so the real app runs with the sample tasks and nothing leaves the device.
 // Installed before the app loads (web/demo.tsx).
-import { finishWork, handle, localize, nextFinish, seed, seedPractice, type DemoData, type DemoState } from './demo.ts';
-import { LANG_KEY } from './i18n.ts';
+import { finishWork, handle, localize, nextFinish, relocalize, seed, seedPractice, type DemoData, type DemoState } from './demo.ts';
+import { getLang, LANG_KEY, langOf, setLang, subscribeLang } from './i18n.ts';
 
 let state: DemoState | null = null;
-/** web/demo.json in the person's language, made when the demo opens. */
+/** web/demo.json in the person's language, made when the demo opens and when they pick another one. */
 let words: DemoData | undefined;
 const sockets = new Set<DemoSocket>();
 /** What each task and chat looked like when the sockets last heard of it: only what changed goes out. */
@@ -125,11 +125,9 @@ class DemoSocket extends EventTarget {
 }
 
 /** Puts the demo between the app and the network. Calls to anything but the service still go out (fonts, the app's
- *  own files); the service's calls (/api/…) and its live connection (/ws) never do. */
-export function installDemo(now = Date.now(), opts: { still?: boolean } = {}) {
-  words = localize();
-  state = seed(now, words);
-  if (opts.still) seedPractice(state, now);
+ *  own files); the service's calls (/api/…) and its live connection (/ws) never do. `lang`: the language in the page's
+ *  address (`demoIn`), before the one the real app keeps. */
+export function installDemo(now = Date.now(), opts: { still?: boolean; lang?: string | null } = {}) {
   // The app's own memory (the open task, drafts, the tab) stays in the page too: the demo never touches what the
   // real app keeps on this device. Only the initial language and appearance come along.
   const real = window.localStorage;
@@ -150,6 +148,20 @@ export function installDemo(now = Date.now(), opts: { still?: boolean } = {}) {
     setItem: (k, v) => void mem.set(k, String(v)),
   };
   Object.defineProperty(window, 'localStorage', { value: storage, configurable: true });
+  if (opts.lang) setLang(langOf(opts.lang));
+  words = localize();
+  state = seed(now, words);
+  if (opts.still) seedPractice(state, now);
+  let shown = getLang();
+  subscribeLang(() => {
+    state = relocalize(state!, shown, getLang());
+    if (opts.still) seedPractice(state, Date.now()); // the guide's Bot is named after its chat
+    shown = getLang();
+    words = localize();
+    snapshot(state, true);
+    for (const ws of sockets) ws.deliver([{ type: 'todos' }]);
+    changed();
+  });
   snapshot(state, false);
   schedule();
   const realFetch = window.fetch.bind(window);

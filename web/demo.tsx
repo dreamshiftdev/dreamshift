@@ -7,8 +7,8 @@
 // introduces the app (web/PracticeCoach.tsx) and leaving skips the practice.
 import './desktopbridge.ts';
 import { installDemo } from './demomode.ts';
-import { DEMO_LEAVE_URL, LEAVE_DEMO_EVENT, leaveKey } from './demolink.ts';
-import { t } from './i18n.ts';
+import { DEMO_LEAVE_URL, demoIn, LEAVE_DEMO_EVENT, leaveKey } from './demolink.ts';
+import { getLang, subscribeLang, t } from './i18n.ts';
 import demoData from './demo.json' with { type: 'json' };
 import { PRACTICE_MESSAGE } from './practice.ts';
 import { mountCoach } from './PracticeCoach.tsx';
@@ -16,7 +16,7 @@ import { mountCoach } from './PracticeCoach.tsx';
 const query = new URLSearchParams(location.search);
 const practice = query.get('practice') === '1';
 // In the practice no agent finishes while someone practises (DemoState.still).
-installDemo(Date.now(), { still: practice });
+installDemo(Date.now(), { still: practice, lang: query.get('lang') });
 
 const inApp = query.get('app') === '1';
 // Open on the sample task that asks something (the app reads ?task= once, App.tsx).
@@ -54,15 +54,21 @@ const bar = document.createElement('div');
 bar.className = 'demo-bar';
 bar.setAttribute('role', 'status');
 const label = document.createElement('span');
-label.textContent = t('Demo');
-label.dataset.tip = t('Sample chats, answered right here: nothing leaves this computer.');
 const button = document.createElement('button');
 button.type = 'button';
-button.textContent = t('Leave the demo');
-button.dataset.tip = t('Leave the demo · ⇧⌘L');
 const kbd = document.createElement('kbd');
 kbd.textContent = '⇧⌘L';
-button.append(kbd);
+function sayBar() {
+  label.textContent = t('Demo');
+  label.dataset.tip = t('Sample chats, answered right here: nothing leaves this computer.');
+  button.replaceChildren(t('Leave the demo'), kbd);
+  button.dataset.tip = t('Leave the demo · ⇧⌘L');
+}
+sayBar();
+subscribeLang(() => {
+  sayBar();
+  history.replaceState(history.state, '', demoIn(location.href, getLang()));
+});
 button.addEventListener('click', leave);
 bar.append(label, button);
 if (!practice) document.body.append(bar);
