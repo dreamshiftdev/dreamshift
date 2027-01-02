@@ -52,13 +52,23 @@ export function goalOnTarget(goal: Goal): boolean {
   return goal.direction === 'down' ? latest <= goal.target : latest >= goal.target;
 }
 
+const CURRENCY_CODES = new Set(Intl.supportedValuesOf('currency'));
+
+/** Whether a unit is money: a currency sign (also inside "$/task") or an ISO currency code. */
+function isMoneyUnit(unit: string): boolean {
+  return /\p{Sc}/u.test(unit) || CURRENCY_CODES.has(unit.trim().toUpperCase());
+}
+
 /** A goal number with its unit, as the web shows it. */
 export function formatGoalValue(value: number, unit: string, short = false): string {
   const rounded = Math.abs(value) >= 10 || Number.isInteger(value)
     ? Math.round(value * 10) / 10
     : Number(value.toFixed(1));
-  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
-  if (unit === '%') return `${Math.round(value * 100) / 100}%`;
+  const cents = Math.round(value * 100) / 100;
+  const text = isMoneyUnit(unit)
+    ? (Number.isInteger(cents) ? String(cents) : cents.toFixed(2))
+    : (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1));
+  if (unit === '%') return `${cents}%`;
   if (unit === '$') {
     const amount = Math.abs(value).toFixed(2);
     return value < 0 && amount !== '0.00' ? `-$${amount}` : `$${amount}`;
