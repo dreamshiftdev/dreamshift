@@ -4,6 +4,7 @@ import dev.taskdesk.mobile.tr
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.media.MediaPlayer
+import android.net.Uri
 import android.util.LruCache
 import android.widget.MediaController
 import android.widget.Toast
@@ -37,12 +38,15 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -77,12 +81,13 @@ import dev.taskdesk.mobile.api.Api
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
 
 /**
  * Reads the agents' images and videos and the voice recordings from the Dreamshift (`/media`, with the phone's token),
- * images kept in memory, videos and recordings in the app's cache folder.
+ * images kept in memory, recordings in the app's cache folder; a video plays while it loads.
  */
 class MediaLoader(private val api: Api?, private val cacheDir: File) {
     private val images = LruCache<String, ImageBitmap>(24)
@@ -114,6 +119,9 @@ class MediaLoader(private val api: Api?, private val cacheDir: File) {
             }.getOrNull()
         }?.also { images.put(path, it) }
     }
+
+    /** The request a video plays from (address and headers), null without a Dreamshift to ask. */
+    suspend fun video(path: String): Request? = runCatching { api?.mediaRequest("path", path) }.getOrNull()
 
     /** The file of `/media?<query>=<value>` in the cache folder (fetched once). */
     suspend fun file(query: String, value: String): File? {
@@ -287,19 +295,45 @@ private fun ZoomImage(path: String) {
     }
 }
 
+private enum class VideoLoad { LOADING, READY, FAILED }
+
+/** A video plays while it loads, like on the iPhone: Android's player asks the Dreamshift for the parts it needs
+ *  (`Range`). Whatever still loads shimmers; one that does not load says so and can be tried again. */
 @Composable
 private fun VideoPage(path: String) {
     val loader = LocalMedia.current
-    var tried by remember(path) { mutableStateOf(false) }
-    val file by produceState<File?>(null, path) { value = loader.file("path", path); tried = true }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val f = file
-        if (f == null && !tried) ShimmerMark(size = 28.dp)
-        else if (f == null) Text(path.substringAfterLast('/'), color = Color.White)
-        else AndroidView(
-            factory = { c -> VideoView(c).apply { setMediaController(MediaController(c).also { it.setAnchorView(this) }); setVideoPath(f.path); start() } },
-            modifier = Modifier.fillMaxWidth(),
-        )
+    var attempt by remember(path) { mutableIntStateOf(0) }
+    key(path, attempt) {
+        var load by remember { mutableStateOf(VideoLoad.LOADING) }
+        val request by produceState<Request?>(null) { value = loader.video(path).also { if (it == null) load = VideoLoad.FAILED } }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (load == VideoLoad.FAILED) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(path.substringAfterLast('/'), color = Color.White)
+                Text(tr("It did not load."), color = Color.White)
+                OutlinedButton(onClick = { attempt++ }) { Text(tr("Try again"), color = Color.White) }
+            } else request?.let { r ->
+                AndroidView(
+                    factory = { c ->
+                        VideoView(c).apply {
+                            setMediaController(MediaController(c).also { it.setAnchorView(this) })
+                            setOnPreparedListener { load = VideoLoad.READY }
+                            setOnInfoListener { _, what, _ ->
+                                when (what) {
+                                    MediaPlayer.MEDIA_INFO_BUFFERING_START -> load = VideoLoad.LOADING
+                                    MediaPlayer.MEDIA_INFO_BUFFERING_END -> load = VideoLoad.READY
+                                }
+                                false
+                            }
+                            setOnErrorListener { _, _, _ -> load = VideoLoad.FAILED; true }
+                            setVideoURI(Uri.parse(r.url.toString()), r.headers.toMap())
+                            start()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (load == VideoLoad.LOADING) ShimmerMark(size = 28.dp)
+        }
     }
 }
 
