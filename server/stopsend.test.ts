@@ -179,7 +179,7 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, sendNow, isRunning, runJobNow, notRead } = await import('./runner.ts');
+const { send, stop, cancelQueued, sendNow, isRunning, runJobNow, notRead, providerLimitedUntil } = await import('./runner.ts');
 const { callApi } = await import('./tools.ts');
 const { stopNoteText } = await import('./stopnote.ts');
 const { unitForTask } = await import('./runas.ts');
@@ -697,6 +697,83 @@ describe('Stop while Dreamshift looks for another subscription', () => {
       stop(id);
       await until('no turn runs', () => !isRunning(id));
       assert.ok('claude' in (store.getTask(id)!.providerRetryAt ?? {}), 'a second failure does not go back to Claude');
+    } finally {
+      fs.rmSync(hold, { force: true });
+      process.env.TASKDESK_SECRETS_DIR = prevSecrets;
+      fs.writeFileSync(path.join(data, 'providers.json'), prevProviders);
+    }
+  });
+});
+
+// #8993: a model picked while Dreamshift searches for another provider counts. In the usage-limit search the
+// meanwhile pick is not overridden (and the limit is marked on the provider that hit it, not the pick); in the
+// removed-provider search the chat goes on with the pick instead of waiting on the stale "was removed" error.
+describe('A model picked while Dreamshift looks for another provider (#8993)', () => {
+  test('limit: a pick during the fallback search is not overridden or marked limited', async () => {
+    const prevSecrets = process.env.TASKDESK_SECRETS_DIR;
+    const prevTestToken = process.env.TASKDESK_ACCOUNT_TEST_TOKEN;
+    const prevProviders = fs.readFileSync(path.join(data, 'providers.json'), 'utf8');
+    fs.rmSync(path.join(data, 'accounts.json'), { force: true });
+    delete process.env.TASKDESK_ACCOUNT_TEST_TOKEN;
+    accounts._resetRegistry();
+    process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'empty-secrets');
+    const codex = (id: string, name: string) => ({ id, kind: 'codex', name, key: 'OPENAI_API_KEY', models: [''] });
+    fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([codex('codex-8993a', 'Codex A'), codex('codex-8993b', 'Codex B'), codex('codex-8993c', 'Codex C')]));
+    const hold = path.join(log, 'hold-login'), started = path.join(log, 'login-started');
+    fs.rmSync(started, { force: true });
+    fs.writeFileSync(hold, '');
+    try {
+      const t = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-8993a', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+      const unit = unitForTask(t.id);
+      void send(t.id, 'start the long job', 'continue', 'person', undefined, SAM);
+      await until('the engine read the first message', () => reads('codex', unit, 0).some((r) => r.includes('start the long job')));
+      await until('the runner saved the Codex thread', () => store.getTask(t.id)?.sessionId === `th-${unit}`);
+      await until('the first step is in the chat', () => store.getEvents(t.id).some((e) => e.kind === 'tool'));
+      put(path.join(log, `${unit}.codex.0.fail`), 'API Error: 402 Payment Required: quota given your current in-flight requests. Retry after in-flight requests settle, or add credits.');
+      await until('the search started', () => !isRunning(t.id) && fs.existsSync(started), 10_000, { detail: () => `running=${isRunning(t.id)} started=${fs.existsSync(started)} status=${store.getTask(t.id)?.status} pending=${store.getTask(t.id)?.pending} provider=${store.getTask(t.id)?.provider} events=${store.getEvents(t.id).slice(-3).map((e) => `${e.kind}:${((e as { text?: string }).text ?? '').slice(0, 90)}`).join(' | ')}` });
+      store.updateTask(t.id, { provider: 'codex-8993c', model: '' });
+      fs.rmSync(hold, { force: true });
+      await until('the picked provider goes on', () => reads('codex', unit, 1).length > 0);
+      stop(t.id);
+      await until('no turn runs', () => !isRunning(t.id));
+      assert.equal(store.getTask(t.id)?.provider, 'codex-8993c', 'the chat stays on the meanwhile pick');
+      assert.ok(!store.getEvents(t.id).some((e) => e.kind === 'activity' && e.text.startsWith('Moved from')), 'no move off the pick');
+      assert.ok(providerLimitedUntil('sam', 'codex-8993a') !== null, 'the provider that hit the limit is marked');
+      assert.equal(providerLimitedUntil('sam', 'codex-8993c'), null, 'the meanwhile pick is not marked limited');
+    } finally {
+      fs.rmSync(hold, { force: true });
+      process.env.TASKDESK_SECRETS_DIR = prevSecrets;
+      if (prevTestToken === undefined) delete process.env.TASKDESK_ACCOUNT_TEST_TOKEN;
+      else process.env.TASKDESK_ACCOUNT_TEST_TOKEN = prevTestToken;
+      accounts._resetRegistry();
+      fs.writeFileSync(path.join(data, 'providers.json'), prevProviders);
+    }
+  });
+
+  test('removed provider: a pick during the replacement search goes on with the chat', async () => {
+    const prevSecrets = process.env.TASKDESK_SECRETS_DIR;
+    const prevProviders = fs.readFileSync(path.join(data, 'providers.json'), 'utf8');
+    fs.rmSync(path.join(data, 'accounts.json'), { force: true });
+    accounts._resetRegistry();
+    process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'empty-secrets');
+    const codex = (id: string, name: string) => ({ id, kind: 'codex', name, key: 'OPENAI_API_KEY', models: [''] });
+    fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([codex('codex-8993r1', 'Codex R1'), codex('codex-8993r2', 'Codex R2'), codex('codex-9', 'Codex Gone')]));
+    const hold = path.join(log, 'hold-login'), started = path.join(log, 'login-started');
+    fs.rmSync(started, { force: true });
+    fs.writeFileSync(hold, '');
+    try {
+      const t = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-9', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+      const unit = unitForTask(t.id);
+      fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([codex('codex-8993r1', 'Codex R1'), codex('codex-8993r2', 'Codex R2')]));
+      void send(t.id, 'hello there', 'continue', 'person', undefined, SAM);
+      await until('the replacement search started', () => fs.existsSync(started));
+      store.updateTask(t.id, { provider: 'codex-8993r2', model: '' });
+      fs.rmSync(hold, { force: true });
+      await until('the picked provider goes on', () => reads('codex', unit, 0).length > 0);
+      stop(t.id);
+      await until('no turn runs', () => !isRunning(t.id));
+      assert.equal(store.getTask(t.id)?.provider, 'codex-8993r2', 'the chat stays on the meanwhile pick');
+      assert.ok(!store.getEvents(t.id).some((e) => e.kind === 'error' && e.text.includes('was removed')), 'no stale removed error');
     } finally {
       fs.rmSync(hold, { force: true });
       process.env.TASKDESK_SECRETS_DIR = prevSecrets;

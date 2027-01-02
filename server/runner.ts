@@ -6546,7 +6546,10 @@ async function settleTurn(taskId: string, run: Run) {
     }
   }
   const transientLimit = outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && TRANSIENT_LIMIT.test(outcome.limit.text);
-  const transientFallback = transientLimit ? await pickSubscription(task, getProvider(task.provider).id) : null;
+  // The provider that hit the limit, read before the search: the task updates in place, so a model picked
+  // meanwhile would otherwise move `from` under the limit block below (#8993).
+  const limitedFrom = getProvider(task.provider);
+  const transientFallback = transientLimit ? await pickSubscription(task, limitedFrom.id) : null;
   if (transientLimit && turnSuperseded(taskId, run)) return;
   if (transientLimit && !transientFallback && outcome.limit) {
     const tries = triesFor(taskId, 'credits') + 1;
@@ -6598,7 +6601,7 @@ async function settleTurn(taskId: string, run: Run) {
     // own has room again (limitFrom, returnFromLimit). Claude first tries the owner's other Claude accounts. A
     // pay-per-use provider or a local model never takes over by itself. The old provider is skipped until its reset
     // (or an hour).
-    const from = getProvider(task.provider);
+    const from = limitedFrom;
     const owner = task.owner ?? null;
     const claudeHit = from.kind === 'claude' && !outcome.limit.partial && (!loginFailed || accountHandled);
     const until = outcome.limit.resetsAt ?? Date.now() + 3_600_000;
@@ -6688,18 +6691,32 @@ async function settleTurn(taskId: string, run: Run) {
   // picks another model, unless a close replacement exists (replaceRemoved).
   if (outcome.error && removedProvider(outcome.error)) {
     setTries(taskId, 'crash', null);
-    if (await replaceRemoved(taskId)) {
-      if (turnSuperseded(taskId, run)) return;
-      const text = 'Your provider was removed, so Dreamshift moved this chat to the closest one. Continue where you stopped.';
+    // The chat goes on with another provider — either the replacement found below or the person's meanwhile
+    // pick: one shared go-on, so the rule lives in one place (#8993).
+    const goOnWith = async (current: Task, text: string) => {
       addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue', resume: true });
       run.keepFresh = true;
       goOn();
       // A scheduled run's prompt goes along: no session read it, and as Dreamshift's own message it does not wait in Task.unread.
       // Only this run's own job (its fresh run's, else runJobs): never another automation message in the chat, such as
       // an Inbox manager round (jobId 'inbox') that came in after the job's prompt.
-      const runJob = scheduled ? (task.freshRun?.jobId ?? jobId) : undefined;
+      const runJob = scheduled ? (current.freshRun?.jobId ?? jobId) : undefined;
       const job = runJob ? getEvents(taskId).findLast((e): e is UserEv => e.kind === 'user' && e.origin?.kind === 'automation' && e.origin.jobId === runJob) : undefined;
-      await runTurn(getTask(taskId) ?? task, job ? `${job.text}\n\n${text}` : text, 'continue', 'system', undefined, false, undefined, job ? [job.id] : []);
+      await runTurn(current, job ? `${job.text}\n\n${text}` : text, 'continue', 'system', undefined, false, undefined, job ? [job.id] : []);
+    };
+    if (await replaceRemoved(taskId)) {
+      if (turnSuperseded(taskId, run)) return;
+      await goOnWith(getTask(taskId) ?? task, 'Your provider was removed, so Dreamshift moved this chat to the closest one. Continue where you stopped.');
+      return;
+    }
+    // No close replacement, but the person picked another model meanwhile (during the search above): their pick
+    // stands, and the stale error for the removed provider must not win over it (#8993).
+    const removedId = noteLine({ kind: 'error', text: outcome.error })?.vars?.provider;
+    const cur = getTask(taskId);
+    const curId = cur ? (cur.provider || 'claude') : null;
+    if (cur && cur.status !== 'archived' && !turnSuperseded(taskId, run) && removedId && curId && curId !== removedId && getProvider(cur.provider).id === curId) {
+      const here = getProvider(cur.provider);
+      await goOnWith(cur, `Your provider was removed, so this chat goes on with ${here.name}. Continue where you stopped.`);
       return;
     }
     addEvent(taskId, { kind: 'error', text: outcome.error });
