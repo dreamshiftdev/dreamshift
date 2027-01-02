@@ -249,6 +249,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
             }
             return;
           }
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
           const p = list[active];
           const n = numberKey(e);
           if (e.key === 'ArrowDown') setActive((a) => Math.min(list.length - 1, a + 1));
