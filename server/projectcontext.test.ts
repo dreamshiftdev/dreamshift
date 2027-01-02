@@ -53,6 +53,21 @@ test('project history puts the summary first and searches only visible conversat
   assert.equal(projectChatText(task, sneaky).match(/<\/reference>/g)?.length, 1);
 });
 
+test('a chat too long for one answer says what it leaves out', () => {
+  const task = { id: 'long', title: 'Payments export' };
+  const events: Parameters<typeof projectChatText>[1] = Array.from({ length: 12 }, (_, i) => (
+    { id: String(i + 1), at: i + 1, kind: 'user', mode: 'wait', by: 'person', text: `Request ${i + 1}: ${'x'.repeat(3000)}` }
+  ));
+  const out = projectChatText(task, events);
+  // The newest messages that fit whole, each cut one marked with "…".
+  assert.deepEqual(out.match(/Request \d+(?=:)/g), ['Request 9', 'Request 10', 'Request 11', 'Request 12']);
+  assert.match(out, /x…\n\nPerson: Request 12: /);
+  // The count stands after the fence, where no text of the other chat can pose as it.
+  assert.ok(out.endsWith('</reference>\n[… 8 older messages left out: read_chat with a query]'), out.slice(-80));
+  assert.ok(projectChatText(task, events, 'request').endsWith('[… 8 older matching messages left out: read_chat with more words in query]'));
+  assert.ok(projectChatText(task, events.slice(0, 3)).endsWith('</reference>'));
+});
+
 test('the agent tools and project page endpoint enforce membership', async () => {
   const { mkdtempSync, mkdirSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
