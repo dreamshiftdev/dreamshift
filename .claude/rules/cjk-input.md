@@ -55,6 +55,8 @@ Words and sentences in every script (`UNSPACED_SCRIPTS`, `SENTENCE_END` and `ful
 
 - Where words are counted or matched, a script written without spaces counts each letter (`UNSPACED`): the dictation's
   word count and its faithfulness check (`server/dictate.ts`), the dictionary's word tokens (`server/speech/words.ts`).
+- The memory search and its near-duplicate check (`words` in `kit/lib/memstore.mjs`) split such a script with
+  `Intl.Segmenter`, as the dictation's word count does.
 - Dictated text goes into a box without a space between two letters of such a script, or after their punctuation
   (`insertAt` in `web/voicetext.ts`); punctuation outside ASCII after the cursor (`。`, `」`, the danda `।`) follows
   without one, except an opening bracket or quote and `¿¡` (`\p{Po}`, `\p{Pe}`, `\p{Ps}`).

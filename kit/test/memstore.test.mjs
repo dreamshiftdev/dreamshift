@@ -12,7 +12,7 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tdmem-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 delete process.env.TASKDESK_MEMORY_DIR
-const { Store, parseNote, renderNote, secretIn, similarity, slugOf, importClaude, importOthers, importAll, codexItems, antigravityItems, adoptClaude, unadoptClaude, projectPath, claudeFolders, storeDir, runOp, LIMITS, pathGone, indexLine, RESTORE_MARGIN_MS } = await import('../lib/memstore.mjs')
+const { Store, parseNote, renderNote, secretIn, similarity, DUPLICATE, slugOf, importClaude, importOthers, importAll, codexItems, antigravityItems, adoptClaude, unadoptClaude, projectPath, claudeFolders, storeDir, runOp, LIMITS, pathGone, indexLine, RESTORE_MARGIN_MS } = await import('../lib/memstore.mjs')
 const { syncSides, localSide } = await import('../lib/memsync.mjs')
 
 let n = 0
@@ -281,6 +281,18 @@ test('search ranks title words over body words; brief puts this folder first and
   store.save({ type: 'reference', description: 'Go toolchain', body: 'Pinned go version.', new: true })
   assert.deepEqual(store.search('go').map((h) => h.name), ['go-toolchain'])
   assert.ok(!store.search('googl').some((h) => h.name === 'go-toolchain'))
+})
+
+test('search and the near-duplicate check split Japanese, Chinese and Thai into words', () => {
+  const { store } = fresh()
+  const note = (description, body) => store.save({ type: 'user', description, body }).name
+  const ja = note('週次レポートの締め切りは毎週金曜日', '猫の写真を一枚入れる。')
+  const zh = note('部署前必须先运行测试', '每次部署到生产环境之前运行。')
+  const th = note('กำหนดส่งรายงานประจำสัปดาห์', 'ก่อนห้าโมงเย็น')
+  const cat = note('ประชุมเรื่องงานวันจันทร์', 'แมวอยู่ที่บ้าน')
+  for (const [query, name] of [['締め切り', ja], ['猫', ja], ['生产环境', zh], ['กำหนดส่ง', th], ['แมว', cat], ['งาน', cat], ['ประชุม', cat]]) assert.deepEqual(store.search(query).map((h) => h.name), [name], query)
+  assert.throws(() => note('週次レポートの締め切りは毎週金曜日の夕方', '猫の写真も入れる。'), /says nearly the same/)
+  assert.ok(similarity('会議は月曜日', '会議は火曜日') < DUPLICATE)
 })
 
 test('search excerpts find accent-folded matches without losing the original text', () => {
