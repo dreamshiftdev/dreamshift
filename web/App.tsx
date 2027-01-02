@@ -3906,8 +3906,6 @@ export function App() {
   const visibleRows = useMemo(() => folderSort
     ? sidebarRows.flatMap((row) => "task" in row ? [row.task] : [])
     : list, [folderSort, sidebarRows, list]);
-  // Right-hand columns of the rows line up even when some project groups are collapsed.
-  const anyTimerRow = visibleRows.some((t) => !!(t.busy && t.turnStartedAt && !t.placeWait));
   const selectedStarting = !!selected && starting.current.has(selected);
   const selectedDeleting = !!selected && deletingIds.has(selected);
 
@@ -8845,7 +8843,6 @@ export function App() {
       folderSort={folderSort}
       query={query}
       who={who}
-      anyTimerRow={!!t.bot && anyTimerRow}
       modHold={modHold}
       on={rowOn}
     />

@@ -3015,7 +3015,8 @@ a.ib-at:hover { text-decoration: underline; }
 .row-menu-form { display: flex; flex-direction: column; gap: 2px; }
 /* Unread (web/unread.ts): a dot at the row's end like the Inbox's (.ib-udot); the title keeps its weight, so a medium title
    only ever means the open chat. The hover actions take its place. */
-.srow-dot { flex: none; margin: 0 2px 0 4px; }
+.srow-unread { width: 22px; justify-content: center; }
+.srow-dot { flex: none; }
 .srow:hover .srow-dot { visibility: hidden; }
 
 /* Import from your computer (web/ImportComputer.tsx): the tick box with its key, and the bar under the list. */

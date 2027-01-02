@@ -138,8 +138,6 @@ export type TaskRowProps = {
   folderSort: boolean;
   query: string;
   who: Who;
-  /** Some row has a turn timer: Bot rows keep its column (App.tsx gives it to Bot rows only, so it draws no other row). */
-  anyTimerRow: boolean;
   /** ⌘ held: the rows show their jump keys. */
   modHold: boolean;
   on: RowActions;
@@ -282,19 +280,7 @@ export const TaskRow = memo(function TaskRow(p: TaskRowProps) {
             );
           })()}
         </span>
-        {/* Unread: a dot after the title like the Inbox's, before the fixed columns so timers line up; the title keeps its weight. */}
-        {unreadRow(t, pinWho(), p.selected) && <Dot size="sm" tone="info" className="srow-dot" label={tr("Unread")} />}
-        {showRowOwner(t, p.who, botsMode) && (
-          <span className="srow-col srow-own">
-            <Avatar person={t.owner!} size={18} title={theirs ? personName(t.owner) : tr("You")} />
-          </span>
-        )}
-        {((t.bot && p.anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
-        {t.channel === "inbox" && p.inbox && (
-          <span className="srow-col srow-chan">
-            <InboxBadge channel={p.inbox.channel} connector={p.inbox.connector} account={p.inbox.account} small />
-          </span>
-        )}
+        {t.busy && t.turnStartedAt && !t.placeWait && <span className="srow-col srow-tm"><RowTimer since={t.turnStartedAt} /></span>}
         {p.sides > 0 && <span className="srow-sides" title={tr("{n} chats: open one with ⇧← / ⇧→", { n: p.sides + 1 })}>{tr("{n} chats", { n: p.sides + 1 })}</span>}
         {drawer && v === "reminders" && t.remindAt && (
           // Draft: a Later row shows when it comes back; a click changes the time (the remind picker, H).
@@ -320,6 +306,18 @@ export const TaskRow = memo(function TaskRow(p: TaskRowProps) {
           </span>
         )}
         {t.status === "archived" && <span className="srow-col srow-tm"><span className="srow-run" title={tr("Archived")}>{agoShort(t.archivedAt ?? t.updatedAt, now)}</span></span>}
+        {/* The marks end the row, after timers and times, so they share one column at the right edge. */}
+        {unreadRow(t, pinWho(), p.selected) && <span className="srow-col srow-unread"><Dot size="sm" tone="info" className="srow-dot" label={tr("Unread")} /></span>}
+        {t.channel === "inbox" && p.inbox && (
+          <span className="srow-col srow-chan">
+            <InboxBadge channel={p.inbox.channel} connector={p.inbox.connector} account={p.inbox.account} small />
+          </span>
+        )}
+        {showRowOwner(t, p.who, botsMode) && (
+          <span className="srow-col srow-own">
+            <Avatar person={t.owner!} size={18} title={theirs ? personName(t.owner) : tr("You")} />
+          </span>
+        )}
         {((!t.bot && t.status === "archived") || isEndedBot(t)) && !t.channel && !(drawer && !t.bot && t.workflow?.jobs.length) && (
           // Archived chat or Ended Bot row: Restore / Unarchive + More on hover.
           <span className="srow-acts">
