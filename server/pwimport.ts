@@ -756,10 +756,50 @@ function countEntries(g: XNode): number {
 
 const extOf = (fileName: string) => (/\.([a-z0-9]+)$/i.exec(fileName)?.[1] ?? '').toLowerCase();
 
-/** The logins inside a Dashlane CSV export zip ("credentials.csv"; its other files are told as left out). */
+/** The logins inside a Dashlane CSV export zip ("credentials.csv"). */
 function dashlaneCsvIn(files: Map<string, Buffer>): Buffer | undefined {
   for (const [name, body] of files) if (/(^|\/)credentials\.csv$/i.test(name)) return body;
   return undefined;
+}
+
+/** Secure notes, payment cards and any other CSV files inside a Dashlane export zip. */
+function parseDashlaneExtras(files: Map<string, Buffer>, inner: Buffer, out: Out) {
+  for (const [name, body] of files) {
+    if (body === inner || !/\.csv$/i.test(name) || /(^|\/)(__MACOSX\/|\._)/.test(name)) continue;
+    const base = name.split('/').pop()?.toLowerCase() ?? '';
+    const rows = parseCsv(text(body));
+    const nonBlank = rows.filter((r, i) => i === 0 || !isBlankRow(r));
+    if (base === 'securenotes.csv') {
+      for (const r of records(nonBlank)) out.add({ kind: 'note', title: r.title, notes: r.note });
+      continue;
+    }
+    if (base === 'payments.csv') {
+      for (const r of records(nonBlank)) {
+        const type = (r.type ?? '').trim().toLowerCase();
+        if (type === 'payment_card' || type === 'credit_card' || (!type && r.cc_number?.trim())) {
+          out.add({
+            kind: 'card',
+            title: r.name || r.account_name,
+            notes: r.note,
+            card: {
+              name: r.account_holder,
+              number: r.cc_number,
+              cvc: r.code,
+              expMonth: r.expiration_month,
+              expYear: r.expiration_year,
+            },
+          });
+        } else if (type === 'bank' || type === 'bank_account' || r.account_number?.trim() || r.routing_number?.trim()) {
+          out.skip('Dashlane bank accounts are not imported');
+        } else {
+          out.skip("Dashlane's payments.csv item is not imported");
+        }
+      }
+      continue;
+    }
+    const count = nonBlank.length > 0 ? nonBlank.length - 1 : 0;
+    for (let k = 0; k < count; k++) out.skip(`Dashlane's ${name.split('/').pop()} is not imported`);
+  }
 }
 
 /** The JSON inside a Proton Pass zip ("Proton Pass/data.json"). */
@@ -835,12 +875,7 @@ export function parseImport(fileName: string, data: Buffer, format?: ImportForma
         const inner = dashlaneCsvIn(files);
         if (!inner) throw new Error('This Dashlane zip has no credentials.csv inside.');
         parseCsvFormat(f, inner, out);
-        // Its other files (secure notes, cards, IDs, …): each row is an item the import does not read.
-        for (const [name, body] of files) {
-          if (body === inner || !/\.csv$/i.test(name) || /(^|\/)(__MACOSX\/|\._)/.test(name)) continue;
-          const rows = parseCsv(text(body)).slice(1).filter((r) => !isBlankRow(r)).length;
-          for (let k = 0; k < rows; k++) out.skip(`Dashlane's ${name.split('/').pop()} is not imported, only credentials.csv`);
-        }
+        parseDashlaneExtras(files, inner, out);
         break;
       }
       parseCsvFormat(f, data, out);
