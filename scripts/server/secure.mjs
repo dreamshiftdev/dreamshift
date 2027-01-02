@@ -78,9 +78,9 @@ export function parseUfw(text) {
   return { active, allow, rules };
 }
 
-const isLoopback = (a) => /^(::ffff:)?127\./.test(a) || a === '::1' || a === 'localhost';
+export const isLoopback = (a) => /^(::ffff:)?127\./.test(a) || a === '::1' || a === 'localhost';
 /** The Dreamshift network's addresses (its Headscale hands out 100.64.0.0/10 and fd7a:115c:a1e0::/48): never from the internet. */
-const isPrivateNet = (a) => {
+export const isPrivateNet = (a) => {
   const m = /^100\.(\d+)\./.exec(a);
   if (m && Number(m[1]) >= 64 && Number(m[1]) <= 127) return true;
   return /^fd7a:115c:a1e0:/i.test(a);

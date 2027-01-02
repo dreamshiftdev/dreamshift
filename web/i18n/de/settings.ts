@@ -500,7 +500,6 @@ export const DE_SETTINGS: Record<string, string> = {
   "Bring claude.ai connectors to {name}": "claude.ai-Konnektoren für {name} mitnehmen",
   "Add my Claude account": "Mein Claude-Konto hinzufügen",
   "Your own account, with the connectors you connected on claude.ai (Microsoft 365, Google Drive, …). Only your chats use it.": "Dein eigenes Konto, mit den Konnektoren, die du auf claude.ai verbunden hast (Microsoft 365, Google Drive, …). Nur deine Chats nutzen es.",
-  "Claude is ready. Add your own Claude account here to bring your claude.ai connectors.": "Claude ist bereit. Füge hier dein eigenes Claude-Konto hinzu, um deine claude.ai-Konnektoren mitzunehmen.",
   "A full sign-in of your own account. Your chats then use the connectors you connected on claude.ai (Microsoft 365, Google Drive, …), with no new sign-in and no new admin approval. The account stays yours alone.": "Eine volle Anmeldung deines eigenen Kontos. Deine Chats nutzen dann die Konnektoren, die du auf claude.ai verbunden hast (Microsoft 365, Google Drive, …), ohne neue Anmeldung und ohne neue Admin-Freigabe. Das Konto bleibt nur deins.",
   "{email} added. Your chats now get your claude.ai connectors.": "{email} hinzugefügt. Deine Chats haben jetzt deine claude.ai-Konnektoren.",
   "claude.ai connectors": "claude.ai-Konnektoren",
@@ -649,7 +648,6 @@ export const DE_SETTINGS: Record<string, string> = {
   "You have {n} of these already; this one is added next to it.": "Davon hast du schon {n}; dieser kommt dazu.",
   "You have {n} of these already; this one is another account. Sign in with a different login next: when one account hits its limit, chats go on with the other.": "Davon hast du schon {n}; dies ist ein weiteres Konto. Melde dich gleich mit einem anderen Login an: Erreicht ein Konto sein Limit, laufen Chats mit dem anderen weiter.",
   "The name shows in the model picker and on every chat that runs on it.": "Der Name steht in der Modellauswahl und bei jedem Chat, der darauf läuft.",
-  "{name} is ready. New chats can run on it: pick it in the model picker.": "{name} ist bereit. Neue Chats können darauf laufen: Wähle es in der Modellauswahl.",
   "{name} is not installed on this server. Run this once as root (the pinned version), then check again:": "{name} ist auf diesem Server nicht installiert. Führe das einmal als root aus (die festgelegte Version) und prüfe dann erneut:",
   "{name} is not installed on this server. Ask an admin to install it.": "{name} ist auf diesem Server nicht installiert. Bitte einen Admin, es zu installieren.",
   "{name} is not installed on this computer. Install its command line tool, then check again.": "{name} ist auf diesem Computer nicht installiert. Installiere sein Kommandozeilen-Tool und prüfe dann erneut.",
@@ -687,7 +685,6 @@ export const DE_SETTINGS: Record<string, string> = {
   "Check the status again": "Status erneut prüfen",
   "Show or hide the sign-in terminal": "Anmelde-Terminal zeigen oder ausblenden",
   "Dreamshift has no pinned version of {name} yet, so it cannot be installed on this server.": "Dreamshift hat noch keine festgelegte Version von {name}, daher lässt es sich auf diesem Server nicht installieren.",
-  'Claude is ready. Add another Claude account here: chats move to the next account when one reaches its limit.': 'Claude ist bereit. Füge hier ein weiteres Claude-Konto hinzu: Chats wechseln zum nächsten Konto, wenn eines sein Limit erreicht.',
   // Settings › Connectors › GitHub (web/GithubSettings.tsx) and the kit's checks of an own GitHub App (kit/lib/githubapp.mjs)
   "One sign-in for your agents: git, gh and the github connector reach only the repositories you pick.": "Eine Anmeldung für deine Agenten: git, gh und der github-Connector erreichen nur die Repositories, die du auswählst.",
   "The old GitHub sign-in belonged to the other app and is gone. Sign in again.": "Die alte GitHub-Anmeldung gehörte zur anderen App und ist weg. Melde dich erneut an.",

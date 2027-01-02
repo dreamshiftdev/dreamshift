@@ -13,7 +13,7 @@ import { TerminalPane } from './TerminalLazy.tsx';
 import type { TermSpec } from './Terminal.tsx';
 import { TourSignIn } from './TourSignIn.tsx';
 import { CopySignInLink } from './CopySignInLink.tsx';
-import { reserveLoginTab } from './tourSignIn.ts';
+import { claudeOpensItself, reserveLoginTab } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
 import { CopyBtn } from './Chat.tsx';
 import { keyAway } from './surface.tsx';
@@ -42,7 +42,7 @@ import {
   methodsFor,
   moreCount,
   nextStep,
-  notInstalled,
+  notInstalled, onlySignedOut,
   reuses,
   stepsOf,
   updateBody,
@@ -399,7 +399,7 @@ function SignInStep({
   const [status, setStatus] = useState<ProviderStatus | null>(prov);
   const [method, setMethod] = useState<string | null>(null);
   const [term, setTerm] = useState<TermSpec | null>(null);
-  const [login, setLogin] = useState<{ provider: 'claude' | 'codex' | 'antigravity'; spec: TermSpec; tab: Window | null } | null>(null);
+  const [login, setLogin] = useState<{ provider: 'claude' | 'codex' | 'antigravity'; spec: TermSpec; tab: Window | null; cliOpens?: boolean } | null>(null);
   const [showTerm, setShowTerm] = useState(false);
   const [key, setKey] = useState('');
   const [orUrl, setOrUrl] = useState<string | null>(null);
@@ -465,6 +465,8 @@ function SignInStep({
   const missing = entry.installed === false || notInstalled(status?.status);
   const docs = status?.docs ?? entry.docs;
   const ready = !!status?.ready && !status.sharedFrom;
+  // Signed out (or only on someone else's login) with a way to sign in below: no status line needed.
+  const signInSaysIt = !missing && (methods.length > 0 || (claude && !!catalog.server)) && (!!status?.sharedFrom || onlySignedOut(status?.status));
 
   const reset = () => {
     attempted.current = false;
@@ -502,11 +504,14 @@ function SignInStep({
         else if (navigator.userAgent.includes('Electron')) window.open(r.url, '_blank', 'noopener');
         return;
       }
-      const tab = lp && m.kind === 'browser' ? reserveLoginTab() : null;
+      const tab = lp && m.kind === 'browser' && !(lp === 'claude' && claudeOpensItself(catalog.server)) ? reserveLoginTab() : null;
       setShowTerm(m.kind === 'device');
       if (lp) setLogin({ provider: lp, spec: { id: '', label }, tab });
       const r = claude ? await api.loginAccount('', m.id as 'subscription' | 'console' | 'sso') : await api.providerLogin(id, m.id);
-      if (lp) setLogin({ provider: lp, spec: { id: r.terminalId, label }, tab });
+      // Claude on the browser's own computer: Claude Code opens its one-click page there itself, so no tab of ours.
+      const cliOpens = lp === 'claude' && 'localLoopback' in r && !!r.localLoopback;
+      if (cliOpens) tab?.close();
+      if (lp) setLogin({ provider: lp, spec: { id: r.terminalId, label }, tab: cliOpens ? null : tab, cliOpens });
       else setTerm({ id: r.terminalId, label });
     } catch (e) {
       attempted.current = false;
@@ -581,8 +586,10 @@ function SignInStep({
           </div>
           {ready && !verifying && <Badge tone="ok">{tr('Ready')}</Badge>}
         </div>
-        {/* Ready: the badge says so; the status line and Check again only show while it is not ready yet. */}
-        {(!ready || verifying) && <Notice className="wiz-status" tone={status && !ready && !verifying ? 'warn' : 'neutral'}
+        {/* Only a state that needs something: loading, verifying a sign-in, or not ready for a reason the sign-in below
+            does not say by itself (an agent that does not start, a key that does not work). Ready shows as the badge. */}
+        {(!status || verifying || (!ready && !signInSaysIt)) && (
+        <Notice className="wiz-status" tone={status && !ready && !verifying ? 'warn' : 'neutral'}
           action={
             <Button variant="ghost" kbd="R" busy={checking} onClick={() => check(true)} tip={tr('Check the status again · R')}><Icon name="refresh" />{tr('Check again')}</Button>
           }>
@@ -593,14 +600,11 @@ function SignInStep({
           ) : (
             <Shimmer>{tr('Checking…')}</Shimmer>
           )}
-        </Notice>}
+        </Notice>
+        )}
 
         {/* Claude adds an account each time (several accounts take turns at their limits), also when one is ready. */}
-        {claude && ready && catalog.admin !== false && <p className="tm-note">{tr('Claude is ready. Add another Claude account here: chats move to the next account when one reaches its limit.')}</p>}
-        {claude && ready && catalog.admin === false && <p className="tm-note">{tr('Claude is ready. Add your own Claude account here to bring your claude.ai connectors.')}</p>}
-        {ready && !claude ? (
-          <p className="tm-note">{tr('{name} is ready. New chats can run on it: pick it in the model picker.', { name: status?.name ?? tr(entry.label) })}</p>
-        ) : missing ? (
+        {ready && !claude ? null : missing ? (
           <div className="wiz-install">
             {catalog.admin && entry.install ? (
               <>
@@ -628,7 +632,8 @@ function SignInStep({
             {methods.length > 1 && (
               <Segmented label={tr('Sign-in method')} className="wiz-methods" value={m.id} onChange={pick} options={methods.map((x, i) => ({ value: x.id, label: serverText(x.label), kbd: i < 9 ? i + 1 : undefined, tip: x.hint ? serverText(x.hint) : undefined }))} />
             )}
-            {m.hint && <p className="tm-note">{serverText(m.hint)}</p>}
+            {/* One method: no switch to carry its hint, and a terminal sign-in needs it (Copilot: type /login). */}
+            {methods.length === 1 && m.kind === 'terminal' && m.hint && <p className="tm-note">{serverText(m.hint)}</p>}
             {m.kind === 'key' ? (
               <form className="tm-row" onSubmit={(e) => (e.preventDefault(), void saveKey())}>
                 <Input type="password" autoComplete="off" spellCheck={false} autoFocus value={key} onChange={(e) => setKey(e.target.value)} placeholder={tr('Paste the key ({key})', { key: m.keyName ?? '' })} aria-label={tr('Your key for {name}', { name: status?.name ?? '' })} />
@@ -641,7 +646,7 @@ function SignInStep({
               </div>
             ) : login ? (
               <>
-                <TourSignIn provider={login.provider} providerId={id ?? undefined} spec={login.spec} tab={login.tab} terminal={showTerm} cancel={cancelLogin} onConnected={onConnected} onHideTerminal={() => setShowTerm(false)} onRetry={() => void start()} />
+                <TourSignIn provider={login.provider} providerId={id ?? undefined} spec={login.spec} tab={login.tab} terminal={showTerm} openAutomatically={!login.cliOpens} cliOpens={login.cliOpens} cancel={cancelLogin} onConnected={onConnected} onHideTerminal={() => setShowTerm(false)} onRetry={() => void start()} />
                 <Button size="sm" variant="ghost" kbd="T" onClick={() => setShowTerm((s) => !s)}>{showTerm ? tr('Hide the terminal') : tr('Show the terminal')}</Button>
               </>
             ) : term ? (

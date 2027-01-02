@@ -1791,11 +1791,12 @@ export function register(router: Router) {
             goOn('Automatic');
             return json(res, 200, { ok: true });
           }
+          const providers = listProviders();
           const current = task.provider ?? 'claude';
-          const asked = body.provider ? String(body.provider) : inferProvider(body.model, current);
-          // One provider per agent (providers.ts baseIdOf): picking the agent keeps the account the task is on.
-          const want = asked === baseIdOf(current) ? current : asked;
-          if (!listProviders().some((x) => x.id === want)) return json(res, 400, { error: `No provider "${want}".` });
+          const asked = body.provider ? String(body.provider) : inferProvider(body.model, current, providers);
+          // One provider per agent (providers.ts baseIdOf): picking the agent keeps the account the task is on, while it still exists.
+          const want = asked === baseIdOf(current) && providers.some((x) => x.id === current) ? current : asked;
+          if (!providers.some((x) => x.id === want)) return json(res, 400, { error: `No provider "${want}".` });
           const p = getProvider(want);
           const noIncog = task.incognito ? (unsupported(engineOf(p), 'incognito', p.name) ?? incognitoEngineProblem(engineOf(p), p.name)) : null;
           if (noIncog) return json(res, 400, { error: noIncog });

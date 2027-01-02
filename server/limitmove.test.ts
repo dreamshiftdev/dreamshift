@@ -274,3 +274,11 @@ test('a chat on Automatic that moved up to the strong model at a limit goes back
   assert.deepEqual(placeOf(id), { provider: undefined, model: 'opus', limitFrom: null });
   await done(id);
 });
+
+test('a chat on a removed secondary account can switch to the remaining provider of the same agent', async (t) => {
+  signCodexOut(t);
+  const id = taskOn('codex-2', 'gpt-test', { pending: 'reply' });
+  t.after(() => done(id));
+  await move(id, 'codex', 'gpt-test');
+  assert.equal(store.getTask(id)!.provider, 'codex');
+});

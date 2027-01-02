@@ -144,6 +144,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Sign-in didn’t finish. You can try again.": "Die Anmeldung wurde nicht abgeschlossen. Du kannst es noch einmal versuchen.",
   "Enter this one-time code on the sign-in page.": "Gib diesen Einmalcode auf der Anmeldeseite ein.",
   "Finish signing in on GitHub. Dreamshift continues automatically.": "Anmeldung bei GitHub abschließen. Dreamshift macht automatisch weiter.",
+  "No page opened? Open sign-in page": "Keine Seite offen? Anmeldeseite öffnen",
   "Finish signing in in your browser. Dreamshift checks the connection automatically.": "Schließ die Anmeldung in deinem Browser ab. Dreamshift prüft die Verbindung automatisch.",
   "Use a sign-in code instead": "Stattdessen einen Anmeldecode nutzen",
   "Authorization code": "Autorisierungscode",

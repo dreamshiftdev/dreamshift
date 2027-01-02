@@ -141,6 +141,7 @@ export const FR_ONBOARDING: Record<string, string> = {
   "Sign-in didn’t finish. You can try again.": "La connexion ne s’est pas terminée. Vous pouvez réessayer.",
   "Enter this one-time code on the sign-in page.": "Saisissez ce code à usage unique sur la page de connexion.",
   "Finish signing in on GitHub. Dreamshift continues automatically.": "Terminez la connexion sur GitHub. Dreamshift continue automatiquement.",
+  "No page opened? Open sign-in page": "Aucune page ouverte ? Ouvrir la page de connexion",
   "Finish signing in in your browser. Dreamshift checks the connection automatically.": "Terminez la connexion dans votre navigateur. Dreamshift vérifie la connexion automatiquement.",
   "Use a sign-in code instead": "Utiliser plutôt un code de connexion",
   "Authorization code": "Code d’autorisation",

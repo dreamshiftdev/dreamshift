@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeFileAtomic } from '../../kit/lib/writeatomic.cjs';
-import { audit, listenerName, parseSs, parseUfw } from './secure.mjs';
+import { audit, isLoopback, isPrivateNet, listenerName, parseSs, parseUfw } from './secure.mjs';
 
 export const SCAN_VERSION = 1;
 const SEV = { CRITICAL: 3, HIGH: 2, MEDIUM: 1, LOW: 0, UNKNOWN: 0 };
@@ -75,7 +75,7 @@ export function parseListeners(text) {
 
 /**
  * containers.tsv: owner, name, image, image id, ports (docker ps). `published`: the ports published on an address other
- * than loopback ("0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 127.0.0.1:5432->5432/tcp" → 8080/tcp). Pure.
+ * than loopback or the Dreamshift network ("0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 127.0.0.1:5432->5432/tcp" → 8080/tcp). Pure.
  */
 export function parseContainers(text) {
   const out = [];
@@ -86,7 +86,7 @@ export function parseContainers(text) {
     const published = [];
     for (const m of p.matchAll(/(\[[^\]]*\]|[0-9.]+|::):(\d+)(?:-\d+)?->\d+(?:-\d+)?\/(tcp|udp)/g)) {
       const addr = m[1].replace(/^\[|\]$/g, '');
-      if (/^127\./.test(addr) || addr === '::1') continue;
+      if (isLoopback(addr) || isPrivateNet(addr)) continue;
       if (!published.some((x) => x.port === Number(m[2]) && x.proto === m[3])) published.push({ port: Number(m[2]), proto: m[3] });
     }
     out.push({ owner: owner || 'root', name: name || '', image, id: id || '', ports: p.slice(0, 300), published });

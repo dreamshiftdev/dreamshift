@@ -385,7 +385,8 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, clientId: ho
   if (!validRedirect(redirect)) throw new Error(`--redirect: an https address (or http on localhost): ${redirect}`)
   const m = await authServer(c.url, f)
   const have = loadLogins()[name]
-  let { clientId, clientSecret } = have?.redirectUri === redirect ? have : {}
+  const sameAuth = have && (!have.serverUrl || sameUrl(have.serverUrl, c.url)) && (!have.tokenEndpoint || have.tokenEndpoint === m.token_endpoint)
+  let { clientId, clientSecret } = sameAuth && have.redirectUri === redirect ? have : {}
   // An OAuth app of the person's own (`taskdesk add … --client-id`), for services that do not let apps register
   // themselves: its id is in the connector, its secret (when it has one) in the key store under the name given.
   // Read every time, so a secret rotated in the key store counts at the next sign-in.
