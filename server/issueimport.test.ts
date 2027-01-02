@@ -168,6 +168,19 @@ test('a selected Linear team gets its closure lookups before the batch budget ru
   assert.equal(issues.findIssue(null, 'OTHER-1')?.status, 'backlog');
 });
 
+test("Linear alone: only the issues of the key's own user are mine; a teammate's has nobody here and waits in the backlog", async () => {
+  mock.method(globalThis, 'fetch', async (_url: string, init: { body: string }) => {
+    // Like Linear, it sends only the fields it is asked for.
+    const asked = (JSON.parse(init.body) as { query: string }).query.includes('isMe');
+    const of = (n: number, name: string, isMe: boolean) => ({ ...node(n), id: `own-${name}`, team: { key: 'OWN', name: 'Own team' }, assignee: { email: `${name}@example.com`, name, ...(asked ? { isMe } : {}) } });
+    return Response.json({ data: { issues: { nodes: [of(1, 'ann', true), of(2, 'bob', false)], pageInfo: { hasNextPage: false, endCursor: null } } } });
+  });
+  await importLinear(null, 'k', ['OWN']);
+  const got = (name: string) => issues.listIssues(null).issues.find((i) => i.ext?.linear === `own-${name}`)!;
+  assert.deepEqual([got('bob').assignee, got('bob').status], [null, 'backlog']);
+  assert.deepEqual([got('ann').assignee, got('ann').status], ['me', 'todo']);
+});
+
 test('a run again follows only what changed there (followsOutside)', () => {
   assert.equal(issues.followsOutside('todo', 'done', 'todo'), true);
   assert.equal(issues.followsOutside('todo', 'todo', 'progress'), false, 'unchanged there: ours stays');
