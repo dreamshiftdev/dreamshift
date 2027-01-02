@@ -14,6 +14,7 @@
 #       http://user:pass@host:port; it goes to /etc/taskdesk/exits/<name>.upstream (root 0600) and nowhere else.
 #   sudo ./scripts/server/browser-exit.sh list
 #   sudo ./scripts/server/browser-exit.sh remove <name>
+#   sudo ./scripts/server/browser-exit.sh install     only the pinned wireproxy, no exit
 #   --dry-run with any of them: show what would change.
 #
 # <name>: lower-case letters, digits, "-". <port>: a free port; it listens on 127.0.0.1 only.
@@ -133,6 +134,11 @@ case "$cmd" in
     install_copy "$ROOT/deploy/taskdesk-exit-forward@.service" /etc/systemd/system/taskdesk-exit-forward@.service
     restart_unit "taskdesk-exit-forward@$name"
     url="http://127.0.0.1:$port"
+    ;;
+  install)
+    # Only the pinned wireproxy, no exit (.github/workflows/shipped-programs.yml scans it).
+    install_wireproxy
+    exit 0
     ;;
   list)
     for f in "$EXITS"/*.conf "$EXITS"/*.env; do

@@ -1,0 +1,49 @@
+name: Shipped programs
+
+# Scans the programs Dreamshift installs on servers in a pinned version, with the same pinned Trivy the servers use, and
+# keeps one issue (label `shipped-programs`) while one of them needs a newer version (scripts/shipped-programs.mjs).
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: shipped-programs
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Shipped programs
+    if: github.repository == 'dreamshiftdev/dreamshift'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install the pinned programs
+        run: |
+          sudo scripts/install-headscale.sh
+          sudo scripts/install-op.sh
+          sudo scripts/install-bw.sh
+          sudo scripts/server/browser-exit.sh install
+          sudo scripts/server/trivy.sh
+      - name: Scan them
+        env:
+          TRIVY_DISABLE_TELEMETRY: 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/shipped"
+          cp /usr/local/bin/{headscale,op,bw,wireproxy} /usr/local/lib/taskdesk-security/trivy "$RUNNER_TEMP/shipped/"
+          /usr/local/lib/taskdesk-security/trivy rootfs "$RUNNER_TEMP/shipped" --scanners vuln --severity HIGH,CRITICAL -f json -o "$RUNNER_TEMP/scan.json"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/kev.json" https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/shipped-programs.mjs --scan "$RUNNER_TEMP/scan.json" --kev "$RUNNER_TEMP/kev.json" --issue | tee -a "$GITHUB_STEP_SUMMARY"
