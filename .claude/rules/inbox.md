@@ -87,6 +87,8 @@ The Inbox keeps at most 800 conversations (`keptThreads` in `web/inbox-rules.ts`
 
 Who a reply goes to is fixed at Send, in the page (`sendIt` in `web/InboxPage.tsx`): the body (mail: `mailReplyFields`) and the Undo snapshot hold the id of the message To (mail, `answeredMessage`) or the named thread (Slack, `slackDmTarget`) came from. Without an id the send takes the newest message from someone else at the time it goes out. Never choose it on the server: it can have a newer mail the page has not shown yet. Tests in `web/inbox-rules.test.ts` and `server/inboxslack.test.ts`.
 
+The compose's To and Cc come from `replyTargets` (`web/mailview.ts`): the full mail read when it has loaded, else the thread message's own `addr` (formatted with `formatAddr`) and `cc`, so replying before the read answers or after it fails still addresses the sender and keeps Cc. Once loaded, the full message's From, Reply-To and Cc win. Tests in `web/mailview.test.ts`.
+
 The titles a snippet's `{first_name}` skips before a name (`TITLES`, `ARABIC_TITLES`, `DIPLOMA`, `ACADEMIC` and the degrees after it, `SUFFIX`, in `web/snippets.ts`) are frozen: a new title or a new language is a feature, not a bug fix; open an issue first and change the lists as one planned step, never one title per pull request.
 
 Calendar (`web/inboxcalendar.ts`): when two accounts contain the same provider event and occurrence, the agenda prefers a copy the person has not declined. The row opens that copy in its own account, and a Join link either copy has is kept. Test `web/inboxcalendar.test.ts`.
