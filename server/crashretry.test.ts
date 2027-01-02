@@ -27,8 +27,14 @@ fs.writeFileSync(
   `#!/bin/bash
 L='${log}'
 cmd=$1; shift
-if [ "$cmd" = stop ]; then exit 0; fi
+if [ "$cmd" = stop ]; then echo "$1" >> "$L/stops"; exit 0; fi
 user=$1 mode=$2 unit=$3; shift 3
+# --relay) marker: the wrapper supports relay starts for the tests that set TASKDESK_RUNAS_RELAY.
+if [ -f "$L/$unit.relay-gone" ]; then
+  echo "$unit" >> "$L/runs"
+  echo "taskdesk-relay: the session is gone" >&2
+  exit 75
+fi
 if [ "$mode" = codex ]; then
   case "$*" in *"login status") echo "Logged in using ChatGPT"; exit 0;; esac
   if [ -f "$L/$unit.events" ]; then cat > /dev/null; cat "$L/$unit.events"; exit 0; fi
@@ -74,6 +80,61 @@ test('stop during a crash-retry countdown cancels the retry and sets status to i
   assert.ok(store.getEvents(task.id).some((e) => e.kind === 'activity' && e.text === 'Stopped'));
 });
 
+
+test('Claude relay startup exit 75 keeps its session, unread prompt and model without counting an engine error', async (t) => {
+  const relayFile = path.join(dir, 'fake-relay');
+  fs.writeFileSync(relayFile, '');
+  const oldRelay = process.env.TASKDESK_RUNAS_RELAY;
+  process.env.TASKDESK_RUNAS_RELAY = relayFile;
+  t.after(() => {
+    if (oldRelay === undefined) delete process.env.TASKDESK_RUNAS_RELAY;
+    else process.env.TASKDESK_RUNAS_RELAY = oldRelay;
+  });
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'sonnet', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  t.after(() => { stop(task.id); store.deleteTask(task.id); });
+  const sessionId = '5e551014-0000-4000-8000-000000000a6e';
+  store.updateTask(task.id, { sessionId, sessionProvider: 'claude', route: { pick: 'sonnet', reason: 'test', errors: 0, turns: 0 } });
+  const unit = unitForTask(task.id);
+  fs.writeFileSync(path.join(log, `${unit}.relay-gone`), '');
+  await send(task.id, 'keep this message', 'continue', 'person', undefined, { person: 'sam' });
+  const waiting = store.getTask(task.id)!;
+  assert.equal(waiting.sessionId, sessionId, 'resume the same session');
+  assert.equal(waiting.provider, undefined, 'do not switch providers');
+  assert.equal(waiting.route?.errors ?? 0, 0, 'relay startup is not a model error');
+  assert.equal(waiting.status, 'working');
+  assert.equal(waiting.wakeups?.tries?.crash, 1, 'retry is bounded by the crash ladder');
+  assert.ok(waiting.wakeups?.due?.some((w) => w.reason === 'retry'));
+  assert.equal(waiting.unread?.filter((m) => m.text.includes('keep this message')).length, 1, 'unread message is kept once');
+  assert.ok(fs.readFileSync(path.join(log, 'stops'), 'utf8').includes(unit), 'abandoned startup unit is stopped before retry');
+  assert.equal(store.getEvents(task.id).some((e) => e.kind === 'error'), false);
+  // A second failure after the retry's one permitted try is an ordinary visible error, still without a model strike.
+  await send(task.id, 'go on', 'continue', 'person', undefined, { person: 'sam' });
+  const stopped = store.getTask(task.id)!;
+  assert.equal(stopped.pending, 'error');
+  assert.equal(stopped.route?.errors ?? 0, 0);
+  assert.equal(stopped.wakeups?.due?.some((w) => w.reason === 'retry') ?? false, false);
+});
+
+test('Claude relay startup recovery preserves a fresh scheduled run prompt outside the chat queue', async (t) => {
+  const relayFile = path.join(dir, 'fake-relay');
+  fs.writeFileSync(relayFile, '');
+  const oldRelay = process.env.TASKDESK_RUNAS_RELAY;
+  process.env.TASKDESK_RUNAS_RELAY = relayFile;
+  t.after(() => {
+    if (oldRelay === undefined) delete process.env.TASKDESK_RUNAS_RELAY;
+    else process.env.TASKDESK_RUNAS_RELAY = oldRelay;
+  });
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'sonnet', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  t.after(() => { stop(task.id); store.deleteTask(task.id); });
+  store.updateTask(task.id, { freshRun: { jobId: 'job-1', sessionId: null, lastUuid: null, startedAt: Date.now() } });
+  fs.writeFileSync(path.join(log, `${unitForTask(task.id)}.relay-gone`), '');
+  await send(task.id, 'original scheduled prompt', 'continue', 'system');
+  const waiting = store.getTask(task.id)!;
+  assert.equal(waiting.status, 'working');
+  assert.equal(waiting.freshRun?.jobId, 'job-1');
+  assert.ok(waiting.wakeups?.due?.some((w) => w.reason === 'retry' && w.note?.includes('original scheduled prompt')));
+  assert.ok(!waiting.unread?.some((p) => p.text.includes('original scheduled prompt')));
+});
 
 /** Sam's Codex subscription is ready (no key: billed to the ChatGPT plan). */
 function codexReady(t: TestContext) {

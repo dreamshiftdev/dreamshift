@@ -62,6 +62,7 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
   private pending = new Map<string, Pending>();
   private rest = Buffer.alloc(0);
   private relayed: number | null = null;
+  private attachGone = false;
   private atLineStart = true;
   private acked: number;
   private proc: ChildProcess;
@@ -121,7 +122,10 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
       if (this.rest.length) this.read(Buffer.from('\n'));
       if (this.held) this.release();
       // The attach itself exited 75 (unit inactive or socket gone, no `\0g` frame): same "gone" as a dropped offset.
-      if (this.relayed === null && code === RELAY_GONE) this.gone = true;
+      if (this.relayed === null && code === RELAY_GONE) {
+        this.attachGone = !this.gone;
+        this.gone = true;
+      }
       this.exitCode = this.relayed ?? (this.gone ? RELAY_GONE : (code ?? null));
       this.signalCode = this.relayed !== null || this.gone ? null : signal;
       this.stdout.end();
@@ -253,6 +257,12 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
         if (m.type === 'control_response' && m.response?.request_id) this.pending.delete(m.response.request_id);
       } catch {}
     }
+  }
+
+  /** The attach itself exited 75 before connecting to the relay socket. The SDK may have queued input in the
+   * attach pipe, but it was never forwarded to Claude. A relayed child exit or a gone-offset frame is not this case. */
+  get startupGone(): boolean {
+    return this.proto === 'claude' && this.attachGone && this.offset === 0 && this.initResponse === undefined;
   }
 
   /** The SDK wrote this user message to Claude Code (through this attach). Other engines (Codex, agy) send no such
