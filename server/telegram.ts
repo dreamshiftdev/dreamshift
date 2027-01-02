@@ -364,6 +364,7 @@ export const telegramChannel: Channel = {
   available: telegramAvailable,
   live,
   linked: isLinked,
+  stop,
   format: toTelegram,
   maxLen: 3800,
   buttons: true,

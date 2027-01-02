@@ -503,6 +503,7 @@ export const slackChannel: Channel = {
   // Live only with someone to write to: a linked user and the direct message they opened.
   live: (person) => conns.get(keyOf(person))?.state === 'connected' && isLinked(person) && !!files.read(person).chatId,
   linked: isLinked,
+  stop,
   format: toSlack,
   // Below Slack's 3000 for a block: escaping (&amp; …) makes the text a little longer; a part that grows past it is cut again.
   maxLen: 2800,

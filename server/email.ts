@@ -792,6 +792,7 @@ export const emailChannel: Channel = {
   available: emailAvailable,
   live,
   linked: isLinked,
+  stop,
   format: toEmail,
   maxLen: 60_000,
   mediaMax: ATTACHMENT_MAX,

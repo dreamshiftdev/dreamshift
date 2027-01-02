@@ -27,7 +27,7 @@ import { DATA_DIR, type ChatEvent } from './store.ts';
 import { backfill } from './chatlog.ts';
 import { chatTaskId, inbound, inOrder, MISSED_MAX, newChat as newChatCore, outgoingMd, overMaxFile, ownWords, registerChannel, runsLate, saveFile, say, startChannels, toChatText, type Channel, type InMsg } from './channels.ts';
 import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
-import { getPerson } from './people.ts';
+import { getPerson, onPersonRemoved } from './people.ts';
 import { setAside } from './setaside.ts';
 import { isInside } from './safefile.ts';
 import { writeFileAtomic, writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
@@ -383,13 +383,7 @@ export async function link(person: string | null, phone?: unknown): Promise<WaSt
   if (old?.state === 'connecting' && old.tries < 3) return status(person);
   // Otherwise this is a new link: keys left from a link that was never finished (a code that ran out) would make
   // WhatsApp refuse the connection, so the link starts clean.
-  if (old) {
-    old.stopped = true;
-    dropQrFile(old);
-    clearTimeout(old.retry);
-    old.sock?.end(undefined);
-    conns.delete(keyOf(person));
-  }
+  stop(person);
   fs.rmSync(authDir(person), { recursive: true, force: true });
   await connect(person, { pair, fresh: true });
   // Wait a moment for the QR code (or the pairing code) to arrive.
@@ -399,6 +393,17 @@ export async function link(person: string | null, phone?: unknown): Promise<WaSt
     await new Promise((r) => setTimeout(r, 250));
   }
   return status(person);
+}
+
+/** Ends the connection; the link's keys stay. */
+function stop(person: string | null) {
+  const c = conns.get(keyOf(person));
+  if (!c) return;
+  c.stopped = true;
+  dropQrFile(c);
+  clearTimeout(c.retry);
+  c.sock?.end(undefined);
+  conns.delete(keyOf(person));
 }
 
 /** Logs the linked device out and forgets its keys. */
@@ -426,6 +431,9 @@ function endShares(person: string | null) {
   for (const g of new Set(Object.values(guests ?? {}))) if (readConfig(g).line === person) writeConfig(g, { line: null, replyTo: null });
   writeConfig(person, { guests: {}, invites: {} });
 }
+
+// They end with the line's owner too: once the owner is off the server, a guest can link a number of their own again.
+onPersonRemoved(endShares);
 
 /** Forgets the chat task: the next message starts a fresh one. */
 export const newChat = newChatCore;
@@ -704,6 +712,7 @@ export const whatsappChannel: Channel = {
   available: whatsappAvailable,
   live: (person) => whatsappLive(person),
   linked: (person) => linked(readConfig(person).line ?? person),
+  stop,
   format: toWhatsApp,
   maxLen: 3500,
   // Documents up to 100 MB, like the other messengers (WhatsApp itself sends up to 2 GB; a download is held in memory).

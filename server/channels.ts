@@ -26,7 +26,7 @@ import { pagesOf } from '../web/multiask.ts';
 import { routeLink, shareLink } from '../web/netlinks.ts';
 import { publicHosts } from './mode.ts';
 import { meshName } from './routes/router.ts';
-import { isMultiplayer, getPerson } from './people.ts';
+import { isMultiplayer, getPerson, onPersonRemoved } from './people.ts';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type ChatEvent, type Task } from './store.ts';
 import { joinVoice, saveVoice, voiceResult } from './voice.ts';
 import { agentEntry, appendChat } from './chatlog.ts';
@@ -81,6 +81,8 @@ export interface Channel {
   send(person: string | null, msg: OutMsg): Promise<void>;
   /** The commands as the person types them here, for help (default: "/new …", "/stop …"; Slack refuses unknown slash commands). */
   commands?: string;
+  /** Ends the person's connection. What they set up stays saved. */
+  stop?(person: string | null): void;
   /** "typing…" while the agent works (called every 8 s). */
   typing?(person: string | null): void;
   /** One emoji on the person's message (`native`: the adapter's handle of it); '' removes it. */
@@ -99,6 +101,18 @@ export const channel = (id: ChannelId | null | undefined) => (id ? registry.get(
 /** A file the person sent is over the channel's `maxFile`: the adapter leaves it out and sets `lostFile: 'big'` on `InMsg`. */
 export const overMaxFile = (c: Pick<Channel, 'maxFile'>, size: number | undefined) => !!c.maxFile && (size ?? 0) > c.maxFile;
 export const channels = () => [...registry.values()];
+
+// A person removed from the server keeps their files, not their connections: every messenger of theirs ends at once,
+// as the adapters leave them out at the next start.
+onPersonRemoved((id) => {
+  for (const c of channels()) {
+    try {
+      c.stop?.(id);
+    } catch (e) {
+      console.error(`[${c.id}] ${keyOf(id)}: ${(e as Error).message}`);
+    }
+  }
+});
 
 export const keyOf = (person: string | null) => (person && /^[a-z0-9_-]+$/i.test(person) ? person : 'local');
 

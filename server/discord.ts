@@ -581,6 +581,7 @@ export const discordChannel: Channel = {
   // Live only with someone to write to: a linked user and the direct message they opened.
   live: (person) => conns.get(keyOf(person))?.state === 'connected' && isLinked(person) && !!files.read(person).chatId,
   linked: isLinked,
+  stop,
   format: toDiscord,
   // Below Discord's 2000: a table becomes a code block (a few characters more).
   maxLen: 1900,
