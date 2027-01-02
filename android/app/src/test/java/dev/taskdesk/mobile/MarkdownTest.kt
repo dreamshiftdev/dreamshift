@@ -54,6 +54,26 @@ class MarkdownTest {
         assertEquals(listOf(MdBlock.Text("Hello **there**\nsecond line"), MdBlock.Code("const a = 1;"), MdBlock.Text("after")), b)
     }
 
+    /** A table is a block of its own, not its raw lines (#9148). */
+    @Test
+    fun tables() {
+        val fruits = MdBlock.Table(listOf("Fruit", "Colour"), listOf(listOf("Apple", "**Red**"), listOf("Kiwi", "")))
+        assertEquals(
+            listOf(MdBlock.Text("Is this right?"), fruits, MdBlock.Text("Yes or no")),
+            Md.blocks("Is this right?\n| Fruit | Colour |\n| --- | :-: |\n| Apple | **Red** |\n| Kiwi |\nYes or no"),
+        )
+        assertEquals(listOf(MdBlock.Table(listOf("a|b", "c"), emptyList())), Md.blocks("a\\|b | c\n--- | ---"))
+        for (text in listOf("this | that\nand more", "a | b\n| --- |", "> | a | b |\n> | --- | --- |")) assertEquals(listOf(MdBlock.Text(text)), Md.blocks(text))
+        assertEquals(listOf(MdBlock.Code("| a | b |\n| --- | --- |")), Md.blocks("```\n| a | b |\n| --- | --- |\n```"))
+    }
+
+    @Test
+    fun tableColumnsShareTheWidth() {
+        assertEquals(listOf(50, 80), Md.columnWidths(listOf(50, 80), 300, 110))
+        assertEquals(listOf(50, 250), Md.columnWidths(listOf(50, 900), 300, 110))
+        assertEquals(listOf(110, 110, 110), Md.columnWidths(listOf(400, 400, 400), 300, 110))
+    }
+
     /** The "markdown" list of web/urlfind.cases.json, the cases web/urlfind-md.test.ts and the iPhone's AttachmentsTests run: a bare link ends
      *  at punctuation outside ASCII and at its last ASCII signs; the text after it stays text. */
     @Test

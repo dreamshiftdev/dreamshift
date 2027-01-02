@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,6 +33,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -42,14 +50,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
-/** Markdown blocks the chat draws: paragraphs (with headings and list items as lines) and fenced code. */
+/** Markdown blocks the chat draws: paragraphs (with headings and list items as lines), tables and fenced code. */
 sealed interface MdBlock {
     data class Text(val text: String) : MdBlock
     data class Code(val code: String) : MdBlock
+    /** Every row has as many cells as the head. */
+    data class Table(val head: List<String>, val rows: List<List<String>>) : MdBlock
 }
 
 /** Text the person copies: inline code alone on a line (or list item), with an optional "(note)". */
@@ -76,17 +87,66 @@ object Md {
         return marker to c
     }
 
+    private val TABLE_RULE = Regex("^\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?$")
+
+    /** The head cells when `line` starts a table: the line under it is a rule ("| --- | --- |") with as many cells, as
+     *  the web's marked asks. A quoted table stays in its quote. */
+    private fun tableHead(line: String, next: String?): List<String>? {
+        if ('|' !in line || line.trimStart().startsWith(">")) return null
+        if (next == null || '|' !in next || !TABLE_RULE.matches(next.trim())) return null
+        return cells(line).takeIf { it.size == cells(next).size }
+    }
+
+    /** The cells of one table line; "\|" is a "|" inside a cell. */
+    private fun cells(line: String): List<String> =
+        line.trim().removePrefix("|").replace("\\|", "\u0001").removeSuffix("|").split('|').map { it.replace('\u0001', '|').trim() }
+
+    /** Each column its one-line width when all fit; else the short ones keep theirs and the long ones share what is left,
+     *  never under `minWrap` (the table then scrolls sideways). The same rule as the iPhone's `TableLayout.columnWidths`. */
+    fun columnWidths(ideal: List<Int>, available: Int, minWrap: Int): List<Int> {
+        if (ideal.sum() <= available) return ideal
+        val widths = ideal.toMutableList()
+        var left = available
+        val open = ideal.indices.sortedBy { ideal[it] }.toMutableList()
+        while (open.isNotEmpty()) {
+            val share = left / open.size
+            val c = open.first()
+            if (ideal[c] > share) {
+                for (o in open) widths[o] = maxOf(minWrap, minOf(ideal[o], share))
+                break
+            }
+            left -= ideal[c]
+            open.removeAt(0)
+        }
+        return widths
+    }
+
     fun blocks(src: String): List<MdBlock> {
         val out = mutableListOf<MdBlock>()
         val para = StringBuilder()
         var code: StringBuilder? = null
         fun flush() { if (para.isNotBlank()) out += MdBlock.Text(para.toString().trim('\n')); para.clear() }
-        for (line in src.replace("\r\n", "\n").split('\n')) {
+        val lines = src.replace("\r\n", "\n").split('\n')
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i++]
             if (line.trimStart().startsWith("```")) {
                 if (code == null) { flush(); code = StringBuilder() } else { out += MdBlock.Code(code.toString().trimEnd('\n')); code = null }
                 continue
             }
             if (code != null) { code.append(line).append('\n'); continue }
+            val head = tableHead(line, lines.getOrNull(i))
+            if (head != null) {
+                flush()
+                i++ // the rule under the head
+                val rows = mutableListOf<List<String>>()
+                while (i < lines.size && '|' in lines[i]) {
+                    val row = cells(lines[i++])
+                    rows += List(head.size) { row.getOrElse(it) { "" } }
+                }
+                out += MdBlock.Table(head, rows)
+                continue
+            }
             if (line.isBlank()) flush() else para.append(line).append('\n')
         }
         code?.let { out += MdBlock.Code(it.toString().trimEnd('\n')) }
@@ -237,6 +297,67 @@ fun Markdown(text: String, modifier: Modifier = Modifier, muted: Boolean = false
                 flushRun()
             }
             is MdBlock.Code -> CodeBlock(b.code)
+            is MdBlock.Table -> TableBlock(b, muted, card)
+        }
+    }
+}
+
+/** A table as on the iPhone (`TableView` in Markdown.swift): a muted head and a thin line under each row. Long columns
+ *  wrap; with too many columns for the width it scrolls sideways. In a card it has a frame, and an empty head is left out. */
+@Composable
+private fun TableBlock(table: MdBlock.Table, muted: Boolean, card: Boolean) {
+    val p = LocalPalette.current
+    val style = if (muted) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
+    val columns = table.head.size
+    val hasHead = !card || table.head.any { it.isNotEmpty() }
+    val shape = RoundedCornerShape(10.dp)
+    // Inside the sideways scroll the width has no limit, so the width there is comes from outside it.
+    var available by remember { mutableIntStateOf(0) }
+    val frame = if (card) Modifier.clip(shape).background(p.surface).border(0.5.dp, p.line, shape) else Modifier
+    Layout(
+        content = {
+            @Composable fun cell(text: String, col: Int, head: Boolean, line: Boolean) = Text(
+                Md.inline(text, p.info),
+                style = style,
+                color = if (muted || head || (card && col == 0)) p.inkMuted else p.ink,
+                fontWeight = if (head) FontWeight.SemiBold else null,
+                modifier = Modifier
+                    .background(if (card && head) p.bubble else Color.Transparent)
+                    .drawBehind {
+                        val h = (if (card) 0.5.dp else 1.dp).toPx()
+                        if (line) drawRect(p.line, Offset(0f, size.height - h), Size(size.width, h))
+                    }
+                    .padding(
+                        start = if (card && col == 0) 12.dp else 0.dp,
+                        end = if (col < columns - 1) 14.dp else if (card) 12.dp else 0.dp,
+                        top = 7.dp, bottom = 7.dp,
+                    ),
+            )
+            if (hasHead) table.head.forEachIndexed { c, t -> cell(t, c, head = true, line = !card || table.rows.isNotEmpty()) }
+            table.rows.forEachIndexed { r, row -> row.forEachIndexed { c, t -> cell(t, c, head = false, line = !card || r < table.rows.lastIndex) } }
+        },
+        modifier = Modifier
+            .layout { measurable, constraints ->
+                if (constraints.hasBoundedWidth) available = constraints.maxWidth
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            }
+            .then(frame)
+            .horizontalScroll(rememberScrollState()),
+    ) { cells, _ ->
+        val ideal = List(columns) { c -> cells.indices.filter { it % columns == c }.maxOfOrNull { cells[it].maxIntrinsicWidth(Constraints.Infinity) } ?: 0 }
+        val widths = Md.columnWidths(ideal, if (available > 0) available else ideal.sum(), 110.dp.roundToPx())
+        val rows = cells.chunked(columns).map { row ->
+            val height = row.withIndex().maxOf { (c, m) -> m.maxIntrinsicHeight(widths[c]) }
+            row.mapIndexed { c, m -> m.measure(Constraints.fixed(widths[c], height)) }
+        }
+        layout(widths.sum(), rows.sumOf { it.first().height }) {
+            var y = 0
+            for (row in rows) {
+                var x = 0
+                for (cell in row) { cell.placeRelative(x, y); x += cell.width }
+                y += row.first().height
+            }
         }
     }
 }
