@@ -42,7 +42,7 @@ import {
   methodsFor,
   moreCount,
   nextStep,
-  notInstalled,
+  notInstalled, onlySignedOut,
   reuses,
   stepsOf,
   updateBody,
@@ -465,6 +465,8 @@ function SignInStep({
   const missing = entry.installed === false || notInstalled(status?.status);
   const docs = status?.docs ?? entry.docs;
   const ready = !!status?.ready && !status.sharedFrom;
+  // Signed out (or only on someone else's login) with a way to sign in below: no status line needed.
+  const signInSaysIt = !missing && (methods.length > 0 || (claude && !!catalog.server)) && (!!status?.sharedFrom || onlySignedOut(status?.status));
 
   const reset = () => {
     attempted.current = false;
@@ -584,9 +586,9 @@ function SignInStep({
           </div>
           {ready && !verifying && <Badge tone="ok">{tr('Ready')}</Badge>}
         </div>
-        {/* Only a state that needs something: loading, verifying a sign-in, or not ready with no sign-in below.
-            Ready shows as the badge; a sign-in button below already says what to do. */}
-        {(!status || verifying || (!ready && (missing || !(methods.length || (claude && catalog.server))))) && (
+        {/* Only a state that needs something: loading, verifying a sign-in, or not ready for a reason the sign-in below
+            does not say by itself (an agent that does not start, a key that does not work). Ready shows as the badge. */}
+        {(!status || verifying || (!ready && !signInSaysIt)) && (
         <Notice className="wiz-status" tone={status && !ready && !verifying ? 'warn' : 'neutral'}
           action={
             <Button variant="ghost" kbd="R" busy={checking} onClick={() => check(true)} tip={tr('Check the status again · R')}><Icon name="refresh" />{tr('Check again')}</Button>
@@ -630,6 +632,8 @@ function SignInStep({
             {methods.length > 1 && (
               <Segmented label={tr('Sign-in method')} className="wiz-methods" value={m.id} onChange={pick} options={methods.map((x, i) => ({ value: x.id, label: serverText(x.label), kbd: i < 9 ? i + 1 : undefined, tip: x.hint ? serverText(x.hint) : undefined }))} />
             )}
+            {/* One method: no switch to carry its hint, and a terminal sign-in needs it (Copilot: type /login). */}
+            {methods.length === 1 && m.kind === 'terminal' && m.hint && <p className="tm-note">{serverText(m.hint)}</p>}
             {m.kind === 'key' ? (
               <form className="tm-row" onSubmit={(e) => (e.preventDefault(), void saveKey())}>
                 <Input type="password" autoComplete="off" spellCheck={false} autoFocus value={key} onChange={(e) => setKey(e.target.value)} placeholder={tr('Paste the key ({key})', { key: m.keyName ?? '' })} aria-label={tr('Your key for {name}', { name: status?.name ?? '' })} />
