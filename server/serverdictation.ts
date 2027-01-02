@@ -19,7 +19,7 @@ import { caps } from './mode.ts';
 import { localDictation } from './dictate.ts';
 import { DATA_DIR, addEvent, getEvents } from './store.ts';
 import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
-import { clip } from '../web/imagerefs.ts';
+import { clip } from '../shared/text/clip.ts';
 
 export const DICTATION_STATUS = process.env.TASKDESK_DICTATION_STATUS ?? '/var/lib/taskdesk-dictation/status.json';
 export const DICTATION_DIR = path.join(DATA_DIR, 'dictation');
