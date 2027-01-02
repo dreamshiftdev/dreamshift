@@ -1784,7 +1784,7 @@ export const Chat = memo(function Chat(props: {
   onPick?: (reply: string, askId: string, note: string) => void;
   /** A question on an option or a next step (App.tsx: api.explain); empty text: "Explain this option". */
   onExplain: (cardId: string, index: number, text?: string) => void;
-  onTodo: (index: number, done: boolean) => void;
+  onTodo: (card: Ev<"done">, index: number, done: boolean) => void;
   /** Remind me on a card: hide the task until `until` (null: remove the reminder); `from`: the agent's own remind button. */
   onRemind: (until: number | null, from?: RemindFrom) => void;
   onRemindCustom: () => void;

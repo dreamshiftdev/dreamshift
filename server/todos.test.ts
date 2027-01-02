@@ -203,6 +203,22 @@ test('card to-dos: the todo action sets due, remind and group; the timer reminds
   assert.equal(store.getTask(task.id)!.doneTodos?.[0].text, 'Rechnung zahlen');
 });
 
+test('a delayed tick or untick cannot change the same position on a newer done card', async () => {
+  (await import('./issues.ts')).watchTasks();
+  const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm' });
+  const card = (a: string, b: string) => store.addEvent(task.id, { kind: 'done', summary: 'Trip', links: [], todos: [{ text: a }, { text: b }] });
+  const tick = (doneId: string, done: boolean) => callApi(LOCAL_CTX, 'POST', `/api/tasks/${task.id}/todo`, { doneId, index: 0, done });
+  const first = card('Pay deposit', 'Book taxi');
+  const next = card('Book taxi', 'Pay deposit');
+  assert.equal((await tick(first.id, true)).status, 409);
+  assert.deepEqual(store.getTask(task.id)!.openTodos?.map((t) => t.text), ['Book taxi', 'Pay deposit']);
+  assert.equal((await tick(next.id, true)).status, 200);
+  assert.equal((await tick(first.id, false)).status, 409);
+  assert.equal(store.getTask(task.id)!.doneTodos?.[0].text, 'Book taxi');
+  assert.equal((await tick(next.id, false)).status, 200);
+  assert.equal(store.getTask(task.id)!.openTodos?.length, 2);
+});
+
 test('the API: list, add, edit, delete', async () => {
   let r = await callApi(LOCAL_CTX, 'POST', '/api/todos', { text: 'Testament aufsetzen', due: '2026-12-06' });
   assert.equal(r.status, 200);

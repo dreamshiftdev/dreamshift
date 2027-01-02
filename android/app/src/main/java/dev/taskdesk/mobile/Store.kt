@@ -2632,9 +2632,18 @@ class Store(app: Application) : AndroidViewModel(app) {
         action(id, "next", body) { decided(id, if (allNew) tr("Started as a new chat") else tr("Sent")) }
     }
 
-    fun todo(index: Int, done: Boolean) {
+    fun todo(doneId: String, index: Int, done: Boolean) {
         val id = openTask.value ?: return
-        action(id, "todo", mapOf("index" to index, "done" to done))
+        viewModelScope.launch {
+            call { api ->
+                try {
+                    api.action(id, "todo", mapOf("doneId" to doneId, "index" to index, "done" to done))
+                } catch (e: ApiException) {
+                    if (e.code == 409 && openTask.value == id) pushRefresh(list = false, chat = true)
+                    throw e
+                }
+            }
+        }
     }
 
     /** A command of a question card (never free text; secret commands stay on the web). */

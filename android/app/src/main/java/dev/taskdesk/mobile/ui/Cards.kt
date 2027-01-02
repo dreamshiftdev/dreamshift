@@ -85,7 +85,7 @@ class CardActions(
     val remindStep: (Int) -> Unit,
     val run: (ChatEvent, Int) -> Unit,
     val next: (ChatEvent, List<Int>) -> Unit,
-    val todo: (Int, Boolean) -> Unit,
+    val todo: (String, Int, Boolean) -> Unit,
     val archive: () -> Unit,
     val openUrl: (String) -> Unit,
     /** The server browser's live view, on the card's sign-in page (null: what is open). */
@@ -740,7 +740,7 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions, link: ComposerLink? = null) {
         if (!card.todos.isNullOrEmpty()) Section(tr("Your to-dos"))
         card.todos.orEmpty().forEachIndexed { i, t ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = t.done == true, onCheckedChange = { a.todo(i, it) })
+                Checkbox(checked = t.done == true, onCheckedChange = { a.todo(card.id, i, it) })
                 Text(t.text, color = if (t.done == true) p.inkFaint else p.ink, style = MaterialTheme.typography.bodyMedium)
             }
         }

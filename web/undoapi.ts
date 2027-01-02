@@ -90,7 +90,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   },
   todo: {
     what: (a) => (a[2] ? t("Ticked a to-do") : t("Unticked a to-do")),
-    inverse: (api, a) => () => api.todo(...([a[0], a[1], !a[2]] as never[])),
+    inverse: (api, a) => () => api.todo(...([a[0], a[1], !a[2], a[3]] as never[])),
   },
   // I: each person's own pin (web/pins.ts); the list follows the service's answer.
   setPinned: {

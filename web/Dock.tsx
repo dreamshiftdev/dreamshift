@@ -74,7 +74,7 @@ export type DockProps = {
   onCloseStack: (stackId: string) => Promise<unknown>;
   onNext: (index: number, note: string) => void;
   onNextMany: (indices: number[], note: string) => void;
-  onTodo: (index: number, done: boolean) => void;
+  onTodo: (card: DoneEv, index: number, done: boolean) => void;
   /** A card that wants a written answer: the reply box opens and focuses. */
   onWrite: () => void;
 };
@@ -1009,7 +1009,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
           <div className="dock-todos">
             {todos.map((t, i) => (
               <Label key={t.text + i} htmlFor={`${uid}-todo-${i}`} className={`todo ${t.done ? "done" : ""}`} data-tip={t.done ? tr("Mark as open") : tr("Mark as done")}>
-                <Checkbox id={`${uid}-todo-${i}`} className="todo-box" checked={!!t.done} onCheckedChange={(v) => p.onTodo(i, v === true)} />
+                <Checkbox id={`${uid}-todo-${i}`} className="todo-box" checked={!!t.done} onCheckedChange={(v) => p.onTodo(done, i, v === true)} />
                 <span className="todo-text">{t.text}</span>
               </Label>
             ))}

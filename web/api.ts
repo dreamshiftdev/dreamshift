@@ -1286,7 +1286,7 @@ const rawApi = {
   next: (id: string, index: number, note?: string, key?: string) => call<{ ok: boolean; newTaskId?: string }>('POST', `/api/tasks/${id}/next`, { index, ...(note?.trim() ? { note } : {}) }, undefined, key),
   /** Several next steps at once: the "here" ones go to this task as one message, each "new" one starts its own task. */
   nextMany: (id: string, indices: number[], note?: string) => call<{ ok: boolean; newTaskIds?: string[]; archived?: boolean }>('POST', `/api/tasks/${id}/next`, { indices, ...(note?.trim() ? { note } : {}) }),
-  todo: (id: string, index: number, done: boolean) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/todo`, { index, done }),
+  todo: (id: string, index: number, done: boolean, doneId?: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/todo`, { index, done, doneId }),
   /** Due date, reminders, group or text of a done card's to-do (the to-do list's editor). */
   editCardTodo: (id: string, index: number, fields: Omit<TodoFields, 'notes' | 'taskId' | 'done'>) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/todo`, { index, ...fields }),
   /** The to-do list: own to-dos (with due date, reminders, group) and the groups. */

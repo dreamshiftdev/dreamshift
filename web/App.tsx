@@ -84,7 +84,7 @@ import { routeLink, shareLink } from "./netlinks.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
 import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNeeds, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
-import { abortStaleReads, NO_ANSWER_EVENT, nowLine, onHeld, probeRemoved, setViewOnly } from "./api.ts";
+import { abortStaleReads, ApiError, NO_ANSWER_EVENT, nowLine, onHeld, probeRemoved, setViewOnly } from "./api.ts";
 import { check as checkProbe, CHECK_MS as PROBE_CHECK_MS, fresh as freshProbe, pinged, received as receivedProbe } from "./liveprobe.ts";
 import { remindAtOf, whenText } from "./when.ts";
 import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, scheduledTasks, viewFor, viewOf, type View } from "./view.ts";
@@ -241,7 +241,7 @@ const srvBeforeOf = (): ServerBefore | undefined => {
     return undefined;
   }
 };
-import { dockOf, withNote } from "./dock.ts";
+import { dockOf, withNote, type DoneEv } from "./dock.ts";
 import { doneReportOf, pickedDoneOf } from "../shared/items/chatitem.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 import { appVersionLabel, behindLabel, meshNotice, serverVersionLabel, sharedChatsNotice, updateBadge, updateLabel, updateNowLabel } from "./serverinfo.ts";
@@ -8255,6 +8255,14 @@ export function App() {
   const botEditTask = botEdit ? tasks.find((t) => t.id === botEdit && t.bot) : undefined;
   // A Bot's company is an issue group (one list for both): the suggestions are both.
   const companyChoices = [...new Set([...companiesOf(myBots), ...groupNames])].sort((a, b) => a.localeCompare(b));
+  // Send the card the person clicked, even if another report arrives before the call reaches the service.
+  const tickCardTodo = (id: string, card: DoneEv, i: number, done: boolean) => {
+    const todos = card.todos?.map((t, j) => (j === i ? { ...t, done } : t));
+    void patchNow(id, card.id, { todos }, () => api.todo(id, i, done, card.id)).catch((e: Error) => {
+      if (e instanceof ApiError && e.status === 409) loadEvents(id, true, true);
+      flash(e.message);
+    });
+  };
   // The to-dos (web/Todos.tsx): the sidebar's row and the page share these.
   const todoProps = {
     tasks: tasks.filter((t) => (t.openTodos?.length || t.doneTodos?.length) && (!mp || isMine(t))),
@@ -8274,7 +8282,7 @@ export function App() {
     onTick: (t: Task, i: number, done = true) => {
       const card = doneReportOf(eventsOf(t.id) ?? []);
       const todos = card?.kind === "done" ? card.todos?.map((x, j) => (j === i ? { ...x, done } : x)) : undefined;
-      const call = () => api.todo(t.id, i, done);
+      const call = () => api.todo(t.id, i, done, card?.id);
       return card && todos ? patchNow(t.id, card.id, { todos }, call) : call();
     },
     onError: (m: string) => flash(m),
@@ -8349,12 +8357,7 @@ export function App() {
     onExplain: (cardId: string, index: number, text?: string) => {
       void api.explain(sideChat!.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
     },
-    onTodo: (i: number, done: boolean) => {
-      const card = doneReportOf(events[sideChat!.id] ?? []);
-      const todos = card?.kind === "done" ? card.todos?.map((t, j) => (j === i ? { ...t, done } : t)) : undefined;
-      const call = () => api.todo(sideChat!.id, i, done);
-      void (card && todos ? patchNow(sideChat!.id, card.id, { todos }, call) : call()).catch((e: Error) => flash(e.message));
-    },
+    onTodo: (card: DoneEv, i: number, done: boolean) => tickCardTodo(sideChat!.id, card, i, done),
     onShell: () => openShell(),
     onExport: () => void exportMarkdown(sideChat!),
     onTogglePanel: togglePanel,
@@ -8499,13 +8502,7 @@ export function App() {
     onExplain: (cardId: string, index: number, text?: string) => {
       void api.explain(task!.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
     },
-    onTodo: (i: number, done: boolean) => {
-      // The tick shows at once on the card the service changes (`doneReportOf`); the call runs behind.
-      const card = doneReportOf(events[task!.id] ?? []);
-      const todos = card?.kind === "done" ? card.todos?.map((t, j) => (j === i ? { ...t, done } : t)) : undefined;
-      const call = () => api.todo(task!.id, i, done);
-      void (card && todos ? patchNow(task!.id, card.id, { todos }, call) : call()).catch((e: Error) => flash(e.message));
-    },
+    onTodo: (card: DoneEv, i: number, done: boolean) => tickCardTodo(task!.id, card, i, done),
     onShell: () => openShell(),
     onOpenChanges: task && !task.incognito && canDo(task, "terminal") ? () => openTool(instanceOf(task.id, "changes")) : undefined,
     onExport: () => void exportMarkdown(task!),

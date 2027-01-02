@@ -34,6 +34,7 @@ import dev.taskdesk.mobile.api.NextStep
 import dev.taskdesk.mobile.api.Option
 import dev.taskdesk.mobile.api.StackCard
 import dev.taskdesk.mobile.api.StackDecision
+import dev.taskdesk.mobile.api.Todo
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -82,6 +83,7 @@ class ChatScenarioUiTest {
         explain: (String, Int, String?) -> Unit = { _, _, _ -> },
         run: (ChatEvent, Int) -> Unit = { _, _ -> },
         next: (ChatEvent, List<Int>) -> Unit = { _, _ -> },
+        todo: (String, Int, Boolean) -> Unit = { _, _, _ -> },
         answer: (ChatEvent, String) -> Unit = { _, _ -> },
     ) = CardActions(
         pick = pick,
@@ -90,7 +92,7 @@ class ChatScenarioUiTest {
         remindStep = {},
         run = run,
         next = next,
-        todo = { _, _ -> },
+        todo = todo,
         archive = {},
         openUrl = {},
         answer = answer,
@@ -510,7 +512,7 @@ class ChatScenarioUiTest {
             DreamshiftTheme {
                 OpenAskCard(ask, CardActions(
                     pick = { _, _ -> }, explain = { _, _, _ -> }, remindOption = { _, _ -> }, remindStep = {}, run = { _, _ -> },
-                    next = { _, _ -> }, todo = { _, _ -> }, archive = {}, openUrl = {},
+                    next = { _, _ -> }, todo = { _, _, _ -> }, archive = {}, openUrl = {},
                     skip = { c, note -> skipped = c.id to note },
                 ), link = box.link)
             }
@@ -551,6 +553,19 @@ class ChatScenarioUiTest {
         box.send("XL")
         compose.waitForIdle()
         assertTrue("Expected both answers, got: $sent", sent?.contains("→ Blue") == true && sent?.contains("→ XL") == true)
+    }
+
+    @Test
+    fun todoTickNamesTheDisplayedCard() {
+        val card = ChatEvent(id = "trip", kind = "done", todos = listOf(Todo("Pay deposit"), Todo("Book taxi")))
+        var tick: Triple<String, Int, Boolean>? = null
+        compose.setContent {
+            DreamshiftTheme {
+                OpenDoneCard(card, noopActions(todo = { id, i, done -> tick = Triple(id, i, done) }))
+            }
+        }
+        compose.onAllNodes(androidx.compose.ui.test.isToggleable())[1].performClick()
+        assertEquals(Triple("trip", 1, true), tick)
     }
 
     @Test
@@ -613,7 +628,7 @@ class ChatScenarioUiTest {
             DreamshiftTheme {
                 OpenDoneCard(done, CardActions(
                     pick = { _, _ -> }, explain = { _, _, _ -> }, remindOption = { _, _ -> }, remindStep = {}, run = { _, _ -> },
-                    next = { _, _ -> }, todo = { _, _ -> }, archive = {}, openUrl = {},
+                    next = { _, _ -> }, todo = { _, _, _ -> }, archive = {}, openUrl = {},
                     nextNote = { _, indices, note -> noted = indices to note },
                 ), link = box.link)
             }

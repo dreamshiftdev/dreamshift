@@ -43,6 +43,15 @@ test("withUndo: inverses from the arguments and the answer", async () => {
   assert.deepEqual(calls, ["stop t1", "setup gh done", "awake false m1", "awake true m1", "remove p1", "setup gh undone", "resume t1"]);
 });
 
+test("Undo of a to-do tick names the card that was ticked", async () => {
+  history.clear();
+  const ticks: unknown[][] = [];
+  const cards = withUndo({ todo: async (...args: unknown[]) => void ticks.push(args) });
+  await cards.todo("t1", 0, true, "card1");
+  assert.equal((await undoLast()).ok, true);
+  assert.deepEqual(ticks, [["t1", 0, true, "card1"], ["t1", 0, false, "card1"]]);
+});
+
 test("withUndo: a model change is one step: Z puts back the model and the options it changed (#7738)", async () => {
   history.clear();
   calls.length = 0;

@@ -1795,7 +1795,7 @@ struct TaskChat: View {
         } else if let d = dockDone {
             DockDoneCard(event: d, canArchive: canArchive && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", // i18n-ignore: the English key; DockDoneCard shows it through ArchiveWord.shown
                          archive: { HardwareKeyboard.shared.tapped("archive"); archive() }, next: { i in pickNext(i, d) }, nextMany: { idx, note in pickNextMany(idx, d, note: note) },
-                         tick: { i, done in tickTodo(i, done) }, explain: { i, text in explain(d.id, i, text) },
+                         tick: { i, done in tickTodo(d.id, i, done) }, explain: { i, text in explain(d.id, i, text) },
                          remind: own ? { i in let s = d.nextSteps?[safe: i]; remindFrom(["step": i], at: s?.at, atMs: s?.atMs) } : nil,
                          target: model.cardTarget?.card,
                          setTarget: { t in withAnimation(.snappy) { model.cardTarget = t }; focused = true },
@@ -2731,11 +2731,11 @@ struct TaskChat: View {
     }
 
     /// Ticks or unticks a to-do of the done card. Archive shows only when none is open.
-    private func tickTodo(_ i: Int, _ done: Bool) {
+    private func tickTodo(_ doneId: String, _ i: Int, _ done: Bool) {
         let id = taskId
         let st = store
         Task {
-            await st.run(id, "todo", body: ["index": i, "done": done])
+            await st.run(id, "todo", body: ["doneId": doneId, "index": i, "done": done])
             await load()
         }
     }

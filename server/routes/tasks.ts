@@ -1741,6 +1741,8 @@ export function register(router: Router) {
           // Ticks or unticks a to-do of the done report (`doneReportOf`). The card offers Archive only
           // when none is open.
           const done = doneReportOf(getEvents(task.id));
+          // A newer report may have a different to-do at the same index. Older clients send only the index.
+          if ('doneId' in body && body.doneId !== done?.id) return json(res, 409, { error: 'The to-do list changed. Check the latest card and try again.' });
           const index = Number(body.index);
           if (!done?.todos?.[index]) return json(res, 400, { error: 'No such to-do.' });
           // Edits from the to-do list (due, remind, group, text): only the fields given; `done` only when given.
