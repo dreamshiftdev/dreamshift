@@ -56,6 +56,9 @@ export type Issue = {
   agentTask?: string | null;
   /** Made for a task by Dreamshift: its title follows the task's until someone renames it. */
   auto?: boolean;
+  /** Its status before its chat's Archive set it Done: it goes back to that when the chat leaves Archive (`syncFromTask`).
+   *  Any other change of the status ends it. */
+  archivedFrom?: IssueStatus;
   /** The issues it waits for (their ids; docs/todos.md "Waits for"). */
   blockedBy?: string[];
   /** Let an agent do it once every blocker is done (the person's ▷ on a waiting to-do): `checkWaiting` starts its chat. */
@@ -462,6 +465,7 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
   if ('status' in set && set.status && set.status !== i.status) {
     log(i, by, `set the status to ${STATUS_NAME[set.status]}`);
     i.status = set.status;
+    delete i.archivedFrom;
     if (set.status === 'done') Object.assign(i, { done: true, doneAt: now });
     else delete i.done, delete i.doneAt;
   }
@@ -899,8 +903,8 @@ export function issuesDone(taskId: string) {
   pushToCards(done);
 }
 
-/** Keeps the issues in step with their task: the title of an issue Dreamshift made, Done on Archive, the folder's group,
- *  and what happens when the task goes away. */
+/** Keeps the issues in step with their task: the title of an issue Dreamshift made, Done on Archive (and back when the
+ *  chat leaves it), the folder's group, and what happens when the task goes away. */
 export function syncFromTask(task: Task) {
   const f = load();
   let changed = false;
@@ -930,7 +934,14 @@ export function syncFromTask(task: Task) {
       }
     }
     if (closes) {
+      const from = i.status;
       apply(f, i, { status: 'done' }, 'taskdesk');
+      i.archivedFrom = from;
+      pushed.push(i);
+      changed = true;
+    } else if (i.archivedFrom && task.status !== 'archived') {
+      // Undo of the Archive, Unarchive or a reply: the chat goes on, so what only the Archive closed is open again.
+      apply(f, i, { status: i.archivedFrom }, 'taskdesk');
       pushed.push(i);
       changed = true;
     }

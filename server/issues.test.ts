@@ -362,6 +362,36 @@ test('a to-do opened again after its chat was archived stays open when the chat 
   assert.equal(issues.findIssue('ann', i.id)!.status, 'todo');
 });
 
+test('a to-do that Archive set Done goes back to its status when the chat leaves Archive; one that was done stays done', () => {
+  issues.watchTasks();
+  const handed = (title: string) => {
+    const i = issues.addIssue(ann, { title });
+    const t = store.createTask({ prompt: 'x', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+    issues.startedByAgent('ann', i.id, t.id);
+    return { t, now: () => issues.findIssue('ann', i.id)!, id: i.id };
+  };
+  const a = handed('Fix the invoice');
+  store.updateTask(a.t.id, { status: 'archived' });
+  assert.equal(a.now().status, 'done');
+  store.updateTask(a.t.id, { status: 'input' });
+  assert.deepEqual([a.now().status, a.now().done, a.now().doneAt], ['progress', undefined, undefined]);
+
+  // The agent reported it done before the Archive: that stays.
+  const b = handed('Send the invoice');
+  issues.issuesDone(b.t.id);
+  store.updateTask(b.t.id, { status: 'archived' });
+  store.updateTask(b.t.id, { status: 'input' });
+  assert.equal(b.now().status, 'done');
+
+  // A person changed it while the chat was archived: theirs counts.
+  const c = handed('Call the bank');
+  store.updateTask(c.t.id, { status: 'archived' });
+  issues.updateIssue(ann, c.id, { status: 'todo' });
+  issues.updateIssue(ann, c.id, { status: 'done' });
+  store.updateTask(c.t.id, { status: 'input' });
+  assert.equal(c.now().status, 'done');
+});
+
 test('done-card to-dos are issues of the task\'s person: once each, ticked both ways, a newer card keeps them, old phones see no doubles', async () => {
   issues.watchTasks();
   const task = store.createTask({ prompt: 'Plan the trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
