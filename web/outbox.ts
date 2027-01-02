@@ -5,7 +5,7 @@
 //
 // - A kept message settles (leaves the outbox) when the task's chat shows its copy: a message of mine with the same
 //   text that is newer than the newest event the chat had when I sent it (`after`, the service's clock). Each copy
-//   settles one message, oldest first.
+//   settles one message, oldest first; the ones left keep its id (`used`), so the same copy read again settles no other.
 // - It goes out again by itself only when all of these hold: it is "Not sent" (not on its way), the connection is
 //   back, the chat was loaded after that (so a copy that did arrive settles it first, and it is never sent twice),
 //   no try of it ran on this connection (a send that failed on it, or an automatic one, waits for the next reconnect:
@@ -30,10 +30,12 @@ export type OutboxMsg = {
   person: string | null;
   /** the time of the newest event the chat had when it was sent (the service's clock); -1: none */
   after: number;
+  /** the ids of the events that settled another message of mine: never its copy */
+  used?: string[];
 };
 
 /** The part of a chat event the rule reads. */
-export type OutboxEvent = { kind: string; by?: string; text?: string; at: number; person?: string };
+export type OutboxEvent = { id?: string; kind: string; by?: string; text?: string; at: number; person?: string };
 
 /** The text of a kept message's copy: the same text, or the text plus a block the composer adds (the file list, the
  *  picked elements). Only a whole head counts: a sentence that starts with the same words is a new message. */
@@ -51,6 +53,7 @@ export function unreadSent<E extends { text: string; queued?: boolean }>(mine: E
 export function isOutboxEcho(m: OutboxMsg, e: OutboxEvent): boolean {
   if (e.kind !== "user" || e.by !== "person" || e.at <= m.after) return false;
   if (m.person !== null && e.person !== m.person) return false;
+  if (e.id !== undefined && m.used?.includes(e.id)) return false;
   const t = m.text.trim();
   const text = e.text ?? "";
   if (!t) return false;

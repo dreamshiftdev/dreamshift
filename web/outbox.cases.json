@@ -23,7 +23,8 @@
     { "name": "no copy: it stays", "msgs": [{ "text": "a", "person": null, "after": 10 }], "events": [{ "kind": "user", "by": "person", "text": "b", "at": 20 }], "want": [0] },
     { "name": "the same text twice, one copy: one stays (the later one)", "msgs": [{ "text": "ok", "person": null, "after": 10 }, { "text": "ok", "person": null, "after": 10 }], "events": [{ "kind": "user", "by": "person", "text": "ok", "at": 20 }], "want": [1] },
     { "name": "the same text twice, two copies: both settle", "msgs": [{ "text": "ok", "person": null, "after": 10 }, { "text": "ok", "person": null, "after": 10 }], "events": [{ "kind": "user", "by": "person", "text": "ok", "at": 20 }, { "kind": "user", "by": "person", "text": "ok", "at": 30 }], "want": [] },
-    { "name": "of two messages only the second arrived", "msgs": [{ "text": "first", "person": null, "after": 10 }, { "text": "second", "person": null, "after": 10 }], "events": [{ "kind": "user", "by": "person", "text": "second", "at": 20 }], "want": [0] }
+    { "name": "of two messages only the second arrived", "msgs": [{ "text": "first", "person": null, "after": 10 }, { "text": "second", "person": null, "after": 10 }], "events": [{ "kind": "user", "by": "person", "text": "second", "at": 20 }], "want": [0] },
+    { "name": "the same chat read again (a reload, the next load): the copy that settled one settles no other, each needs its own", "msgs": [{ "text": "yes", "person": null, "after": 10, "used": ["e0"] }, { "text": "yes", "person": null, "after": 10, "used": ["e0"] }], "events": [{ "id": "e0", "kind": "user", "by": "person", "text": "yes", "at": 20 }, { "id": "e1", "kind": "user", "by": "person", "text": "yes", "at": 30 }], "want": [1] }
   ],
   "resend": [
     { "name": "back online, the chat loaded since: it goes", "msg": { "at": 0, "state": "failed" }, "ctx": { "now": 60000, "online": true, "loadedSince": true, "triedSince": false }, "want": true },

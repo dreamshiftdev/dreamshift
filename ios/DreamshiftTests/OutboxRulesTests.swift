@@ -45,7 +45,7 @@ final class OutboxRulesTests: XCTestCase {
         XCTAssertGreaterThan(file.echo.count, 5)
         for c in file.echo { XCTAssertEqual(OutboxRules.isEcho(c.msg, c.event), c.want, c.name) }
         XCTAssertGreaterThan(file.settle.count, 2)
-        for c in file.settle { XCTAssertEqual(OutboxRules.stillKept(c.msgs, c.events), c.want, c.name) }
+        for c in file.settle { XCTAssertEqual(OutboxRules.stillKept(c.msgs, c.events).left, c.want, c.name) }
         XCTAssertGreaterThan(file.resend.count, 5)
         for c in file.resend {
             let state = try XCTUnwrap(OutboxRules.State(rawValue: c.msg.state), c.name)
@@ -144,6 +144,10 @@ final class MessageOutboxTests: XCTestCase {
         box.settle(taskId: "t1", events: [ChatEvent(id: "e1", at: 200, kind: "user", text: "ok", by: "person")])
         XCTAssertEqual(box.items.map(\.id), [b.id])
         XCTAssertNil(box.item(a.id))
+        // The same chat read again, also after an app restart: that copy does not settle the other "ok" too.
+        let again = MessageOutbox(file: file, now: 2_000)
+        again.settle(taskId: "t1", events: [ChatEvent(id: "e1", at: 200, kind: "user", text: "ok", by: "person")])
+        XCTAssertEqual(again.items.map(\.id), [b.id])
     }
 
     /// Sent again only after the connection came back and the chat loaded since, once per connection, at most a day old.

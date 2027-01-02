@@ -19,17 +19,21 @@ enum OutboxRules {
         var person: String?
         /// The time of the newest event the chat had when it was sent (the service's clock); -1: none.
         var after: Double
+        /// The ids of the events that settled another message of mine: never its copy.
+        var used: [String]?
     }
 
     /// The part of a chat event the rule reads.
     struct Event: Equatable, Decodable {
+        var id: String?
         var kind: String
         var by: String?
         var text: String?
         var at: Double
         var person: String?
 
-        init(kind: String, by: String? = nil, text: String? = nil, at: Double, person: String? = nil) {
+        init(id: String? = nil, kind: String, by: String? = nil, text: String? = nil, at: Double, person: String? = nil) {
+            self.id = id
             self.kind = kind
             self.by = by
             self.text = text
@@ -37,7 +41,7 @@ enum OutboxRules {
             self.person = person
         }
 
-        init(_ e: ChatEvent) { self.init(kind: e.kind, by: e.by, text: e.text, at: e.at, person: e.person) }
+        init(_ e: ChatEvent) { self.init(id: e.id, kind: e.kind, by: e.by, text: e.text, at: e.at, person: e.person) }
     }
 
     enum State: String, Codable { case sending, failed, sent }
@@ -58,6 +62,7 @@ enum OutboxRules {
     static func isEcho(_ m: Msg, _ e: Event) -> Bool {
         if e.kind != "user" || e.by != "person" || e.at <= m.after { return false }
         if let p = m.person, e.person != p { return false }
+        if let id = e.id, m.used?.contains(id) == true { return false }
         let t = m.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return false }
         let text = e.text ?? ""
@@ -66,14 +71,15 @@ enum OutboxRules {
         return [Attachments.marker, PickedBlock.head, PickedBlock.oldHead].contains { text.hasPrefix("\(t)\n\n\($0)\n") }
     }
 
-    /// The kept messages the chat does not show yet (their indexes, in order): each copy settles one, oldest first.
-    static func stillKept(_ msgs: [Msg], _ events: [Event]) -> [Int] {
+    /// The kept messages the chat does not show yet (`left`: their indexes, in order): each copy settles one, oldest
+    /// first. `used`: the ids of those copies, for the `used` of the messages left.
+    static func stillKept(_ msgs: [Msg], _ events: [Event]) -> (left: [Int], used: [String]) {
         var used = Set<Int>()
         var left: [Int] = []
         for (i, m) in msgs.enumerated() {
             if let at = events.indices.first(where: { !used.contains($0) && isEcho(m, events[$0]) }) { used.insert(at) } else { left.append(i) }
         }
-        return left
+        return (left, used.compactMap { events[$0].id })
     }
 
     /// Send this kept message again now, by itself. `at`: when it was first sent (this phone's clock).
@@ -178,11 +184,14 @@ final class MessageOutbox: ObservableObject {
         /// The loaded chat does not reach back to it (`OutboxRules.reachesBack`): it waits for the person, so its line
         /// does not say it sends by itself. Set again each time its chat loads (`loaded`).
         var outOfReach: Bool?
+        /// The chat events that settled another message of mine (`OutboxRules.stillKept`): never its copy, also when the
+        /// chat is read again or after an app restart.
+        var used: [String]?
 
         var event: ChatEvent {
             ChatEvent(id: MessageOutbox.prefix + id, at: at, kind: "user", text: text, by: "person", mode: mode, person: person)
         }
-        var msg: OutboxRules.Msg { OutboxRules.Msg(text: text, person: person, after: after) }
+        var msg: OutboxRules.Msg { OutboxRules.Msg(text: text, person: person, after: after, used: used) }
         var mine: OutboxRules.Mine { OutboxRules.Mine(pressed: at, state: state, overtaken: overtaken == true) }
         /// Goes out again by itself (`OutboxRules.resendNow`) once the connection is back.
         var auto: Bool { refused == nil && demo != true }
@@ -315,16 +324,20 @@ final class MessageOutbox: ObservableObject {
 
     // MARK: Settle and send again
 
-    /// The chat from the service is in: the messages it shows leave the outbox (`OutboxRules.stillKept`).
+    /// The chat from the service is in: the messages it shows leave the outbox (`OutboxRules.stillKept`), the
+    /// others of the task keep which copies those were.
     func settle(taskId: String, events: [ChatEvent]) {
         let mine = items(for: taskId)
         guard !mine.isEmpty else { return }
         let ev = events.filter { $0.kind == "user" }.map { OutboxRules.Event($0) }
-        let left = Set(OutboxRules.stillKept(mine.map(\.msg), ev).map { mine[$0].id })
+        let kept = OutboxRules.stillKept(mine.map(\.msg), ev)
+        let left = Set(kept.left.map { mine[$0].id })
         let gone = Set(mine.map(\.id)).subtracting(left)
         // Only when one went: `items` is @Published, and the chat calls this on every poll.
         guard let went = mine.filter({ gone.contains($0.id) }).map(\.at).max() else { return }
-        items.removeAll { gone.contains($0.id) }
+        var next = items.filter { !gone.contains($0.id) }
+        for i in next.indices where left.contains(next[i].id) { next[i].used = (next[i].used ?? []) + kept.used }
+        items = next
         // One whose copy came did go through (only its answer was lost): older ones wait for Retry, as after an answer.
         Outboxes.wentThrough(taskId: taskId, pressed: went)
     }

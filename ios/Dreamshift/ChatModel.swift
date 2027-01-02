@@ -1071,7 +1071,7 @@ final class ChatModel {
         let outIds = Set(outbox.map(\.id))
         var kept = input.kept.filter { !outIds.contains(Self.localPrefix + $0.id) }
         if !kept.isEmpty {
-            let left = OutboxRules.stillKept(kept.map(\.msg), events.filter { $0.kind == "user" }.map { OutboxRules.Event($0) })
+            let left = OutboxRules.stillKept(kept.map(\.msg), events.filter { $0.kind == "user" }.map { OutboxRules.Event($0) }).left
             kept = left.map { kept[$0] }
         }
         out.kept = kept

@@ -54,9 +54,12 @@ object TextOutbox {
         /** The loaded chat does not reach back to it (OutboxRules.reachesBack): it waits for the person, so its line does
          *  not say it sends by itself. Set again at each resend check (Store `resendKept`). */
         val outOfReach: Boolean = false,
+        /** The chat events that settled another message of mine (OutboxRules.stillKept): never its copy, also when the
+         *  chat is read again or after an app restart. */
+        val used: List<String> = emptyList(),
     ) {
         val failed: Boolean get() = state == OutboxRules.State.FAILED.id
-        val msg: OutboxRules.Msg get() = OutboxRules.Msg(text, person, after)
+        val msg: OutboxRules.Msg get() = OutboxRules.Msg(text, person, after, used)
         val mine: OutboxRules.Mine get() = OutboxRules.Mine(at, OutboxRules.State.of(state), overtaken)
     }
 
@@ -87,12 +90,14 @@ object TextOutbox {
         list.filter { now - it.at <= KEEP_DAYS * 86_400_000L }.map { if (it.state != OutboxRules.State.FAILED.id) it.copy(state = OutboxRules.State.FAILED.id, error = it.error ?: tr("the app closed before it went out.")) else it }
 
     /** The items still waiting after the task's chat came in: the ones whose copy it shows leave (OutboxRules.stillKept;
-     *  only that task's, in the order they were sent). Pure, tested. */
+     *  only that task's, in the order they were sent), the others of the task keep which copies those were. Pure, tested. */
     fun settled(list: List<Item>, taskId: String, events: List<ChatEvent>): List<Item> {
         val mine = list.filter { it.taskId == taskId }
         if (mine.isEmpty()) return list
-        val left = OutboxRules.stillKept(mine.map { it.msg }, events.map { OutboxRules.Event(it.kind, it.by, it.text, it.at, it.person) }).map { mine[it].id }.toSet()
-        return list.filter { it.taskId != taskId || it.id in left }
+        val (kept, used) = OutboxRules.stillKept(mine.map { it.msg }, events.map { OutboxRules.Event(it.kind, it.by, it.text, it.at, it.person, it.id) })
+        if (kept.size == mine.size) return list
+        val left = kept.map { mine[it].id }.toSet()
+        return list.filter { it.taskId != taskId || it.id in left }.map { if (it.taskId == taskId) it.copy(used = it.used + used) else it }
     }
 
     /** A try of a kept message ran on the connection that came back at `backAt`: an automatic one, or it became "Not
@@ -112,7 +117,10 @@ object TextOutbox {
         val now = items.value
         val next = settled(now, taskId, events)
         if (next.size == now.size) return
-        update { cur -> cur.filter { c -> c.taskId != taskId || next.any { it.id == c.id } || now.none { it.id == c.id } } }
+        update { cur ->
+            cur.filter { c -> c.taskId != taskId || next.any { it.id == c.id } || now.none { it.id == c.id } }
+                .map { c -> next.find { it.id == c.id }?.let { c.copy(used = it.used) } ?: c }
+        }
         // One whose copy came did go through (only its answer was lost): older ones wait for Retry, as after an answer.
         now.filter { c -> next.none { it.id == c.id } }.maxOfOrNull { it.at }?.let { Outboxes.wentThrough(taskId, it) }
     }

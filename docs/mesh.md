@@ -182,7 +182,8 @@ Android `OutboxRules.kt`; all three run every case):
   back as "Not sent" in its chat.
 - **Never twice.** Before it goes out again, the task's chat is loaded after the connection came back, and a copy
   settles it: a message of mine (the same `person` in a team task) with the same text, newer than the newest event the
-  chat had when it was sent (`after`, the service's clock); each copy settles one message, oldest first. The request
+  chat had when it was sent (`after`, the service's clock); each copy settles one message, oldest first, and the ones
+  left keep its id (`used`), so the same copy read again (a reload, the next load) settles no second one. The request
   goes with its own key, so within the service's 15 minutes (rule 3) a send that did arrive is answered from the
   service's memory and not run again; after that the copy in the chat is what keeps it from running twice. So it goes
   by itself only when the loaded part of the chat reaches back to when it was sent (`reachesBack`: the loaded run starts

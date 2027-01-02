@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { patches, pendingAdded, reminderRestore, renameTitle, withLocal } from "./optimistic.ts";
-import type { PendingMsg } from "./unsent.ts";
+import { settle, type PendingMsg } from "./unsent.ts";
 
 test("pendingAdded holds optimistic tasks until the server lists them (#1366)", () => {
   const pending = pendingAdded([{ id: "new1" }, { id: "new2" }], [{ id: "existing" }]);
@@ -74,6 +74,11 @@ test("the outbox keeps a message whose request went out without an answer, and b
   assert.deepEqual(back.map((m) => [m.key, m.state, m.after, m.seen.size, m.ev.local]), [["k-a", "failed", 40, 0, true], ["k-b", "failed", 40, 0, true]]);
   // Each gets its own id: a new message of the reloaded page is local-1 again, as an old one was.
   assert.deepEqual(back.map((m) => m.ev.id), ["local-kept-k-a", "local-kept-k-b"]);
+  // Only one of the two "hi" arrived: it settles the first, and after another reload not the second one too.
+  const arrived = [{ id: "e2", at: 50, kind: "user" as const, text: "hi", by: "person" as const, mode: "continue" as const }];
+  const left = settle(back, arrived, 100, null, true) as typeof back;
+  const reloaded = restoreOutbox(outboxOf({ t1: { msgs: left, patches: {} } })).t1.msgs;
+  assert.deepEqual(settle(reloaded, arrived, 200, null, true).map((m) => m.ev.id), ["local-kept-k-b"]);
 });
 
 test("reminderRestore keeps the chat's current state and starts no turn", () => {
