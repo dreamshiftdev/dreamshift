@@ -916,6 +916,8 @@ export function useWaveSync(on: boolean) {
   }, [on]);
 }
 
+const WORKING_DOTS = [5, 12, 19] as const;
+
 /** The symbol of a status mark (StatusMark in web/ui/parts.tsx): one outline set, Lucide's shapes (ISC licence) in a
  *  circle where there is one, at the icons' one line weight. Only the checkbox of a to-do fills; no mark here does. */
 export function statusShape(state: StatusState): ReactNode {
@@ -923,7 +925,7 @@ export function statusShape(state: StatusState): ReactNode {
   switch (state) {
     case 'question': return <>{c}<path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" /><path d="M12 17h.01" /></>;
     // Working: three dots that wave (CSS .rm-w* in web/css/status-mark.css).
-    case 'working': return <><circle className="rm-w1" cx="5" cy="12" r="1.7" fill="currentColor" stroke="none" /><circle className="rm-w2" cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" /><circle className="rm-w3" cx="19" cy="12" r="1.7" fill="currentColor" stroke="none" /></>;
+    case 'working': return <>{WORKING_DOTS.map((cx, i) => <circle key={cx} className={`rm-w${i + 1}`} cx={cx} cy="12" r="1.7" fill="currentColor" stroke="none" />)}</>;
     case 'done': case 'ok': return <>{c}<path d="m8.5 12 2.5 2.5 4.5-5" /></>;
     case 'error': return <>{c}<path d="M12 7.5v5M12 16.5h.01" /></>;
     case 'limit': return <><path d="m12 14 4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" /></>;
@@ -945,6 +947,18 @@ export function statusShape(state: StatusState): ReactNode {
 /** A status mark's drawing at one of its two sizes (16 in dense rows, 20 in big ones). */
 export function StatusGlyph({ state, size = 16 }: { state: StatusState; size?: StatusMarkSize }) {
   useWaveSync(state === 'working');
+  // Working: one small SVG per dot so each dot moves on its own compositor layer instead of laying out the SVG every frame.
+  if (state === 'working') {
+    return (
+      <span className="rm-dots" aria-hidden="true">
+        {WORKING_DOTS.map((cx, i) => (
+          <svg key={cx} className={`rm-w${i + 1}`} viewBox="0 0 24 24" fill="currentColor">
+            <circle cx={cx} cy="12" r="1.7" />
+          </svg>
+        ))}
+      </span>
+    );
+  }
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={size >= 20 ? 2.15 : 1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {statusShape(state)}

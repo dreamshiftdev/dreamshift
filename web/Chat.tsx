@@ -323,8 +323,8 @@ function UserMsg({ text, author, label, voice, onVoiceRetry, onVoiceCancel, chil
       )}
       {voice?.state === "pending" && (
         <div className="voice-skel" aria-hidden="true">
-          <i style={{ width: `${Math.min(92, 40 + voice.seconds * 4)}%` }} />
-          {voice.seconds > 6 && <i style={{ width: `${Math.min(70, 25 + voice.seconds * 2)}%` }} />}
+          <i className="td-shimmer" style={{ width: `${Math.min(92, 40 + voice.seconds * 4)}%` }} />
+          {voice.seconds > 6 && <i className="td-shimmer" style={{ width: `${Math.min(70, 25 + voice.seconds * 2)}%` }} />}
         </div>
       )}
       {listed.length > 0 && <PickedList picks={listed} />}

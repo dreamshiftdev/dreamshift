@@ -2,6 +2,7 @@
 // Pure functions (no Electron), tested in connect.test.cjs. Texts in the person's language (i18n.cjs).
 const { t: L, esc, getLang } = require('./i18n.cjs');
 const { isLoopbackUrl } = require('./thismachine.cjs');
+const { shimmerCss } = require('./shimmer.cjs');
 
 /** The address the offline page navigates to when the person clicks Retry; main.cjs catches it. */
 const RETRY_URL = 'taskdesk-retry://now';
@@ -203,8 +204,7 @@ function offlinePage(state) {
   p { margin:0; color:var(--muted) }
   .next { margin-top:18px; font-size:12.5px; color:var(--muted); min-height:19px; font-variant-numeric:tabular-nums }
   /* Waiting text shimmers in pace with the icon's 3.2 s wave pulse (docs/ui.md, "Loading and motion"): no spinner. */
-  .shim { -webkit-text-fill-color:transparent; background:linear-gradient(90deg, currentColor 0%, currentColor 28%, color-mix(in srgb, currentColor 48%, transparent) 50%, currentColor 72%, currentColor 100%); background-size:250% 100%; -webkit-background-clip:text; background-clip:text; animation:shim 3.2s ease-in-out infinite }
-  @keyframes shim { from { background-position:120% 0 } to { background-position:-60% 0 } }
+  ${shimmerCss({ duration: '3.2s', easing: 'ease-in-out' })}
   button { -webkit-app-region:no-drag; margin-top:14px; font:inherit; font-weight:550; padding:7px 18px; border-radius:8px; border:0; background:var(--btn); color:var(--btnink); cursor:pointer }
   button:hover { opacity:.88 } button:active { transform:scale(.98) }
   button kbd { font:11px ui-monospace,Menlo,monospace; opacity:.6; margin-left:8px }
@@ -222,7 +222,7 @@ function offlinePage(state) {
   body[data-kind=noservice] #r, body[data-kind=noservice] .next, body[data-kind=removed] #r, body[data-kind=removed] .next, body[data-kind=joining] #r { display:none }
   body[data-kind=connecting] .next, body[data-kind=connecting] form,
   body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { display:none }
-  @media (prefers-reduced-motion: reduce) { .eclipse .pl, .eclipse .lt, .eclipse .rm, .eclipse .glow, .shim { animation:none !important } .eclipse .pl { transform:none } .eclipse .lt, .eclipse .rm, .eclipse .glow { opacity:1 } .eclipse .wave { display:none } .shim { -webkit-text-fill-color:currentColor; background:none } }
+  @media (prefers-reduced-motion: reduce) { .eclipse .pl, .eclipse .lt, .eclipse .rm, .eclipse .glow { animation:none !important } .eclipse .pl { transform:none } .eclipse .lt, .eclipse .rm, .eclipse .glow { opacity:1 } .eclipse .wave { display:none } }
 </style></head><body>
 <div class="drag"></div>
 <div class="card" role="status" aria-live="polite">

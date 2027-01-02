@@ -6,8 +6,8 @@
 
 /* Rows: one line of about 32 px: unread dot · logo · sender · subject + grey snippet · date (or the actions). */
 .ib-row { position: relative; display: grid; grid-template-columns: 6px 15px minmax(100px, 190px) minmax(0, 1fr) 84px; gap: 10px; align-items: center; height: 32px; margin: 0 8px; padding: 0 10px 0 12px; border-radius: var(--radius-xs); cursor: pointer; font-size: var(--fs-sm); }
-.ib-row:hover { background: var(--surface-hover); }
-.ib-row.sel { background: color-mix(in srgb, var(--info) 10%, transparent); }
+.ib-row:hover { background: var(--surface-hover); --td-shimmer-veil: var(--surface-hover); }
+.ib-row.sel { background: color-mix(in srgb, var(--info) 10%, transparent); --td-shimmer-veil: color-mix(in srgb, var(--info) 10%, var(--surface)); }
 .ib-row.sel::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: var(--radius-2xs) 0 0 var(--radius-2xs); background: var(--info); }
 .ib-udot { visibility: hidden; }
 .ib-row.unread .ib-udot { visibility: visible; }

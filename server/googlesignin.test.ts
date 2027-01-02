@@ -182,6 +182,7 @@ test('the route: status only with the ticket, the page escapes the address', asy
   G.googleRoute(alice, bad as never, new URL('https://td.example/oauth/google/%E0%A4%A/status?t=nope'));
   assert.equal(bad.status, 403, 'malformed percent encoding returns 403 instead of throwing URIError');
   assert.doesNotMatch(G.waitPage('<b>@x', '/s'), /<b>@x/);
+  assert.doesNotMatch(G.waitPage('a@b', '/s'), /background-position/);
 });
 
 test('job: browser or drive rejection aborts login without unhandledRejection', async () => {

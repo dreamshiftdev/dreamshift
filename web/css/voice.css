@@ -83,7 +83,7 @@
 
 /* Dictation (Voice.tsx VoiceBar, DictationState): one pill next to the send button. Recording: × · red dot · time ·
    waveform · ✓ (as tall as the send button); then "Transcribing…" with × until the text is in the box. */
-.voice-pill { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 34px; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--surface-strong) 50%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.voice-pill { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 34px; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--surface-strong) 50%, transparent); --td-shimmer-veil: color-mix(in srgb, var(--surface-strong) 50%, var(--surface)); box-shadow: inset 0 0 0 1px var(--line); }
 .voice-pill:not(.voice-error):not(.voice-bar) { flex: none; }
 .voice-pill > .icon-btn { border-radius: 50%; color: var(--ink-muted); flex: none; }
 .voice-pill-text { font-size: var(--fs-sm); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 10px; }

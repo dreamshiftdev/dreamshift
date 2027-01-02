@@ -302,8 +302,9 @@ main { max-width: 32rem; overflow-wrap: anywhere; line-height: 1.5 }
 h1 { font-size: 1.15rem; font-weight: 600; margin: 0 }
 p { color: #716961; margin: 10px 0 0 }
 @media (prefers-reduced-motion: no-preference) {
-  h1[aria-busy=true] { background: linear-gradient(90deg, #3d3833 35%, #9a9187 50%, #3d3833 65%); background-size: 250% 100%; background-clip: text; color: transparent; animation: td-shimmer 1.6s linear infinite }
-  @keyframes td-shimmer { from { background-position: 100% 0 } to { background-position: -100% 0 } }
+  h1[aria-busy=true] { position: relative; overflow: clip }
+  h1[aria-busy=true]::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent 25%, rgba(250, 250, 248, 0.55) 50%, transparent 75%); animation: td-shimmer 1.6s linear infinite }
+  @keyframes td-shimmer { from { transform: translateX(-100%) } to { transform: translateX(100%) } }
 }
 </style>
 <main aria-live="polite"><h1 aria-busy="true">Signing in ${esc(email)}…</h1><p id="s">Dreamshift is waiting for Google. This can take a few minutes.</p></main>

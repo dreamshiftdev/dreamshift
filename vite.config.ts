@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
@@ -6,6 +7,27 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { writeFileAtomic } from './kit/lib/writeatomic.cjs';
+
+const require = createRequire(import.meta.url);
+const { shimmerCss } = require('./electron/shimmer.cjs') as {
+  shimmerCss: (opts?: { selector?: string; veil?: string; duration?: string; easing?: string; block?: boolean }) => string;
+};
+
+// Share the transform-veil shimmer CSS with the desktop app's standalone pages (electron/shimmer.cjs).
+function bootShimmer(): Plugin {
+  return {
+    name: 'taskdesk-boot-shimmer',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html) {
+        return html.replace(
+          '/* __SHIMMER_CSS__ */',
+          shimmerCss({ selector: '.boot i', veil: 'var(--boot-veil)', duration: '1.4s', block: true }),
+        );
+      },
+    },
+  };
+}
 
 // Compress once per build, off the request path. Keep the originals for file: loads and older clients.
 function compressedAssets(): Plugin {
@@ -31,7 +53,7 @@ function compressedAssets(): Plugin {
 
 export default defineConfig({
   root: 'web',
-  plugins: [react(), tailwindcss(), compressedAssets()],
+  plugins: [react(), tailwindcss(), bootShimmer(), compressedAssets()],
   build: {
     outDir: '../dist',
     emptyOutDir: true,

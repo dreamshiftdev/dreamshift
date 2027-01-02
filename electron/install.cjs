@@ -5,6 +5,7 @@
 // Applications by hand never sees it. Pure parts here (no Electron), tested in install.test.cjs; main.cjs runs them.
 
 const { t: L, esc, getLang } = require('./i18n.cjs');
+const { shimmerCss } = require('./shimmer.cjs');
 
 /** The page navigates here when the person presses Install and open (or ↵); main.cjs catches it. */
 const INSTALL_URL = 'taskdesk-install://now';
@@ -138,10 +139,9 @@ function installPage(state) {
   .later:hover { color:var(--ink); opacity:1 }
   .later kbd { font-size:10.5px }
   /* Waiting text shimmers, as everywhere in Dreamshift (docs/ui.md, "Loading and motion"): no spinner. */
-  .shim { -webkit-text-fill-color:transparent; background:linear-gradient(90deg, currentColor 0%, currentColor 35%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 65%, currentColor 100%); background-size:250% 100%; -webkit-background-clip:text; background-clip:text; animation:shim 1.6s linear infinite }
-  @keyframes shim { from { background-position:100% 0 } to { background-position:-100% 0 } }
+  ${shimmerCss()}
   .busy { margin-top:20px; font-size:12.5px; color:var(--muted) }
-  @media (prefers-reduced-motion: reduce) { .ring, .shim { animation:none !important } .shim { -webkit-text-fill-color:currentColor; background:none } }
+  @media (prefers-reduced-motion: reduce) { .ring { animation:none !important } }
 </style></head><body>
 <div class="card" role="dialog" aria-labelledby="t" aria-describedby="b">
   <div class="orb" aria-hidden="true"><div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="dot"></div></div>

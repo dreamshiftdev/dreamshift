@@ -152,8 +152,8 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .msg-user.voice.pending .voice-still .vbar:nth-child(3n + 1) { animation-delay: 0.3s; }
 @keyframes voice-wave { 50% { opacity: 0.35; } }
 .voice-skel { display: grid; gap: 7px; padding: 4px 0 3px; }
-.voice-skel i { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, color-mix(in srgb, var(--ink) 9%, transparent) 0%, color-mix(in srgb, var(--ink) 18%, transparent) 50%, color-mix(in srgb, var(--ink) 9%, transparent) 100%); background-size: 200% 100%; animation: voice-shimmer 1.4s linear infinite; }
-@keyframes voice-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+/* 10% ink over the 9% ink base composites to ~18% ink at the peak, matching the pre-veil sweep in both themes. */
+.voice-skel i { display: block; height: 9px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 9%, transparent); --td-shimmer-peak: color-mix(in srgb, var(--ink) 10%, transparent); }
 .msg-user.voice.done .md { animation: td-enter var(--dur-slow) var(--ease) both; }
 .msg-user.voice.empty .voice-head, .msg-user.voice.failed .voice-head { margin-bottom: 1px; }
 .msg-agent.streaming > :last-child::after { content: ""; display: inline-block; width: 7px; height: 14px; margin-left: 2px; vertical-align: -2px; background: var(--ink-muted); animation: pulse 1s ease-in-out infinite; }

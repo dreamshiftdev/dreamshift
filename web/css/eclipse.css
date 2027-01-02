@@ -71,4 +71,4 @@
 .tour-connecting { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); margin: var(--space-6) 0; }
 .tour-connecting .eclipse { margin-bottom: calc(var(--ec-size) * 0.85); }
 .tour-connecting .tour-note { margin: 0; }
-.tour-connecting .td-shimmer-text { animation-duration: 3.2s; animation-timing-function: ease-in-out; }
+.tour-connecting .td-shimmer-text::after { animation-duration: 3.2s; animation-timing-function: ease-in-out; }

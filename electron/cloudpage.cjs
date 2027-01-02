@@ -5,6 +5,7 @@
 'use strict';
 
 const { t: L, esc, getLang } = require('./i18n.cjs');
+const { shimmerCss } = require('./shimmer.cjs');
 
 /** The actions the page navigates to (main.cjs will-navigate). */
 const ACTION_URL = 'taskdesk-cloud://';
@@ -109,8 +110,7 @@ function cloudPage(state) {
   p { margin:0; color:var(--muted) }
   .err { margin-top:12px; color:var(--bad); font-size:13px }
   /* While a step runs its words shimmer, as everywhere in Dreamshift (docs/ui.md, "Loading and motion"): no spinner. */
-  .shim { -webkit-text-fill-color:transparent; background:linear-gradient(90deg, currentColor 0%, currentColor 35%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 65%, currentColor 100%); background-size:250% 100%; -webkit-background-clip:text; background-clip:text; animation:shim 1.6s linear infinite }
-  @keyframes shim { from { background-position:100% 0 } to { background-position:-100% 0 } }
+  ${shimmerCss()}
   .btns { margin-top:16px; display:flex; flex-direction:column; align-items:center; gap:8px }
   button { -webkit-app-region:no-drag; font:inherit; font-weight:550; padding:7px 18px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--ink); cursor:pointer }
   button.primary { border:0; background:var(--btn); color:var(--btnink) }
@@ -118,7 +118,6 @@ function cloudPage(state) {
   button kbd { font:11px ui-monospace,Menlo,monospace; opacity:.6; margin-left:8px }
   .who { margin-top:22px; font-size:12px; color:var(--muted) }
   .who button { padding:2px 8px; font-size:12px; font-weight:500; margin-left:6px }
-  @media (prefers-reduced-motion: reduce) { .shim { animation:none; -webkit-text-fill-color:currentColor; background:none } }
 </style></head><body>
 <div class="drag"></div>
 <div class="card" role="status" aria-live="polite">
