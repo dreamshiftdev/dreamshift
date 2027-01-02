@@ -159,6 +159,32 @@ test('ask_user: the same question again while its card is open keeps that card (
   assert.equal(card(t.id, first.id).closed, 'Replaced by a newer card.');
 });
 
+test('ask_user: the same question with another command, field, link or page replaces the open card', async () => {
+  const t = newTask();
+  const { tool } = tools(t.id);
+  const q = { question: 'Sign in to Fly.io, then pick the region to deploy to', options: [{ label: 'Frankfurt (fra)' }, { label: 'Ashburn (iad)' }] };
+  // The fix of a failed command has the same question and options, but a new command: it replaces the open card.
+  await tool('ask_user').handler({ ...q, commands: [{ label: 'Sign in to Fly.io', command: 'fly auth login' }] });
+  const first = openAsks(t.id)[0];
+  const fixed = { ...q, commands: [{ label: 'Sign in to Fly.io', command: '~/.fly/bin/flyctl auth login' }] };
+  assert.doesNotMatch((await tool('ask_user').handler(fixed)).content[0].text, /already shown/);
+  assert.equal(card(t.id, first.id).closed, 'Replaced by a newer card.');
+  assert.deepEqual(openAsks(t.id).map((a) => a.commands[0].command), ['~/.fly/bin/flyctl auth login']);
+  // The same card again is still kept as it is.
+  assert.match((await tool('ask_user').handler(fixed)).content[0].text, /already shown/);
+  // A changed form field, link or page is a new card too.
+  for (const extra of [
+    { fields: [{ label: 'Region code' }] },
+    { links: [{ label: 'Fly dashboard', url: 'https://fly.io/dashboard' }] },
+    { more: [{ question: 'Which organisation?', options: [{ label: 'Personal' }] }] },
+  ]) {
+    const before = openAsks(t.id)[0];
+    assert.doesNotMatch((await tool('ask_user').handler({ ...q, ...extra })).content[0].text, /already shown/, JSON.stringify(extra));
+    assert.equal(card(t.id, before.id).closed, 'Replaced by a newer card.');
+    assert.match((await tool('ask_user').handler({ ...q, ...extra })).content[0].text, /already shown/, 'the same card again stays');
+  }
+});
+
 test('hasOpenCard: an open proposal card counts (until answered or rewound), so the card nudge never asks for a duplicate (#5194)', () => {
   const task = newTask();
   assert.equal(store.hasOpenCard(task.id), false);
