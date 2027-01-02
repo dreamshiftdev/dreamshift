@@ -63,7 +63,7 @@ object Md {
     fun copyLine(src: String): CopyLine? {
         val m = COPY.find(src.trim()) ?: return null
         val code = m.groupValues[1]
-        if (code.isBlank()) return null
+        if (code.isBlank() || dev.taskdesk.mobile.ChatPath.of(code) != null) return null
         return CopyLine(code, m.groupValues[2].trim())
     }
 

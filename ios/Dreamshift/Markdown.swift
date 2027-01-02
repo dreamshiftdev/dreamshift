@@ -322,7 +322,7 @@ struct CopyLine: Equatable {
         let ns = s as NSString
         guard let m = rule.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return nil }
         let code = ns.substring(with: m.range(at: 1))
-        guard !code.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        guard !code.trimmingCharacters(in: .whitespaces).isEmpty, ChatPath.of(code) == nil else { return nil }
         let note = m.range(at: 2).location == NSNotFound ? "" : ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
         return CopyLine(code: code, note: note)
     }

@@ -10,6 +10,8 @@
     { "name": "only spaces in the code", "src": "`   `", "code": null },
     { "name": "no code", "src": "A photo (and a short voice message)", "code": null },
     { "name": "two lines", "src": "`a`\n`b`", "code": null },
-    { "name": "double backticks are not a copy line", "src": "``a`b``", "code": null }
+    { "name": "double backticks are not a copy line", "src": "``a`b``", "code": null },
+    { "name": "a file path opens as a chat path instead", "src": "`/home/user/site/index.html`", "code": null },
+    { "name": "a home file path with a note opens as a chat path", "src": "`~/notes/plan.md` (final draft)", "code": null }
   ]
 }
