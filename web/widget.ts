@@ -7,9 +7,9 @@
 // WIDGET_MAX_H; a whole page (`<!doctype html>`/`<html>`, e.g. design options with tabs) shows at the full width of
 // the chat in a fixed shape (16:9, or `aspect` / `<meta name="taskdesk-embed-aspect" content="4:3">`) and scrolls inside.
 
+import { titleSlug } from './exportmd.ts';
 import { pinBox, pinValue } from './pin.ts';
 import { clip } from '../shared/text/clip.ts';
-import { asciiFold } from '../kit/lib/letters.mjs';
 
 export const WIDGET_MAX_H = 640;
 
@@ -113,10 +113,9 @@ export function commentsText(title: string, comments: WidgetComment[]): string {
   return [`Comments on "${title}":`, ...done.map((c) => `${c.n}. ${c.label}: ${c.text.trim()}`)].join('\n');
 }
 
-/** A file name for the download: the title in lowercase words, folded like every name → slug rule (asciiFold). */
+/** A file name for the download: the title in lowercase words, like a chat export's. */
 export function fileName(title: string): string {
-  const s = asciiFold(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
-  return `${s || 'visual'}.html`;
+  return `${titleSlug(title) || 'visual'}.html`;
 }
 
 export type WidgetVersion = { id: string; at: number; html: string; aspect?: string };
