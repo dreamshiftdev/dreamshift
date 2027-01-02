@@ -5,11 +5,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import nodeOs from 'node:os';
 import nodePath from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { audit, listenerName, parseSs, parseUfw, statusOf, updatesOn } from './server/secure.mjs';
 import { parseSecurity } from '../server/serversecurity.ts';
 
 // The bash cases run the Linux scripts for real: skipped on Windows (CI and the servers are Linux and macOS).
 const noBash = process.platform === 'win32' ? 'the server scripts run only on Linux' : false;
+const EXECUTABLE_MODE = 0o755;
 
 const SS = `tcp   LISTEN 0      4096         0.0.0.0:22         0.0.0.0:*    users:(("sshd",pid=812,fd=3))
 tcp   LISTEN 0      4096            [::]:22            [::]:*    users:(("sshd",pid=812,fd=4))
@@ -225,6 +227,20 @@ function scriptsCopy(prefix) {
   return dir;
 }
 
+/**
+ * The source of one shell function in a script, from `name() {` to its closing `}`.
+ * @param {string} scriptSource
+ * @param {string} functionName
+ * @returns {string}
+ */
+function shellFunction(scriptSource, functionName) {
+  const multiLineFunction = `^${functionName}\\(\\) \\{[\\s\\S]*?^\\}$`;
+  const oneLineFunction = `^${functionName}\\(\\) \\{.*\\}$`;
+  const match = new RegExp(`${multiLineFunction}|${oneLineFunction}`, 'm').exec(scriptSource);
+  assert.ok(match, `${functionName}() not found`);
+  return match[0];
+}
+
 // Without any SSH key harden.sh leaves passwords on (Dreamshift network). The real secure.sh and secure.mjs in a temp
 // folder; harden.sh and the system's commands are stand-ins.
 test('secure.sh apply: with SSH passwords still on, the app is not told "keys only"', { skip: noBash }, async () => {
@@ -341,6 +357,15 @@ test('secure.sh --from-request: the person-only words only where the agents cann
     const hand = run('undo', { byHand: true });
     assert.equal(hand.code, 0);
     assert.match(hand.harden, /--undo-lockdown/);
+
+    // A failed manual undo must leave the automatic recovery attempt armed.
+    fs.writeFileSync(path.join(dir, 'harden.sh'), '#!/bin/sh\nexit 1\n');
+    const revertAt = Date.now() + 60_000;
+    fs.writeFileSync(path.join(dir, 'revert-at'), String(revertAt));
+    const failedUndo = run('undo', { byHand: true });
+    assert.equal(failedUndo.code, 1);
+    assert.equal(failedUndo.st.state, 'failed');
+    assert.equal(failedUndo.st.revertAt, revertAt);
   } finally {
     fs.rmSync(nodePath.resolve(dir, '..', '..'), { recursive: true, force: true });
   }
@@ -360,12 +385,7 @@ test('harden.sh ssh_already_locked_down: keeps public 22/tcp closed only when uf
   const { execFileSync } = await import('node:child_process');
   const fsMod = await import('node:fs');
   const harden = fsMod.readFileSync(new URL('./server/harden.sh', import.meta.url), 'utf8');
-  const fn = (src, name) => {
-    const m = new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}$|^${name}\\(\\) \\{.*\\}$`, 'm').exec(src);
-    assert.ok(m, name);
-    return m[0];
-  };
-  const extracted = fn(harden, 'ssh_already_locked_down');
+  const extracted = shellFunction(harden, 'ssh_already_locked_down');
   const check = ({ ufwOut, pubIf = 'ens3', sshd = true, keys = true, meshReady = false }) => {
     const script = [
       'have() { return 0; }',
@@ -422,3 +442,309 @@ test('the server\'s own Dreamshift network node is named so, not "tailscaled" al
   assert.equal(row.what, 'Dreamshift network (tailscaled)');
 });
 
+test('harden.sh skips unsupported ufw on apply but requires it to change SSH access', { skip: noBash }, async () => {
+  const { spawnSync } = await import('node:child_process');
+
+  const hardenSource = fs.readFileSync(new URL('./server/harden.sh', import.meta.url), 'utf8');
+  const libPath = fileURLToPath(new URL('./server/lib.sh', import.meta.url));
+
+  const firewallStart = hardenSource.indexOf('# ---- ufw');
+  const applyStart = hardenSource.indexOf('# ---- apply');
+  assert.ok(firewallStart > 0);
+  assert.ok(applyStart > firewallStart);
+  const firewallAndSshCommands = hardenSource.substring(firewallStart, applyStart);
+
+  /**
+   * @param {{ mode?: 'apply' | 'lockdown' | 'undo', kernelSupportsUfw: boolean, firewallEnabled?: boolean, failingStep?: 'logging low' | '--force enable' | 'fail2ban' }} options
+   * @returns {{ status: number | null, output: string, ufwCalls: string[], locked: boolean }}
+   */
+  function runFirewall({ mode = 'apply', kernelSupportsUfw, firewallEnabled = true, failingStep }) {
+    const fakeBinDir = fs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'td-ufw-kernel-'));
+    const ufwCallsLog = nodePath.join(fakeBinDir, 'ufw-calls.log');
+    const lockedFile = nodePath.join(fakeBinDir, 'locked-down');
+
+    try {
+      fs.writeFileSync(nodePath.join(fakeBinDir, 'ufw'), `#!/bin/sh\necho "$*" >> '${ufwCallsLog}'\n[ "$*" != '${failingStep}' ]\n`, { mode: EXECUTABLE_MODE });
+      const iptablesExitCode = kernelSupportsUfw ? 0 : 1;
+      fs.writeFileSync(nodePath.join(fakeBinDir, 'iptables'), `#!/bin/sh\nexit ${iptablesExitCode}\n`, { mode: EXECUTABLE_MODE });
+      fs.writeFileSync(nodePath.join(fakeBinDir, 'fail2ban-server'), '#!/bin/sh\n', { mode: EXECUTABLE_MODE });
+
+      if (mode === 'undo') fs.writeFileSync(lockedFile, '');
+
+      // A working private SSH way in, so lockdown and undo get as far as the firewall.
+      const script = [
+        'set -euo pipefail',
+        '. "$1"',
+        'STATE="$PWD"',
+        'LOCKED="$STATE/locked-down"',
+        shellFunction(hardenSource, 'locked_down'),
+        'mesh_up() { return 1; }',
+        'mesh_way_in() { return 0; }',
+        'mesh_node_ip4() { echo 100.64.0.2; }',
+        'mesh_ssh_served() { return 0; }',
+        'sshd_listening() { return 0; }',
+        'has_ssh_keys() { return 0; }',
+        'write_file() { return 1; }', // fail2ban's jail, the step after ufw
+        firewallAndSshCommands,
+        'firewall',
+      ].join('\n');
+
+      const result = spawnSync('bash', ['--norc', '-c', script, 'harden.sh', libPath], {
+        cwd: fakeBinDir,
+        env: {
+          PATH: `${fakeBinDir}:/usr/bin:/bin`,
+          MODE: mode,
+          FIREWALL: firewallEnabled ? '1' : '0',
+          FAIL2BAN: failingStep === 'fail2ban' ? '1' : '0',
+          SKIP_SYSTEMD: '1',
+        },
+        encoding: 'utf8',
+      });
+
+      let ufwCalls = [];
+      if (fs.existsSync(ufwCallsLog)) {
+        ufwCalls = fs.readFileSync(ufwCallsLog, 'utf8').trim().split('\n');
+      }
+
+      return {
+        status: result.status,
+        output: result.stdout + result.stderr,
+        ufwCalls,
+        locked: fs.existsSync(lockedFile),
+      };
+    } finally {
+      fs.rmSync(fakeBinDir, { recursive: true, force: true });
+    }
+  }
+
+  const unsupportedKernel = runFirewall({ kernelSupportsUfw: false });
+  const supportedKernel = runFirewall({ kernelSupportsUfw: true });
+
+  assert.equal(unsupportedKernel.status, 0, unsupportedKernel.output);
+  assert.deepEqual(unsupportedKernel.ufwCalls, []);
+  assert.match(unsupportedKernel.output, /firewall skipped/);
+
+  assert.equal(supportedKernel.status, 0, supportedKernel.output);
+  assert.ok(supportedKernel.ufwCalls.includes('--force enable'));
+
+  const skippedFirewalls = [
+    { kernelSupportsUfw: false },
+    { kernelSupportsUfw: true, firewallEnabled: false },
+  ];
+  for (const options of skippedFirewalls) {
+    for (const mode of /** @type {const} */ (['lockdown', 'undo'])) {
+      const refused = runFirewall({ mode, ...options });
+      const wasLocked = mode === 'undo';
+
+      assert.equal(refused.status, 1, refused.output);
+      assert.match(refused.output, /Cannot change public SSH access/);
+      assert.equal(refused.locked, wasLocked);
+      assert.deepEqual(refused.ufwCalls, []);
+    }
+  }
+
+  const lockdown = runFirewall({ mode: 'lockdown', kernelSupportsUfw: true });
+  assert.equal(lockdown.status, 0, lockdown.output);
+  assert.equal(lockdown.locked, true);
+  assert.ok(lockdown.ufwCalls.includes('delete allow 22/tcp'));
+
+  const undo = runFirewall({ mode: 'undo', kernelSupportsUfw: true });
+  assert.equal(undo.status, 0, undo.output);
+  assert.equal(undo.locked, false);
+  assert.ok(undo.ufwCalls.some((command) => command.startsWith('allow 22/tcp ')));
+
+  const failures = /** @type {const} */ ([
+    { mode: 'lockdown', failingStep: 'logging low', status: 0, locked: true },
+    { mode: 'undo', failingStep: 'logging low', status: 0, locked: false },
+    { mode: 'lockdown', failingStep: '--force enable', status: 1, locked: false },
+    { mode: 'undo', failingStep: '--force enable', status: 1, locked: true },
+    { mode: 'undo', failingStep: 'fail2ban', status: 1, locked: false },
+  ]);
+  for (const { mode, failingStep, status, locked } of failures) {
+    const failed = runFirewall({ mode, kernelSupportsUfw: true, failingStep });
+    assert.equal(failed.status, status, `${mode} ${failingStep}: ${failed.output}`);
+    assert.ok(failed.ufwCalls.some((command) => command.includes('allow 22/tcp')), `${mode} ${failingStep}`);
+    assert.equal(failed.locked, locked, `${mode} ${failingStep}`);
+  }
+});
+
+test('harden.sh ufw_supported: tries only the kernel features ufw\'s rules need', { skip: noBash }, async () => {
+  const { spawnSync } = await import('node:child_process');
+
+  const hardenSource = fs.readFileSync(new URL('./server/harden.sh', import.meta.url), 'utf8');
+  const libPath = fileURLToPath(new URL('./server/lib.sh', import.meta.url));
+  const ufwSection = hardenSource.slice(hardenSource.indexOf('# ---- ufw'), hardenSource.indexOf('# ---- lockdown'));
+
+  /**
+   * Runs the real ufw_supported. The fake iptables and ip6tables keep the probe chain as a file; `missingIn` refuses rules that use `missing`.
+   * @param {{ missing?: string, missingIn?: string, ipv6Setting?: 'yes' | 'no', kernelHasIpv6?: boolean, ip6tablesWorks?: boolean, rulesLoaded?: boolean, leftoverChain?: boolean, dryRun?: boolean }} options
+   * @returns {{ supported: boolean, calls: string[], probedCommands: string[], chainLeft: boolean }}
+   */
+  function probe({ missing = 'nothing', missingIn = '*', ipv6Setting = 'yes', kernelHasIpv6 = true, ip6tablesWorks = true, rulesLoaded = false, leftoverChain = false, dryRun = false }) {
+    const fakeBinDir = fs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'td-ufw-probe-'));
+    const callsLog = nodePath.join(fakeBinDir, 'calls.log');
+    const ufwDefaults = nodePath.join(fakeBinDir, 'ufw-defaults');
+    const procIpv6 = nodePath.join(fakeBinDir, 'proc-ipv6');
+    const commandNames = ['iptables', 'ip6tables'];
+    const chainFiles = commandNames.map((commandName) => nodePath.join(fakeBinDir, `${commandName}.chain`));
+
+    const fakeCommand = [
+      '#!/bin/sh',
+      `echo "\${0##*/} $*" >> '${callsLog}'`,
+      `case "$0" in */ip6tables) ${ip6tablesWorks} || exit 3 ;; esac`,
+      'case "$2" in',
+      `  -C) ${rulesLoaded} ;;`,
+      '  -N) [ ! -e "$0.chain" ] && touch "$0.chain" ;;',
+      '  -X) rm "$0.chain" ;;',
+      `  -A) case "\${0##*/} $* " in ${missingIn}" "*" ${missing} "*) exit 1 ;; esac ;;`,
+      'esac',
+    ].join('\n');
+
+    try {
+      fs.writeFileSync(callsLog, '');
+      fs.writeFileSync(ufwDefaults, `IPV6=${ipv6Setting}\n`);
+      if (kernelHasIpv6) fs.mkdirSync(procIpv6);
+      for (const commandName of commandNames) {
+        fs.writeFileSync(nodePath.join(fakeBinDir, commandName), fakeCommand, { mode: EXECUTABLE_MODE });
+      }
+      if (leftoverChain) {
+        for (const chainFile of chainFiles) fs.writeFileSync(chainFile, '');
+      }
+
+      const script = [
+        'set -euo pipefail',
+        '. "$1"',
+        ufwSection.replaceAll('/etc/default/ufw', ufwDefaults).replaceAll('/proc/sys/net/ipv6', procIpv6),
+        'ufw_supported',
+      ].join('\n');
+
+      const result = spawnSync('bash', ['--norc', '-c', script, 'harden.sh', libPath], {
+        env: {
+          PATH: `${fakeBinDir}:/usr/bin:/bin`,
+          DRY_RUN: dryRun ? '1' : '0',
+        },
+        encoding: 'utf8',
+      });
+      assert.equal(result.stderr, '');
+
+      const calls = fs.readFileSync(callsLog, 'utf8').split('\n').filter(Boolean);
+      return {
+        supported: result.status === 0,
+        calls,
+        probedCommands: commandNames.filter((commandName) => calls.includes(`${commandName} -w -N taskdesk-ufw-probe`)),
+        chainLeft: chainFiles.some((chainFile) => fs.existsSync(chainFile)),
+      };
+    } finally {
+      fs.rmSync(fakeBinDir, { recursive: true, force: true });
+    }
+  }
+
+  const supportedCases = [
+    { options: {}, probedCommands: ['iptables', 'ip6tables'] },
+    { options: { missing: 'recent' }, probedCommands: ['iptables', 'ip6tables'] },
+    { options: { leftoverChain: true }, probedCommands: ['iptables', 'ip6tables'] },
+    { options: { kernelHasIpv6: false }, probedCommands: ['iptables', 'ip6tables'] },
+    { options: { kernelHasIpv6: false, ip6tablesWorks: false }, probedCommands: ['iptables'] },
+    { options: { ipv6Setting: /** @type {const} */ ('no'), missing: 'hl' }, probedCommands: ['iptables'] },
+    { options: { rulesLoaded: true, missing: 'limit' }, probedCommands: [] },
+    { options: { dryRun: true, missing: 'limit' }, probedCommands: [] },
+  ];
+  for (const { options, probedCommands } of supportedCases) {
+    const result = probe(options);
+    const label = JSON.stringify(options);
+
+    assert.equal(result.supported, true, label);
+    assert.deepEqual(result.probedCommands, probedCommands, label);
+    assert.equal(result.chainLeft, false, label);
+    for (const call of result.calls) {
+      assert.match(call, /^ip6?tables -w (-C ufw-before-input|-L INPUT -n$|-[NAFX] taskdesk-ufw-probe)/);
+    }
+  }
+
+  const sharedFeatures = ['conntrack', 'limit', 'udp', 'LOG', 'REJECT'];
+  const neededFeatures = {
+    iptables: [...sharedFeatures, 'addrtype', 'icmp'],
+    ip6tables: [...sharedFeatures, 'rt', 'icmpv6', 'hl'],
+  };
+  for (const [missingIn, features] of Object.entries(neededFeatures)) {
+    for (const missing of features) {
+      const result = probe({ missing, missingIn });
+      assert.equal(result.supported, false, `${missingIn} ${missing}`);
+      assert.equal(result.chainLeft, false, `${missingIn} ${missing}`);
+    }
+  }
+
+  const brokenIp6tables = probe({ ip6tablesWorks: false });
+  assert.equal(brokenIp6tables.supported, false);
+});
+
+test('secure.sh apply reports UFW, fail2ban and closed SSH only as they are', { skip: noBash }, async () => {
+  const { spawnSync } = await import('node:child_process');
+
+  /**
+   * @param {{ firewall: boolean, fail2ban: boolean, lockedMarker?: boolean, closeSsh?: boolean }} services
+   * @returns {{ state: string, firewall: boolean, fail2ban: boolean, ssh: string, message: string }}
+   */
+  function applyWithServices({ firewall, fail2ban, lockedMarker = false, closeSsh = false }) {
+    const ufwStatus = firewall ? 'active' : 'inactive';
+    const fail2banStatus = fail2ban ? 'echo active' : 'echo inactive; exit 3';
+    const scriptsDir = scriptsCopy('td-secure-ufw-');
+    const copyRoot = nodePath.resolve(scriptsDir, '..', '..');
+
+    try {
+      const lockedFile = nodePath.join(scriptsDir, 'locked-down');
+      if (lockedMarker) fs.writeFileSync(lockedFile, '');
+
+      const fakeCommands = {
+        'harden.sh': 'exit 0',
+        id: 'echo 0',
+        sshd: 'echo passwordauthentication no',
+        ss: 'echo LISTEN',
+        ufw: `echo "Status: ${ufwStatus}"`,
+        systemctl: `[ "$*" = "is-active fail2ban" ] || exit 1\n${fail2banStatus}`,
+        tailscale: 'exit 1',
+      };
+      for (const commandName of Object.keys(fakeCommands)) {
+        const commandBody = fakeCommands[commandName];
+        fs.writeFileSync(nodePath.join(scriptsDir, commandName), `#!/bin/sh\n${commandBody}\n`, { mode: EXECUTABLE_MODE });
+      }
+
+      const secureScript = nodePath.join(scriptsDir, 'secure.sh');
+      const networkFile = nodePath.join(scriptsDir, 'network');
+      fs.writeFileSync(networkFile, closeSsh ? 'mesh' : 'none');
+      fs.writeFileSync(secureScript, fs.readFileSync(secureScript, 'utf8').replaceAll('/etc/taskdesk/network', networkFile));
+      const applyCommand = `PATH='${scriptsDir}:/usr/bin:/bin:${process.env.PATH}'; bash -s ${closeSsh ? 'apply-close-ssh' : 'apply'} < '${secureScript}'`;
+      spawnSync('bash', ['--norc', '-c', applyCommand], {
+        cwd: scriptsDir,
+        env: {
+          ...process.env,
+          TASKDESK_SECURITY_DIR: scriptsDir,
+          TASKDESK_LOCKED_FILE: lockedFile,
+        },
+        stdio: 'ignore',
+      });
+
+      const statusFile = nodePath.join(scriptsDir, 'status.json');
+      return JSON.parse(fs.readFileSync(statusFile, 'utf8'));
+    } finally {
+      fs.rmSync(copyRoot, { recursive: true, force: true });
+    }
+  }
+
+  const cases = [
+    { services: { firewall: true, fail2ban: false }, ssh: 'public', message: /^Firewall on.*SSH public \(fail2ban off\)$/ },
+    { services: { firewall: false, fail2ban: true }, ssh: 'public', message: /^Firewall off.*SSH public \(fail2ban on\)$/ },
+    { services: { firewall: true, fail2ban: false, lockedMarker: true }, ssh: 'private', message: /^Firewall on.*public SSH closed$/ },
+    { services: { firewall: false, fail2ban: false, lockedMarker: true }, ssh: 'public', message: /^Firewall off.*SSH public \(fail2ban off\)$/ },
+    { services: { firewall: false, fail2ban: true, closeSsh: true }, ssh: 'public', message: /public SSH stays open: the firewall is off$/ },
+  ];
+
+  for (const { services, ssh, message } of cases) {
+    const status = applyWithServices(services);
+    assert.equal(status.state, services.closeSsh ? 'failed' : 'done');
+    assert.equal(status.firewall, services.firewall);
+    assert.equal(status.fail2ban, services.fail2ban);
+    assert.equal(status.ssh, ssh);
+    assert.match(status.message, message);
+  }
+});

@@ -70,7 +70,16 @@ has_ssh_keys() {
 # for anything else changes nothing here.
 mesh_up() { [ "$(head -1 /etc/taskdesk/network 2>/dev/null)" = mesh ] || grep -q '^TASKDESK_MESH_CONTROL=' /etc/taskdesk/env 2>/dev/null; }
 mesh_way_in() { mesh_up; }
-locked_down() { [ -f "$LOCKED" ] || [ "${ALREADY_LOCKED:-0}" = 1 ]; }
+
+# The mode decides the rules; the marker changes only once the firewall worked.
+locked_down() {
+  case "$MODE" in
+    lockdown) return 0 ;;
+    undo) return 1 ;;
+    apply) [ -f "$LOCKED" ] || [ "${ALREADY_LOCKED:-0}" = 1 ] ;;
+  esac
+}
+
 # Public 22/tcp was already closed before harden.sh ran (ufw active, incoming denied by default, no public 22 allow)
 # and a private SSH way in works (the Dreamshift network's SSH forward, or an existing private ufw allow rule covering 22):
 # keep 22/tcp closed on apply instead of reopening it to the internet.
@@ -121,9 +130,100 @@ ssh_already_locked_down() {
 }
 
 # ---- ufw ------------------------------------------------------------------------------------------------------------
+# Without the kernel features its rules use, `ufw enable` drops replies on open connections and the server hangs. ufw's own
+# check-requirements also wants IPv6 and the recent match, which these rules don't need, so harden.sh tries them itself.
+UFW_PROBE_CHAIN=taskdesk-ufw-probe
+
+ufw_rules_loaded() {
+  iptables -w -C ufw-before-input -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT >/dev/null 2>&1
+}
+
+# With IPV6=yes the ufw command runs ip6tables when the kernel has IPv6, and ufw-init when ip6tables works.
+ufw_uses_ipv6() {
+  grep -Eq "^IPV6=[\"']?(yes|YES)" /etc/default/ufw 2>/dev/null || return 1
+  [ -d /proc/sys/net/ipv6 ] || ip6tables -w -L INPUT -n >/dev/null 2>&1
+}
+
+remove_probe_chain() {
+  local iptables_command="$1"
+  "$iptables_command" -w -F "$UFW_PROBE_CHAIN" >/dev/null 2>&1 || true
+  "$iptables_command" -w -X "$UFW_PROBE_CHAIN" >/dev/null 2>&1 || true
+}
+
+# Adds each rule to a chain nothing jumps to, so no traffic ever meets them.
+kernel_accepts_rules() {
+  local iptables_command="$1"
+  shift
+  local rule accepted=1
+
+  remove_probe_chain "$iptables_command" # left by an interrupted run
+  "$iptables_command" -w -N "$UFW_PROBE_CHAIN" >/dev/null 2>&1 || return 1
+
+  for rule in "$@"; do
+    # shellcheck disable=SC2086 # the rule's words are separate arguments
+    if ! "$iptables_command" -w -A "$UFW_PROBE_CHAIN" $rule >/dev/null 2>&1; then
+      accepted=0
+      break
+    fi
+  done
+
+  remove_probe_chain "$iptables_command"
+  [ "$accepted" = 1 ]
+}
+
+# One rule per feature in /usr/share/ufw/iptables/*.rules and ufw's logging rules.
+kernel_supports_ufw() {
+  local shared_rules=(
+    "-m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+    "-m conntrack --ctstate INVALID -j DROP"
+    "-m conntrack --ctstate NEW -j ACCEPT"
+    "-m limit --limit 3/min --limit-burst 10 -j RETURN"
+    "-p udp --sport 67 --dport 68 -j ACCEPT"
+    "-j LOG --log-prefix ufw-probe"
+    "-j REJECT"
+  )
+  local ipv4_rules=(
+    "-m addrtype --dst-type LOCAL -j RETURN"
+    "-p icmp --icmp-type echo-request -j ACCEPT"
+  )
+  local ipv6_rules=(
+    "-m rt --rt-type 0 -j DROP"
+    "-p icmpv6 --icmpv6-type router-solicitation -m hl --hl-eq 255 -j ACCEPT"
+  )
+
+  kernel_accepts_rules iptables "${shared_rules[@]}" "${ipv4_rules[@]}" || return 1
+
+  if ufw_uses_ipv6; then
+    kernel_accepts_rules ip6tables "${shared_rules[@]}" "${ipv6_rules[@]}" || return 1
+  fi
+}
+
+ufw_supported() { ufw_rules_loaded || dry || kernel_supports_ufw; }
+
+skip_firewall() {
+  local reason="$1"
+  if [ "$MODE" != apply ]; then
+    die "Cannot change public SSH access: $reason"
+  fi
+  warn "firewall skipped: $reason"
+}
+
 firewall() {
-  [ "${FIREWALL:-1}" = 1 ] || { warn "firewall skipped (FIREWALL=0)"; return 0; }
-  have ufw || { [ -n "${_APT_UPDATED:-}" ] || run "$APT_UPDATE"; apt_install ufw; }
+  if [ "${FIREWALL:-1}" != 1 ]; then
+    skip_firewall "FIREWALL=0"
+    return 0
+  fi
+
+  if ! have ufw; then
+    [ -n "${_APT_UPDATED:-}" ] || run "$APT_UPDATE"
+    apt_install ufw
+  fi
+
+  if ! ufw_supported; then
+    skip_firewall "this kernel lacks iptables features that ufw's rules need"
+    return 0
+  fi
+
   run ufw --force default deny incoming >/dev/null
   run ufw --force default allow outgoing >/dev/null
   run ufw --force default deny routed >/dev/null
@@ -140,6 +240,7 @@ firewall() {
       open="$open, $signin/tcp (sign-ins)"
     fi
   fi
+  run ufw logging low >/dev/null || warn "ufw logging not set" # must never stop public SSH from opening again
   if locked_down; then
     run ufw delete allow 22/tcp >/dev/null 2>&1 || true
     ok "public SSH stays closed (lockdown done)"
@@ -147,8 +248,11 @@ firewall() {
     run ufw allow 22/tcp comment 'public ssh until harden.sh --lockdown' >/dev/null
     info "public SSH (22) open until harden.sh --lockdown"
   fi
-  run ufw logging low >/dev/null
   run ufw --force enable >/dev/null
+  case "$MODE" in # now, so a later step that fails can't leave the marker wrong
+    lockdown) run touch "$LOCKED" ;;
+    undo) run rm -f "$LOCKED" ;;
+  esac
   ufw_clear_shadow_reject
   locked_down || open="22/tcp${open:+, $open}"
   ok "ufw: deny inbound, allow ${open:-nothing}"
@@ -183,7 +287,6 @@ EOF
 # ---- lockdown -------------------------------------------------------------------------------------------------------
 if [ "$MODE" = undo ]; then
   step "Open public SSH again"
-  run rm -f "$LOCKED"
   firewall
   exit 0
 fi
@@ -205,7 +308,6 @@ if [ "$MODE" = lockdown ]; then
     esac
   fi
   run install -d -m 0700 "$STATE"
-  run touch "$LOCKED"
   firewall
   echo
   echo "  Check from another device: SSH over the Dreamshift network works; ssh to the public address times out."

@@ -77,7 +77,8 @@ network() {
   else echo none; fi
 }
 LOCKED_FILE="${TASKDESK_LOCKED_FILE:-/etc/taskdesk/harden/locked-down}"
-locked() { [ -f "$LOCKED_FILE" ]; }
+# With ufw off, public SSH is open whatever the marker says.
+locked() { [ -f "$LOCKED_FILE" ] && ufw_active; }
 
 ssh_state() {
   if ! have ss || ! ss -Hltn 'sport = :22' 2>/dev/null | grep -q .; then
@@ -92,6 +93,16 @@ keys_only() {
   [ -d /run/sshd ] || install -d -m 0755 /run/sshd 2>/dev/null || true
   [ "$(sshd -T -C user=root,host=localhost,addr=127.0.0.1,laddr=127.0.0.1,lport=22 2>/dev/null | sed -n 's/^passwordauthentication //p')" = no ]
 }
+ufw_active() { have ufw && LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'; }
+
+fail2ban_state() {
+  if [ "$(systemctl is-active fail2ban 2>/dev/null)" = active ]; then
+    echo "fail2ban on"
+  else
+    echo "fail2ban off"
+  fi
+}
+
 hardened() { [ -f "$STATE_DIR/hardened" ] && echo 1 || echo 0; }
 revert_at() { cat "$STATE_DIR/revert-at" 2>/dev/null || echo 0; }
 
@@ -175,9 +186,9 @@ case "$ACTION" in
     ok "$out"
     ;;
   undo)
-    disarm_revert
     open_again || fail "opening public SSH again failed: it may still be closed (journalctl -u taskdesk-security)"
-    out="$(status "done" "Public SSH is open again (keys only, fail2ban)")"
+    disarm_revert
+    out="$(status "done" "Public SSH is open again ($(fail2ban_state))")"
     ok "$out"
     ;;
   confirm)
@@ -206,7 +217,9 @@ case "$ACTION" in
   apply | apply-close-ssh)
     "$HERE/harden.sh" || fail "harden.sh failed; nothing was closed (journalctl -u taskdesk-security)"
     touch "$STATE_DIR/hardened"
-    msg="Firewall on, automatic security updates on"
+    if ufw_active; then msg="Firewall on"
+    else msg="Firewall off: this kernel cannot run ufw, or FIREWALL=0 (journalctl -u taskdesk-security)"; fi
+    msg="$msg, automatic security updates on"
     if keys_only; then msg="$msg, SSH keys only"
     else msg="$msg; SSH still takes passwords: no account here has an SSH key, add yours to /root/.ssh/authorized_keys and harden the server again"; fi
     if [ "$ACTION" = apply-close-ssh ]; then
@@ -217,6 +230,7 @@ case "$ACTION" in
           if locked; then
             msg="$msg; SSH already only over $net_label"
           else
+            ufw_active || fail "$msg; public SSH stays open: the firewall is off"
             private_way_in || fail "$msg; public SSH stays open: SSH over the Dreamshift network is not ready yet (run scripts/server/mesh.sh)"
             backup_firewall
             arm_revert || fail "$msg; public SSH stays open: the lock-out guard's timer did not start"
@@ -234,13 +248,13 @@ case "$ACTION" in
             fi
           fi
           ;;
-        *) msg="$msg; SSH stays public with keys only and fail2ban: the Dreamshift network is not set up on this server" ;;
+        *) msg="$msg; SSH stays public ($(fail2ban_state)): the Dreamshift network is not set up on this server" ;;
       esac
     elif locked; then
       if [ "$(network)" = mesh ]; then msg="$msg; SSH only over the Dreamshift network"
       else msg="$msg; public SSH closed"; fi
     else
-      msg="$msg; SSH public with fail2ban"
+      msg="$msg; SSH public ($(fail2ban_state))"
     fi
     out="$(status "done" "$msg")"
     ok "$msg"
