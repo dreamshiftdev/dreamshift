@@ -6,9 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildReport, containerPublic, kevSet, liveIgnores, parseApt, parseContainers, parseHost, parseIgnoreFile, parseListeners } from './server/scan.mjs';
+import { buildReport, containerPublic, kevSet, hostFiles, liveIgnores, parseApt, parseContainers, parseHost, parseIgnoreFile, parseListeners, parseOwners } from './server/scan.mjs';
 import { decide } from './server/broker.mjs';
-import { parseUfw } from './server/secure.mjs';
+import { ownPort, parseUfw } from './server/secure.mjs';
 import { normalize } from './server/securitysettings.mjs';
 
 const UFW = parseUfw(`Status: active
@@ -234,4 +234,28 @@ test('shadow scans write the simulated pins under their own state directory', ()
   const shadow = sh.split('# --- Ubuntu:')[1].split('else')[0];
   assert.match(shadow, /--pins "\$STATE_DIR\/shadow-pins"/);
   assert.doesNotMatch(shadow, /apply_settings|apt-update\.sh|auto-reboot\.sh/);
+});
+
+test('a host finding names who delivers its fix: a system package, Dreamshift, or nobody known', () => {
+  const data = {
+    Results: [
+      { Target: 'host (ubuntu 24.04)', Class: 'os-pkgs', Vulnerabilities: [vuln('openssl', '3', 'CVE-1', 'HIGH', '4')] },
+      { Target: 'usr/sbin/tailscaled', Class: 'lang-pkgs', Vulnerabilities: [vuln('stdlib', '1', 'CVE-2', 'HIGH', '2')] },
+      { Target: 'usr/local/bin/headscale', Class: 'lang-pkgs', Vulnerabilities: [vuln('stdlib', '1', 'CVE-2', 'HIGH', '2')] },
+      { Target: 'opt/mine/app', Class: 'lang-pkgs', Vulnerabilities: [vuln('stdlib', '1', 'CVE-2', 'HIGH', '2')] },
+      { Target: 'Node.js', Class: 'lang-pkgs', Vulnerabilities: [{ ...vuln('tar', '6', 'CVE-3', 'HIGH', '7'), PkgPath: 'usr/lib/node_modules/npm/node_modules/tar/package.json' }, { ...vuln('tar', '6', 'CVE-3', 'HIGH', '7'), PkgPath: 'opt/mine/tar/package.json' }] },
+    ],
+  };
+  assert.deepEqual(hostFiles(data), ['opt/mine/app', 'opt/mine/tar/package.json', 'usr/lib/node_modules/npm/node_modules/tar/package.json', 'usr/local/bin/headscale', 'usr/sbin/tailscaled']);
+  const owners = parseOwners('usr/sbin/tailscaled\ttailscale\nusr/lib/node_modules/npm/node_modules/tar/package.json\tnodejs\n');
+  const r = buildReport(base({ owners, trivy: [{ kind: 'host', data }] }));
+  const by = Object.fromEntries(r.findings.map((f) => [f.target, f.system ?? f.dreamshift ?? null]));
+  assert.deepEqual(by, { 'host (ubuntu 24.04)': 'openssl', 'usr/sbin/tailscaled': 'tailscale', 'usr/local/bin/headscale': true, 'opt/mine/app': null, 'Node.js': null });
+});
+
+test('a port is Dreamshift\'s own only with the program that belongs there', () => {
+  assert.ok(ownPort({ proto: 'tcp', port: 443, what: 'headscale' }));
+  assert.ok(!ownPort({ proto: 'tcp', port: 443, what: 'nginx' }));
+  assert.ok(ownPort({ proto: 'tcp', port: 9444, what: 'node' }, { signinPort: 9444 }));
+  assert.ok(!ownPort({ proto: 'tcp', port: 3000, what: 'node' }));
 });

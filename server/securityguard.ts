@@ -230,6 +230,9 @@ export type Finding = {
   /** Every name the image runs under, the scanned one first (scripts/server/scan.mjs). */
   images?: string[];
   owners?: string[];
+  /** Host: the system package a fix comes with, or Dreamshift's own pinned program (scan.mjs `provider`). */
+  system?: string;
+  dreamshift?: boolean;
   pkg: string;
   installed: string;
   fixed: string[];
@@ -248,7 +251,7 @@ export type Scan = {
   errors: string[];
   counts: { act: number; watch: number; info: number; kev: number; exposed: number };
   host: { kernel?: string; newestKernel?: string; rebootRequired?: boolean; aptSecurity?: number; aptOther?: number };
-  ports: { proto: string; port: number; exposure: string; what?: string }[];
+  ports: { proto: string; port: number; exposure: string; what?: string; own?: boolean }[];
   findings: Finding[];
   fingerprint?: string;
 };
@@ -284,6 +287,8 @@ export function parseScan(raw: unknown): Scan | null {
         ...(typeof f.image === 'string' ? { image: str(f.image, 200) } : {}),
         ...(Array.isArray(f.images) ? { images: strs(f.images, 20, 200) } : {}),
         ...(Array.isArray(f.owners) ? { owners: strs(f.owners, 20, 64) } : {}),
+        ...(typeof f.system === 'string' && f.system ? { system: str(f.system, 120) } : {}),
+        ...(f.dreamshift === true ? { dreamshift: true } : {}),
         pkg: str(f.pkg, 200),
         installed: str(f.installed, 120),
         fixed: strs(f.fixed, 10),
@@ -312,7 +317,7 @@ export function parseScan(raw: unknown): Scan | null {
     },
     ports: (Array.isArray(r.ports) ? r.ports : []).slice(0, 200).flatMap((x) => {
       const p = x as Record<string, unknown>;
-      return p && typeof p.port === 'number' ? [{ proto: str(p.proto, 4), port: p.port, exposure: str(p.exposure, 10), ...(typeof p.what === 'string' ? { what: str(p.what, 64) } : {}) }] : [];
+      return p && typeof p.port === 'number' ? [{ proto: str(p.proto, 4), port: p.port, exposure: str(p.exposure, 10), ...(typeof p.what === 'string' ? { what: str(p.what, 64) } : {}), ...(p.own === true ? { own: true } : {}) }] : [];
     }),
     findings,
     ...(typeof r.fingerprint === 'string' ? { fingerprint: r.fingerprint.slice(0, 80) } : {}),
@@ -321,7 +326,7 @@ export function parseScan(raw: unknown): Scan | null {
 
 export const readScan = (state = STATE_DIR) => parseScan(readJson(path.join(state, 'scan.json')));
 
-export type Updates = { at: number; on: boolean; days?: number; now: { pkg: string; from: string; to: string }[]; waiting: { pkg: string; from: string; to: string; until: number }[] };
+export type Updates = { at: number; on: boolean; days?: number; now: { pkg: string; from: string; to: string; since?: number }[]; waiting: { pkg: string; from: string; to: string; until: number }[] };
 export function readUpdates(state = STATE_DIR): Updates | null {
   const r = readJson(path.join(state, 'updates.json')) as Record<string, unknown> | null;
   if (!r || !num(r.at)) return null;
@@ -330,7 +335,7 @@ export function readUpdates(state = STATE_DIR): Updates | null {
     at: num(r.at),
     on: r.on === true,
     ...(num(r.days) ? { days: num(r.days) } : {}),
-    now: rows(r.now).map((x) => ({ pkg: str(x.pkg, 120), from: str(x.from, 80), to: str(x.to, 80) })),
+    now: rows(r.now).map((x) => ({ pkg: str(x.pkg, 120), from: str(x.from, 80), to: str(x.to, 80), ...(num(x.since) ? { since: num(x.since) } : {}) })),
     waiting: rows(r.waiting).map((x) => ({ pkg: str(x.pkg, 120), from: str(x.from, 80), to: str(x.to, 80), until: num(x.until) })),
   };
 }

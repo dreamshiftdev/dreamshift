@@ -170,6 +170,16 @@ fi
   --skip-dirs /proc,/sys,/dev,/run,/home,/srv,/root,/var/lib/taskdesk-accounts,/tmp,/mnt,/media,/snap,/var/lib/docker,/var/lib/containerd,/var/cache,/var/backups,/var/lib/taskdesk-security \
   -f json -o "$R/trivy-host.json" >/dev/null 2>>"$R/trivy.log" || err "the host scan failed (trivy.log)"
 
+# Which system package each program with a finding belongs to, and the ports Dreamshift itself was set up with.
+"$NODE" "$HERE/scan.mjs" host-files "$R/trivy-host.json" 2>/dev/null | while IFS= read -r file; do
+  pkg="$(dpkg -S "/$file" 2>/dev/null | head -1 | cut -d: -f1)"
+  [ -n "$pkg" ] && printf '%s\t%s\n' "$file" "$pkg"
+done >"$R/owners.tsv" || true
+{
+  sed -n 's/^TASKDESK_SIGNIN_PORT="\{0,1\}\([0-9]*\)"\{0,1\}$/signin=\1/p' /etc/taskdesk/env 2>/dev/null | tail -1
+  sed -n 's/^TASKDESK_PAGES_PORT="\{0,1\}\([0-9]*\)"\{0,1\}$/pages=\1/p' /etc/taskdesk/pages.conf 2>/dev/null | tail -1
+} >"$R/own-ports.txt" || true
+
 # Running containers: system Docker and every person's rootless Docker; one scan per image.
 : >"$R/containers.tsv"
 socks=()

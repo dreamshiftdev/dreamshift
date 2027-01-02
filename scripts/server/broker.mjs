@@ -146,7 +146,8 @@ export function decide(req, ctx) {
         if (bot) return refuse('opening a port again is the person’s choice');
         return { ok: true, message: `${key} no longer blocked by Server Security`, run: [['ufw', 'delete', 'deny', `${port}/${proto}`]] };
       }
-      if (KEEP_OPEN.has(key)) return refuse(`${key} is how people reach this server (SSH or the Dreamshift network): never closed by Server Security`);
+      // `own`: the ports the scan saw Dreamshift itself hold (they can be set to others than the defaults).
+      if (KEEP_OPEN.has(key) || (ctx.scan?.ports ?? []).some((p) => p.own && p.proto === proto && p.port === port)) return refuse(`${key} is how people reach this server (SSH or the Dreamshift network): never closed by Server Security`);
       const open = (ctx.scan?.ports ?? []).some((p) => p.proto === proto && p.port === port && p.exposure === 'open');
       if (!open) return refuse(`${key} is not open to the internet`);
       let e = null;

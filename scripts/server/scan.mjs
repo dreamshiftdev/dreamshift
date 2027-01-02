@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeFileAtomic } from '../../kit/lib/writeatomic.cjs';
-import { audit, listenerName, parseSs, parseUfw } from './secure.mjs';
+import { audit, listenerName, ownPort, parseSs, parseUfw } from './secure.mjs';
 
 export const SCAN_VERSION = 1;
 const SEV = { CRITICAL: 3, HIGH: 2, MEDIUM: 1, LOW: 0, UNKNOWN: 0 };
@@ -124,12 +124,50 @@ export function liveIgnores(list, now) {
   return (Array.isArray(list) ? list : []).filter((x) => x && typeof x.id === 'string' && typeof x.reason === 'string' && Number(x.until) > now);
 }
 
+/**
+ * Who a fix of a host finding comes from: `system` the system package the program belongs to, or `dreamshift` when
+ * Dreamshift installs every copy of it. Neither: the person installed it, or its copies come from different places. Pure.
+ */
+function provider(g, owners) {
+  if (g.os) return { system: g.pkg.slice(0, 120) };
+  const files = [...g.files];
+  if (files.every(ownProgram)) return { dreamshift: true };
+  const pkgs = new Set(files.map((f) => owners?.get(f) ?? ''));
+  const [pkg] = pkgs;
+  return pkgs.size === 1 && pkg ? { system: pkg.slice(0, 120) } : {};
+}
+
+/** owners.tsv: path of a scanned program, the system package it belongs to (`dpkg -S`). Pure. */
+export function parseOwners(text) {
+  const out = new Map();
+  for (const line of String(text || '').split('\n')) {
+    const [file, pkg] = line.split('\t');
+    if (file && pkg) out.set(bare(file), pkg.trim());
+  }
+  return out;
+}
+const bare = (p) => String(p).replace(/^\/+/, '');
+
+/** Programs Dreamshift installs itself, each pinned in this repository: a fix for them comes with a Dreamshift update. */
+const OWN_PROGRAMS = /^(usr\/local\/bin\/(headscale|wireproxy|op|bw)|usr\/local\/lib\/(taskdesk-security\/trivy|taskdesk-agents\/.+))$/;
+export const ownProgram = (file) => OWN_PROGRAMS.test(bare(file));
+
+/** Every program path in a Trivy host report, for scan.sh to ask dpkg about. Pure. */
+export function hostFiles(data) {
+  const out = new Set();
+  for (const r of data?.Results ?? []) {
+    if (r.Class === 'os-pkgs') continue;
+    for (const v of r.Vulnerabilities ?? []) out.add(bare(v.PkgPath || r.Target || ''));
+  }
+  return [...out].filter((f) => f.includes('/') && !/[\t\n]/.test(f)).sort();
+}
+
 const fid = (...parts) => crypto.createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 16);
 
 /**
  * The scan's raw parts → the report. Pure: everything it needs comes in `input`.
  * input: {now, trivy: [{kind: 'host'|'image', image?, data}], kev: Set, host, apt, listeners, ufw, containers,
- *         ignoreRules, ignores, errors, trivyVersion, dbAt, kevAt}
+ *         ignoreRules, ignores, errors, trivyVersion, dbAt, kevAt, owners: Map, signinPort, pagesPort}
  */
 export function buildReport(input) {
   const now = input.now ?? Date.now();
@@ -189,10 +227,11 @@ export function buildReport(input) {
         const key = [src.kind, src.image ?? '', target, pkg, installed].join('\u0000');
         let g = groups.get(key);
         if (!g) {
-          g = { kind: src.kind, image: src.image, target, pkg, installed, cves: new Set(), kev: new Set(), sev: 'UNKNOWN', fixed: new Set(), titles: [] };
+          g = { kind: src.kind, image: src.image, target, pkg, installed, cves: new Set(), kev: new Set(), sev: 'UNKNOWN', fixed: new Set(), titles: [], os: r.Class === 'os-pkgs', files: new Set() };
           groups.set(key, g);
         }
         g.cves.add(cve);
+        g.files.add(bare(v.PkgPath || target));
         if (kev.has(cve)) g.kev.add(cve);
         if (sevRank(sev) > sevRank(g.sev)) g.sev = sev;
         if (fix) for (const f of fix.split(',')) if (f.trim()) g.fixed.add(f.trim());
@@ -237,6 +276,7 @@ export function buildReport(input) {
       // images: every name it runs under (the scanned one first), for the apps, the agent and the broker's stop-container.
       ...(g.image ? { image: g.image, images: [...new Set([g.image, ...running.map((c) => c.image)])], owners: [...new Set(running.map((c) => c.owner))] } : {}),
       target: g.target.slice(0, 300),
+      ...(g.kind === 'host' ? provider(g, input.owners) : {}),
       pkg: g.pkg.slice(0, 120),
       installed: g.installed.slice(0, 80),
       fixed: [...g.fixed].sort().slice(0, 5),
@@ -308,7 +348,7 @@ export function buildReport(input) {
       aptSecurity: (input.apt?.security ?? []).slice(0, 200).map(({ pkg, to, from }) => ({ pkg, to, ...(from ? { from } : {}) })),
       aptOther: (input.apt?.other ?? []).slice(0, 200).map(({ pkg, to, from, suites }) => ({ pkg, to, ...(from ? { from } : {}), suite: suites[0] })),
     },
-    ports,
+    ports: ports.map((p) => (ownPort(p, input) ? { ...p, own: true } : p)),
     containers: containers.slice(0, 100).map(({ owner, name, image, public: pub }) => ({ owner, name, image, public: pub })),
     counts,
     fingerprint,
@@ -364,6 +404,8 @@ export function readRaw(raw, args = {}) {
       return undefined;
     }
   })();
+  const own = readText(path.join(raw, 'own-ports.txt'));
+  const portOf = (name) => Number(new RegExp(`^${name}=(\\d+)$`, 'm').exec(own)?.[1]) || undefined;
   return {
     trivy,
     kev: kevSet(kevJson),
@@ -375,6 +417,9 @@ export function readRaw(raw, args = {}) {
     containers: parseContainers(readText(path.join(raw, 'containers.tsv'))),
     ignoreRules: parseIgnoreFile(args.ignore ? readText(args.ignore) : ''),
     ignores: args['ignores-json'] ? readJson(args['ignores-json']) : [],
+    owners: parseOwners(readText(path.join(raw, 'owners.tsv'))),
+    signinPort: portOf('signin'),
+    pagesPort: portOf('pages'),
     trivyVersion: readText(path.join(raw, 'trivy-version.txt')).trim(),
     dbAt: Number(readText(path.join(raw, 'db-at.txt')).trim()) || undefined,
     errors,
@@ -383,6 +428,10 @@ export function readRaw(raw, args = {}) {
 
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
+  if (cmd === 'host-files') {
+    for (const f of hostFiles(readJson(rest[0]))) console.log(f);
+    return;
+  }
   const args = argsOf(rest);
   if (cmd !== 'report' || !args.raw || !args.out) {
     console.error('usage: scan.mjs report --raw DIR --out FILE [--kev FILE] [--ignore FILE] [--ignores-json FILE]');
