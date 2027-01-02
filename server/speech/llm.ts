@@ -2,7 +2,7 @@
 // (a small call on their Claude login), Codex (ChatGPT) and Antigravity (Gemini) as a read-only one-shot on their fast
 // model, or an Anthropic-compatible endpoint (OpenRouter, Ollama, LM Studio, a custom endpoint) asked directly. ACP
 // agents are whole agents without a quick call, so they are not offered.
-import { KINDS, accountOf, modelName, listProviders, providerModels, readKeyFor, tierModelsFor, type Provider } from '../providers.ts';
+import { KINDS, baseIdOf, headIdOf, modelName, listProviders, providerModels, readKeyFor, tierModelsFor, type Provider } from '../providers.ts';
 import { isMultiplayer } from '../people.ts';
 import { defaultProvider, looksReady, subscriptionsFor } from '../modelready.ts';
 import { providerRank } from '../../web/vendors.ts';
@@ -27,8 +27,9 @@ export async function cleanupChoices(
   names: (p: Provider) => Promise<Record<string, string>> = (p) => listedNames(p, person),
 ): Promise<{ provider: string; name: string; kind: string; models: string[]; labels: Record<string, string> }[]> {
   const shown = providers
-    // One entry per subscription: its further accounts (`codex-2`) are the same models.
-    .filter((p) => QUICK_KINDS.has(p.kind) && !accountOf(p) && ready(p))
+    // One entry per subscription, under its first account (`codex`, or `codex-2` when that one was removed): the
+    // further accounts have the same models.
+    .filter((p) => QUICK_KINDS.has(p.kind) && headIdOf(p.id, providers) === p.id && ready(p))
     .map((p, i) => ({ p, i }))
     .sort((a, b) => providerRank(a.p) - providerRank(b.p) || a.i - b.i)
     .map(({ p }) => p);
@@ -92,7 +93,8 @@ export async function mainCleanupModel(person: string | null | undefined, provid
   if (p.kind === 'claude') return { provider: p.id, model: 'haiku' };
   if (AGENT_KINDS.has(p.kind)) {
     const fast = (await tiers(p)).fast;
-    return fast ? { provider: p.id, model: fast } : null;
+    // The subscription, as `cleanupChoices` names it: the call itself takes the account (runner.ts quickAccount).
+    return fast ? { provider: headIdOf(p.id, providers), model: fast } : null;
   }
   if (p.kind === 'openrouter') return { provider: p.id, model: cheapOpen() };
   const model = use.model || p.models.find(Boolean);
@@ -129,9 +131,10 @@ export async function autoCleanupModels(
   if (main) out.push(main);
   for (const p of subs()) {
     if (out.length >= max) break;
-    if (accountOf(p) || out.some((c) => c.provider === p.id) || !ready(p)) continue;
+    // A subscription once, whichever of its accounts comes first in the order.
+    if (out.some((c) => baseIdOf(c.provider) === baseIdOf(p.id)) || !ready(p)) continue;
     const model = await cheapModelOf(p, tiers, cheapOpen).catch(() => null);
-    if (model) out.push({ provider: p.id, model });
+    if (model) out.push({ provider: headIdOf(p.id, providers), model });
   }
   return out;
 }
@@ -139,7 +142,9 @@ export async function autoCleanupModels(
 /** One clean-up through the chosen provider and model. `context`: what follows the transcript in the message (the box's
  *  text around the cursor, `boxContext` in dictate.ts). Throws when it cannot run (the caller keeps the raw text). */
 export async function providerCleanup(choice: { provider: string; model: string }, system: string, text: string, person: string | null | undefined, context = ''): Promise<string> {
-  const p = listProviders().find((x) => x.id === choice.provider);
+  const providers = listProviders();
+  // A saved pick may name an account that was removed since: the subscription's first one left stands in.
+  const p = providers.find((x) => x.id === choice.provider) ?? providers.find((x) => x.id === headIdOf(choice.provider, providers));
   if (!p || !QUICK_KINDS.has(p.kind)) throw new Error('The clean-up model is not set up any more');
   const maxTokens = Math.min(4096, Math.round(text.length / 2) + 128);
   const user = `<transcript>\n${text}\n</transcript>${context ? `\n\n${context}` : ''}`;

@@ -1080,6 +1080,17 @@ function codexGroupModels(p: Provider, person: string | null | undefined): Promi
   return firstSignedInModels(sources, async ({ who, account }) => (who === undefined ? { signedIn: false, models: [] } : codexModelList(who, account)));
 }
 
+/** The models of Antigravity provider `p`: its own sign-in first, then the further accounts in the person's order (a
+ *  signed-out one lists none). */
+async function agyGroupCatalog(p: Provider, person: string | null | undefined): Promise<AgyCatalog> {
+  for (const a of [p, ...orderedAccountsOf(p.id, person).filter((x) => x.id !== p.id)])
+    for (const who of credentialSources(a, person)) {
+      const cat = await agyCatalog(a, who);
+      if (cat.models.length) return cat;
+    }
+  return { models: [], current: null };
+}
+
 /** Codex's own model list (`model/list`, as the person): ids with their description, the default, and what each model
  *  lets the person set (reasoning levels, service tiers; codexOptions), and whether that Codex is signed in. No models
  *  when it does not answer. */
@@ -1128,11 +1139,7 @@ export async function tierModelsFor(p: Provider, person: string | null | undefin
   if (p.kind === 'codex') {
     list = await codexGroupModels(p, person);
   } else if (p.kind === 'antigravity') {
-    let cat: AgyCatalog = { models: [], current: null };
-    for (const who of credentialSources(p, person)) {
-      cat = await agyCatalog(p, who);
-      if (cat.models.length) break;
-    }
+    const cat = await agyGroupCatalog(p, person);
     list = cat.models.map((m) => (m.id === cat.current ? { ...m, isDefault: true } : m));
   } else if (p.kind === 'openrouter' && !p.models.some(Boolean)) {
     // OpenRouter without a list of its own: the best and the cheap open coding model of the week (openmodels.ts).
@@ -1681,12 +1688,7 @@ export async function providerModels(p: Provider, person?: string | null): Promi
         }
       }
     } else if (p.kind === 'antigravity') {
-      if (!DEMO) {
-        for (const who of credentialSources(p, person)) {
-          agyList = await agyCatalog(p, who);
-          if (agyList.models.length) break;
-        }
-      }
+      if (!DEMO) agyList = await agyGroupCatalog(p, person);
       if (agyList) ids.splice(0, ids.length, ...agyList.models.map((m) => m.id));
     } else if (p.kind === 'ollama') {
       // Only models that can call tools: every turn sends tools (Claude Code and the own loop alike), and Ollama refuses
