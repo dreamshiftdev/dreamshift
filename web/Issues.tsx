@@ -14,7 +14,7 @@ import { DatePick, TimePick } from "./DatePick.tsx";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { stampText } from "./dayyear.ts";
 import { api, nowText, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
-import { draftToSave, fieldDraft, followSaved } from "./fielddraft.ts";
+import { draftToSave, fieldDraft, followSaved, saveFieldDraft } from "./fielddraft.ts";
 import { fold, hasFolded } from "./find.ts";
 import { terms } from "./search.ts";
 import { firstChar } from "./team.ts";
@@ -387,10 +387,14 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, remov
       record(issueChangeText(i, fields, tr), () => api.editIssue(i.id, back).then(reloadTodos));
       setData((d) => (d ? { ...d, issues: d.issues.map((x) => (x.id === i.id ? optimistic(x, fields) : x)) } : d));
       return api.editIssue(i.id, fields).then(
-        (n) => setData((d) => (d ? { ...d, issues: d.issues.map((x) => (x.id === n.id ? n : x)) } : d)),
+        (n) => {
+          setData((d) => (d ? { ...d, issues: d.issues.map((x) => (x.id === n.id ? n : x)) } : d));
+          return true;
+        },
         (e: Error) => {
           flash(e.message);
           load();
+          return false;
         },
       );
     },
@@ -1715,14 +1719,18 @@ function Detail({
   const dueTime = hasTime(due) ? due.slice(11, 16) : "";
   const setDue = (day: string, time: string) => void onEdit({ due: day ? (time ? `${day}T${time}` : day) : null });
   const saveTitle = () => {
-    const t = draftToSave(title, i.text)?.trim();
-    setTitle(fieldDraft(t || i.text));
-    if (t && t !== i.text) void onEdit({ title: t });
+    const raw = draftToSave(title, i.text);
+    if (raw === null) return;
+    const t = raw.trim();
+    if (!t || t === i.text) {
+      setTitle(fieldDraft(t || i.text));
+      return;
+    }
+    const draft = { text: t, from: i.text };
+    void saveFieldDraft(draft, i.text, (text) => onEdit({ title: text }), (text) => setTitle(fieldDraft(text)));
   };
   const saveNotes = () => {
-    const n = draftToSave(notes, savedNotes);
-    setNotes(fieldDraft(n ?? savedNotes));
-    if (n !== null) void onEdit({ notes: n });
+    void saveFieldDraft(notes, savedNotes, (text) => onEdit({ notes: text }), (text) => setNotes(fieldDraft(text)));
   };
   const live = task && task.status !== "archived";
   return (
