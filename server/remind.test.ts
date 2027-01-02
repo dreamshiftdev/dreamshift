@@ -378,6 +378,17 @@ test('a workflow task keeps only its runs: a reminder with follow-up work become
   assert.equal(store.getTask(w.id)!.remindAt, until);
 });
 
+test('moving a reminder to another time keeps its follow-up, with who set it and its card', async () => {
+  const t = newTask();
+  const then = { reply: 'Check the ticket again', askId: 'ask-1', by: 'ann' };
+  store.updateTask(t.id, { remindAt: Date.now() + 2 * H, remindThen: then });
+  const later = Date.now() + 20 * H;
+  // H in Later and the phone apps send only the new time.
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { until: later })).status, 200);
+  assert.equal(store.getTask(t.id)!.remindAt, later);
+  assert.deepEqual(store.getTask(t.id)!.remindThen, then);
+});
+
 test('task_action remind on a workflow task needs text; schedule refuses a one-date cron', async () => {
   const w = newTask();
   store.updateTask(w.id, { workflow: { jobs: [{ id: 'j1', cron: '7 * * * *', prompt: 'watch', nextRunAt: Date.now() + H }] } });
@@ -470,7 +481,9 @@ test('rewinding an older reminder leaves a newer follow-up and a plain snooze al
   await remind('Check the release');
   store.patchEvent(t.id, older.id, { hidden: 'rewound' });
   assert.equal(store.getTask(t.id)!.remindThen?.reply, 'Check the release');
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/unremind`, {}); // only a new time would move the follow-up
   await remind();
+  assert.equal(store.getTask(t.id)!.remindThen, null);
   const snooze = store.getEvents(t.id).findLast((e) => e.kind === 'activity' && e.act === 'remind')!;
   const due = store.getTask(t.id)!.remindAt;
   store.patchEvent(t.id, snooze.id, { hidden: 'rewound' });
