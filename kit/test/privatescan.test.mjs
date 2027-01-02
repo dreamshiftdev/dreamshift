@@ -96,6 +96,7 @@ test('the denylist matches names with accents and names of up to three words', (
 
 test('a diff of a file whose name git quotes is read under its real name', () => {
   // git writes docs/café.md as "b/docs/caf\303\251.md" (core.quotePath).
+  assert.deepEqual([...parseDiff('diff --git "a/docs/caf\\303\\251.md" "b/docs/caf\\303\\251.md"').keys()], ['docs/café.md'])
   const diff = ['diff --git "a/docs/caf\\303\\251.md" "b/docs/caf\\303\\251.md"', '--- /dev/null', '+++ "b/docs/caf\\303\\251.md"', '@@ -0,0 +1 @@', `+mail ${STAFF_EMAIL}`].join('\n')
   assert.deepEqual([...parseDiff(diff).keys()], ['docs/café.md'])
   const tab = ['diff --git "a/a\\tb.txt" "b/a\\tb.txt"', '+++ "b/a\\tb.txt"', '@@ -0,0 +1 @@', '+x'].join('\n')
@@ -105,6 +106,8 @@ test('a diff of a file whose name git quotes is read under its real name', () =>
   const plus = ['diff --git a/x.md b/x.md', '+++ b/x.md', '@@ -0,0 +1,2 @@', '+++ not a header', '+two'].join('\n')
   assert.deepEqual([...parseDiff(plus).keys()], ['x.md'])
   assert.deepEqual([...parseDiff(plus).get('x.md').values()], ['++ not a header', 'two'])
+  const deleted = ['diff --git a/old.txt b/old.txt', 'deleted file mode 100644', '--- a/old.txt', '+++ /dev/null', '@@ -1 +0,0 @@', '-old'].join('\n')
+  assert.deepEqual([...parseDiff(deleted).keys()], [])
 })
 
 test('a diff is checked on its added lines only', () => {
@@ -192,6 +195,20 @@ test('CLI: staged diff, commit message and deny-add', () => {
   assert.equal(run(['msg', msg]).status, 0)
   fs.writeFileSync(msg, `Fix for ${FAKE_TS_IP}\n`)
   assert.equal(run(['msg', msg]).status, 1)
+})
+
+test('diffs without unified headers still scan destination filenames', () => {
+  const [renamed, empty, binary] = ['renamed.txt', 'empty.txt', 'binary.png'].map(name => `srv-${FAKE_TS_IP}-${name}`)
+  const diff = [
+    `diff --git a/source.txt b/${renamed}`, `rename to ${renamed}`,
+    'diff --git a/source.txt b/copied.txt', 'copy to copied.txt',
+    `diff --git a/${empty} b/${empty}`, 'new file mode 100644',
+    `diff --git a/${binary} b/${binary}`, 'new file mode 100644', `Binary files /dev/null and b/${binary} differ`,
+    'diff --git a/a b/c b/a b/c', 'new file mode 100644',
+    'diff --git a/deleted.txt b/deleted.txt', 'deleted file mode 100644', '+++ /dev/null',
+  ].join('\n')
+  assert.deepEqual([...parseDiff(diff).keys()], [renamed, 'copied.txt', empty, binary, 'a b/c'])
+  assert.deepEqual(scanDiff(diff, { config, deny }).map(f => f.where), [renamed, empty, binary].map(name => `${name} (file name)`))
 })
 
 test('a Signed-off-by trailer is not scanned: it names the author git records anyway', () => {
