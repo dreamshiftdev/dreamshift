@@ -169,6 +169,16 @@ test('number formats: a comma after the last digit shows thousands or millions (
   assert.equal(formatNumber(1234567, '#,##0.00'), '1,234,567.00');
 });
 
+test('number formats: escaped commas group digits (Indian lakh and crore formats)', () => {
+  const fmtDec = '[>=10000000]##\\,##\\,##\\,##0.00;[>=100000]##\\,##\\,##0.00;##,##0.00';
+  const fmtInt = '[>=10000000]##\\,##\\,##\\,##0;[>=100000]##\\,##\\,##0;##,##0';
+  assert.equal(formatNumber(65000.25, fmtDec), '65,000.25');
+  assert.equal(formatNumber(1234567.5, fmtDec), '12,34,567.50');
+  assert.equal(formatNumber(12345678.75, fmtDec), '1,23,45,678.75');
+  assert.equal(formatNumber(1234568, fmtInt), '12,34,568');
+  assert.equal(formatNumber(-1234567.5, '##\\,##\\,##0.00'), '-12,34,567.50');
+});
+
 test('number formats: text around the number stays (1.2K, 3 items, USD 1,234), signs are not written twice', () => {
   assert.equal(formatNumber(1234, '0.0,"K"'), '1.2K');
   assert.equal(formatNumber(1234567, '#,##0,,"M"'), '1M');
