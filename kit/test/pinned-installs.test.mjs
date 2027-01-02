@@ -131,6 +131,22 @@ test('a redirection after an install is not a package', () => {
   assert.deepEqual(loose('pip install requests==2.32.5 &>/dev/null flask'), ['pip install flask'])
 })
 
+test('the next line and a comment are not packages; a line that ends in \\ goes on', () => {
+  for (const c of [
+    'npm install\nnpm test',
+    'cd app\nnpm i\n\nnode server.js',
+    'npm install # from the lockfile',
+    'npm i -g typescript@5.9.3 # pinned',
+    'npm i -g \\\n  typescript@5.9.3',
+    'npx \\\n  -y some-mcp@1.2.3',
+    'pip install \\\n  requests==2.32.5',
+  ]) assert.deepEqual(loose(c), [], c)
+  // A package further down is still checked.
+  assert.deepEqual(loose('npm install\nnpm install left-pad'), ['npm install left-pad'])
+  assert.deepEqual(loose('npm install # lockfile \\\nnpm i -g left-pad'), ['npm install -g left-pad'])
+  assert.deepEqual(loose('pip install requests==2.32.5 \\\n  flask'), ['pip install flask'])
+})
+
 test('a pinned version younger than 3 days is refused; an unknown age passes', async () => {
   const now = Date.parse('2026-11-27T12:00:00Z')
   const lookup = async p => (p.name === 'fresh' ? now - 5 * 3_600_000 : p.name === 'old' ? now - 10 * 86_400_000 : null)

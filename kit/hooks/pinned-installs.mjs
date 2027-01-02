@@ -33,10 +33,12 @@ export const MIN_DAYS = Number(process.env.TASKDESK_KIT_MIN_RELEASE_DAYS ?? 3)
 // Start of a command: line start, after ; & | ( or a shell keyword, with optional sudo/env/timeout prefixes.
 const AT = String.raw`(?<=(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*${BEFORE})`
 
-/** The words after a matched command up to the next shell separator (the & of a redirection, 2>&1 or &>, is none). */
-function argsAfter(cmd, index) {
-  const rest = cmd.slice(index)
-  const end = rest.search(/[;|\n)]|(?<!>)&(?!>)/)
+/** The words after a matched command up to the next shell separator (the & of a redirection, 2>&1 or &>, is none) or
+ * comment. They start right after the command, not after the whole match: its last \s+ may have run into the next line,
+ * which is another command. A line that ends in \ goes on in the next one. */
+function argsAfter(cmd, m) {
+  const rest = cmd.slice(m.index + m[0].trimEnd().length).replace(/\\\r?\n/g, ' ')
+  const end = rest.search(/[;|\n)]|(?<=\s)#|(?<!>)&(?!>)/)
   return (end < 0 ? rest : rest.slice(0, end)).trim().split(/\s+/).filter(Boolean)
 }
 const PKG_OPTS_WITH_VALUE = new Set(['--registry', '--prefix', '-C', '--dir', '--cache', '--python', '-p', '--from', '--with', '--index-url', '-i', '--extra-index-url', '--package'])
@@ -114,7 +116,7 @@ export function check(call) {
   const pinned = []
   const npmLike = (label, re, opts = {}) => {
     for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
-      const words = argsAfter(cmd, m.index + m[0].length)
+      const words = argsAfter(cmd, m)
       if (opts.needs && !words.some(w => opts.needs.includes(w))) continue
       for (const p of packages(words)) {
         if (local(p)) continue
@@ -127,7 +129,7 @@ export function check(call) {
   // npx: when it may download. -y/--yes or a version asked for always; a bare `npx PKG` too unless PKG is already
   // installed: without a terminal (an agent's Bash) npx assumes --yes and fetches the newest release.
   for (const m of cmd.matchAll(new RegExp(AT + String.raw`npx\s+`, 'g'))) {
-    const words = argsAfter(cmd, m.index + m[0].length)
+    const words = argsAfter(cmd, m)
     const yes = words.some(w => w === '-y' || w === '--yes')
     // -p/--package PKG: npx fetches each named package; the first word after them is then the command, not a package.
     // Only npx's own: after the command name, -p belongs to the tool (tsc -p tsconfig.json).
@@ -159,7 +161,7 @@ export function check(call) {
   // Into a project without pnpm's guard: npm/yarn/bun add with a package name.
   for (const [label, re] of [['npm install', String.raw`npm\s+(?:i|install|add)\s+`], ['yarn add', String.raw`yarn\s+add\s+`], ['bun add', String.raw`bun\s+add\s+`]]) {
     for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
-      const words = argsAfter(cmd, m.index + m[0].length)
+      const words = argsAfter(cmd, m)
       if (words.some(w => w === '-g' || w === '--global')) continue
       for (const p of packages(words)) {
         if (local(p)) continue
@@ -172,7 +174,7 @@ export function check(call) {
   // Python: uvx, uv tool install, pipx install/run, pip install, uv pip install.
   const py = (label, re, firstOnly) => {
     for (const m of cmd.matchAll(new RegExp(AT + re, 'g'))) {
-      const words = argsAfter(cmd, m.index + m[0].length)
+      const words = argsAfter(cmd, m)
       if (words.includes('-r') || words.includes('--requirement') || words.includes('-e') || words.includes('--editable')) continue
       // --from PKG names the package the command comes from; --with PKG (repeatable, comma lists) adds more.
       const from = optionValues(words, ['--from'])
