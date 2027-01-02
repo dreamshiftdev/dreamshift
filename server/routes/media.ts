@@ -238,8 +238,9 @@ type Mention = { by: string | null; at: number };
  *  the events cache, so each picture read them all from disk again and held the service for seconds. */
 const mentions = new Map<string, { n: number; patches: number; owners: string; rev?: number; refs: Map<string, Mention[]> }>();
 // A chat made later with a deleted chat's id starts with no paths.
-onChange((m) => {
-  if (m.type === 'task-deleted') mentions.delete(m.id);
+onChange((msg) => {
+  const m = msg as { type: string; id?: string };
+  if (m.type === 'task-deleted' && m.id) mentions.delete(m.id);
 });
 const MEDIA_EXT = /\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?!\w|\.\w)/gi;
 
