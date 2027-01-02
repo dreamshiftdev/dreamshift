@@ -1465,11 +1465,14 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** No answer at all within the send's budget (Api.sendRaw's code 0): the connection, not a refusal of the server. */
     private fun noAnswer(e: Exception) = e is ApiException && e.code == 0 && !e.removed
 
+    private fun replyAfter(taskId: String): Double =
+        events.value.takeIf { openTask.value == taskId }?.maxOfOrNull { it.at } ?: -1.0
+
     /** A new outbox item for a text reply to the open chat `taskId` (TextOutbox). */
     private fun keptReply(taskId: String, text: String, askId: String?, serverId: String?, failed: String? = null): TextOutbox.Item {
         val now = System.currentTimeMillis()
         // The chat as the phone has it now: the server's copy of this message will be newer than its newest event.
-        val after = events.value.takeIf { openTask.value == taskId }?.maxOfOrNull { it.at } ?: -1.0
+        val after = replyAfter(taskId)
         val v = viewer
         return TextOutbox.Item(
             id = java.util.UUID.randomUUID().toString(), taskId = taskId, text = text, askId = askId, key = SendKeys.fresh(),
@@ -1488,7 +1491,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         val serverId = currentServer.value
         if (text.isBlank() && files.isEmpty() && voice == null) return
         // A voice message goes through the outbox: kept until Dreamshift has it, also while offline or across a restart.
-        if (voice != null && files.isEmpty()) { VoiceOutbox.send(ctx, id, voice, text, askId); return }
+        if (voice != null && files.isEmpty()) { VoiceOutbox.send(ctx, id, voice, text, askId, after = replyAfter(id)); return }
         if (offline.value) {
             // Nothing can go out now: a text waits in the outbox for the connection, files go back with the draft.
             if (files.isEmpty() && voice == null && !p.isDemo) TextOutbox.add(keptReply(id, text.trim(), askId, serverId, failed = tr("Not connected.")))
@@ -1622,7 +1625,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             (if (t == openTask.value && chatLoaded.value) events.value else keptChats[t])?.let { TextOutbox.settle(t, it) }
         }
         // Never one that a later message of mine went past or is on its way ahead of (OutboxRules.newerWent, #7396),
-        // and a text only when the chat it was settled against reaches back to it (OutboxRules.reachesBack): the open
+        // and only when the chat it was settled against reaches back to it (OutboxRules.reachesBack): the open
         // chat may hold only its end, a chat read here is read whole.
         val mayGo = HashSet<String>()
         (texts().map { it.taskId } + voices().map { it.taskId }).distinct().forEach { t ->
@@ -1631,11 +1634,12 @@ class Store(app: Application) : AndroidViewModel(app) {
             val all = mine.map { it.second }
             mine.forEach { (id, m) -> if (m.state == OutboxRules.State.FAILED && !OutboxRules.newerWent(m, all)) mayGo += id }
         }
-        fun reaches(item: TextOutbox.Item) = OutboxRules.reachesBack(item.after, if (item.taskId == openTask.value && chatLoaded.value) openChatFrom() else null)
+        fun from(taskId: String) = if (taskId == openTask.value && chatLoaded.value) openChatFrom() else null
+        fun reaches(item: TextOutbox.Item) = OutboxRules.reachesBack(item.after, from(item.taskId))
         // One the loaded chat does not reach back to waits for the person: its line no longer says it sends by itself.
         for (item in texts()) if (item.failed) { val far = !reaches(item); if (far != item.outOfReach) TextOutbox.change(item.id) { it.copy(outOfReach = far) } }
         for (item in texts()) if (item.id in mayGo && reaches(item) && OutboxRules.resendNow(item.at, OutboxRules.State.of(item.state), conn(item.taskId, item.triedAt, item.failedAt))) sendKept(p, item, auto = true)
-        for (item in voices()) if (item.id in mayGo && OutboxRules.resendNow(item.at, OutboxRules.State.FAILED, conn(item.taskId, item.triedAt, item.failedAt))) VoiceOutbox.retry(ctx, item.id, auto = true)
+        for (item in voices()) if (item.id in mayGo && item.reachesBack(from(item.taskId)) && OutboxRules.resendNow(item.at, OutboxRules.State.FAILED, conn(item.taskId, item.triedAt, item.failedAt))) VoiceOutbox.retry(ctx, item.id, auto = true)
     }
 
     /** One task's sends, one after the other (a fair Mutex: in the order they were sent), voice messages too (VoiceOutbox). */

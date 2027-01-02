@@ -53,6 +53,12 @@ class OutboxRulesTest {
         for (c in overtaken) { val all = mine(c); val went = c["went"]!!.jsonPrimitive.long; assertEquals(str(c, "name"), want(c), all.indices.filter { OutboxRules.overtakenBy(all[it], went) }) }
         val reach = file["reach"]!!.jsonArray.map { it.jsonObject }
         assertTrue(reach.isNotEmpty())
-        for (c in reach) assertEquals(str(c, "name"), c["want"]!!.jsonPrimitive.boolean, OutboxRules.reachesBack(c["after"]!!.jsonPrimitive.double, c["from"]?.jsonPrimitive?.doubleOrNull))
+        for (c in reach) {
+            val after = c["after"]!!.jsonPrimitive.double
+            val from = c["from"]?.jsonPrimitive?.doubleOrNull
+            val want = c["want"]!!.jsonPrimitive.boolean
+            assertEquals(str(c, "name"), want, OutboxRules.reachesBack(after, from))
+            assertEquals(str(c, "name"), want, VoiceOutbox.Item("voice", "chat", "voice.wav", after = after).reachesBack(from))
+        }
     }
 }
