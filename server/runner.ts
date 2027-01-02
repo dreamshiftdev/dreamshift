@@ -9398,9 +9398,11 @@ export async function gated(t: Task, job: WorkflowJob, check = runGate, launch =
     return;
   }
   // The gate took a while: the person or another turn may have come first. A due run then waits with the gate's output
-  // (`gateSaidYes`): a gate that keeps its own cursor would not report the same news again.
+  // (`gateSaidYes`): a gate that keeps its own cursor would not report the same news again. A new time set while the
+  // gate ran (an edit, Resume) ends that wait and stays.
   if (!freeForRun(now)) {
-    if (job.nextRunAt > at || current.cron !== job.cron) return;
+    const newTimeWhileGateRan = current.cron !== job.cron || current.nextRunAt !== job.nextRunAt;
+    if (job.nextRunAt > at || newTimeWhileGateRan) return;
     yesWaits.set(`${t.id}/${job.id}`, { due: job.nextRunAt, gate: job.gate!, note: d.note, launch });
     // The check is marked at the due time itself (`gateSaidYes`): a gate that said no writes its own time instead.
     patchJob({ lastCheckAt: job.nextRunAt, skips: 0, nextRunAt: job.nextRunAt });

@@ -415,6 +415,28 @@ test('a pending gate cannot start a paused, ended or deleted routine, or one wit
   }
 });
 
+test('a new time set while the gate runs stays when the gate says yes to a busy chat', async () => {
+  const { gated } = await import('./runner.ts');
+  const due = Date.now() - 60_000;
+  const tomorrow = Date.now() + 24 * 3_600_000;
+  const job = { id: 'one', cron: '0 9 * * *', prompt: 'check', gate: 'true', nextRunAt: due };
+  const task = store.createTask({ prompt: 'synthetic', cwd: dir, model: 'm' });
+  store.updateTask(task.id, { busy: false, pending: null, workflow: { jobs: [job] } });
+
+  let finish!: (result: ReturnType<typeof r>) => void;
+  const result = new Promise<ReturnType<typeof r>>((resolve) => { finish = resolve; });
+  const checking = gated(task, job, () => result, () => {});
+
+  // Pause and Resume while the gate runs: Resume moves the passed time to the cron's next one.
+  store.updateTask(task.id, { busy: true, workflow: { jobs: [{ ...job, nextRunAt: tomorrow }] } });
+  finish(r(0));
+  await checking;
+
+  const after = store.getTask(task.id)!.workflow!.jobs[0];
+  store.deleteTask(task.id);
+  assert.equal(after.nextRunAt, tomorrow, 'the next run stays where Resume put it');
+});
+
 test('a gate\'s output and error tails never start with half an emoji', () => {
   // An odd number of units after the cut point: a plain slice of the last 4000 (1000) starts with a pair's low half.
   const out = `${'😀'.repeat(2500)}z`;
