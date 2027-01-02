@@ -55,9 +55,10 @@ export function spokenMarks(text: string, languages: readonly string[]): string 
   const mine = (lang: string) => languages.some((l) => l.toLowerCase().split('-')[0] === lang);
   // A comma or period whisper put between the article and the name ends the phrase: "Ich will die. Neue Zeile."
   const keep = (m: Mark, hit: string, before: string) => !!m.named && !/^[ \t]*[,.]/.test(hit) && m.named.test(before);
-  // The name took the space after it. Before a number it goes back here, not in the tidy-up below: a mark already in the
-  // text may belong to the number (a URL's "?1="). Not after a colon, which can be part of it ("9 Doppelpunkt 30").
-  const gap = (m: Mark, rest: string) => (/[?!;)“]/.test(m.to) && /^[\p{Sc}+-]?\p{N}/u.test(rest) ? ' ' : '');
+  // The name took the space after it. It goes back here, not in the tidy-up below: a mark already in the text stays as
+  // it is ("Mitarbeiter:innen", a URL's "?q="). Not between a colon and a number ("9 Doppelpunkt 30").
+  const gap = (m: Mark, rest: string) =>
+    (/[?!:;)“]/.test(m.to) && /^\p{L}/u.test(rest)) || (/[?!;)“]/.test(m.to) && /^[\p{Sc}+-]?\p{N}/u.test(rest)) ? ' ' : '';
   for (const m of MARKS.filter((x) => mine(x.lang)))
     out = out.replace(m.re, (hit: string, at: number, all: string) =>
       keep(m, hit, all.slice(0, at)) ? hit : m.to + gap(m, all.slice(at + hit.length)),
@@ -67,7 +68,6 @@ export function spokenMarks(text: string, languages: readonly string[]): string 
       .replace(/[ \t]+\n/g, '\n')
       .replace(/\n[ \t]+/g, '\n')
       .replace(/\(\s+/g, '(')
-      .replace(/([?!:;)“])(?=\p{L})/gu, '$1 ')
       .replace(/ {2,}/g, ' ')
       // A capital after a new line and after ? and !. Not at the start: the text may go on a sentence at the cursor.
       .replace(/(\n|[?!] )(\p{Ll})/gu, (_, a: string, c: string) => a + c.toUpperCase())

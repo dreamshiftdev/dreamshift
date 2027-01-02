@@ -144,3 +144,7 @@ test('spokenMarks: only the names in the person\'s languages', () => {
   assert.equal(spokenMarks('Ich sage question mark', ['de']), 'Ich sage question mark');
   assert.equal(spokenMarks('Tu viens Fragezeichen question mark', ['fr']), 'Tu viens Fragezeichen question mark');
 });
+
+test('a colon already in a word stays as it is (German gender forms)', () => {
+  assert.equal(spokenMarks('Liebe Mitarbeiter:innen und Kund:innen', ['de']), 'Liebe Mitarbeiter:innen und Kund:innen');
+});
