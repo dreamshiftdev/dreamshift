@@ -640,6 +640,22 @@ test('an import never shares a private group it matches by key or name', () => {
   assert.equal(issues.findIssue('bob', secret.id), undefined, 'Bob still does not see it');
 });
 
+test("a teammate's import leaves a private to-do's last imported status for its owner", () => {
+  issues.addGroup('ann', { name: 'Private import', shared: false, key: 'PIM' });
+  const open = {
+    ext: { linear: 'lin-pim-1', linearTeam: 'PIM' }, key: 'PIM-1', text: 'Imported',
+    status: 'todo' as const, priority: 0, labels: [],
+    group: { name: 'Private import', key: 'PIM' }, assignee: null, at: 1,
+  };
+  const done = { ...open, status: 'done' as const };
+  assert.equal(issues.importIssues('ann', [open]).added, 1);
+  assert.equal(issues.findIssue('bob', open.key), undefined);
+  assert.equal(issues.importIssues('bob', [done]).skipped, 1);
+  assert.equal(issues.findIssue('ann', open.key)?.ext?.state, 'todo');
+  assert.equal(issues.importIssues('ann', [done]).updated, 1);
+  assert.equal(issues.findIssue('ann', open.key)?.status, 'done');
+});
+
 test('agentTodos: an agent cannot restore a removed personal to-do by sending assignee: agent', async () => {
   const { callApi } = await import('./tools.ts');
   const { saveSettings } = await import('./settings.ts');

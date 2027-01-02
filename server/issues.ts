@@ -1282,7 +1282,7 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
         old.updatedAt = now;
         updated++;
       } else skipped++;
-      old.ext = { ...old.ext, ...(visible && x.ext.linearTeam ? { linearTeam: x.ext.linearTeam } : {}), state: x.status };
+      if (visible) old.ext = { ...old.ext, ...(x.ext.linearTeam ? { linearTeam: x.ext.linearTeam } : {}), state: x.status };
       continue;
     }
     if (closed(x.status)) {
