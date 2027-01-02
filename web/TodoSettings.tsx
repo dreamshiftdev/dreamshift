@@ -17,7 +17,7 @@ import { AGENT_TODO_MODES, DONE_WINDOWS, STATUS_NAMES, agentTodosOf, doneWindowO
 import { GROUP_COLORS } from "./todos.ts";
 import { TODOS_EVENT } from "./Todos.tsx";
 import { StatusIcon } from "./Issues.tsx";
-import { undoable } from "./undo.ts";
+import { pickSetting, undoable } from "./undo.ts";
 import { agoText } from "./ago.ts";
 import { isMultiplayer } from "./team.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
@@ -90,21 +90,13 @@ export function TodosSettingsPage({ flash, onImport, inSidebar, onSidebar }: { f
     window.addEventListener(TODOS_EVENT, load);
     return () => window.removeEventListener(TODOS_EVENT, load);
   }, []);
-  const saveStyle = (v: TodoStyle) => {
-    const was = style;
-    setStyle(v);
-    api.saveSettings({ todoStyle: v }).then(settingsChanged, (e: Error) => (setStyle(was), flash(e.message)));
-  };
-  const saveDone = (v: DoneWindow) => {
-    const was = doneWindow;
-    setDoneWindow(v);
-    api.saveSettings({ doneWindow: v }).then(settingsChanged, (e: Error) => (setDoneWindow(was), flash(e.message)));
-  };
-  const saveAgentTodos = (v: AgentTodos) => {
-    const was = agentTodos;
-    setAgentTodos(v);
-    api.saveSettings({ agentTodos: v }).then(settingsChanged, (e: Error) => (setAgentTodos(was), flash(e.message)));
-  };
+  const fail = (e: Error) => flash(e.message);
+  const saveStyle = (v: TodoStyle) =>
+    void pickSetting(v === "simple" ? tr("To-dos: simple checklist") : tr("To-dos: advanced, with board, status and priority"), style!, v, setStyle, (s) => api.saveSettings({ todoStyle: s }).then(settingsChanged)).catch(fail);
+  const saveDone = (v: DoneWindow) =>
+    void pickSetting(tr("To-dos: show done ones: {name}", { name: tr(DONE_WINDOWS.find((w) => w.id === v)!.hint) }), doneWindow!, v, setDoneWindow, (w) => api.saveSettings({ doneWindow: w }).then(settingsChanged)).catch(fail);
+  const saveAgentTodos = (v: AgentTodos) =>
+    void pickSetting(`${tr("Add and edit to-dos")}: ${tr(AGENT_TODO_MODES.find((m) => m.id === v)!.name)}`, agentTodos!, v, setAgentTodos, (m) => api.saveSettings({ agentTodos: m }).then(settingsChanged)).catch(fail);
   const used = status ? SOURCES.filter((s) => status[s.id].all || status[s.id].runs.length).length : 0;
   return (
     <>

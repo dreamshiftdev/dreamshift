@@ -173,6 +173,20 @@ export function samePick(now: Record<string, unknown> | null | undefined, next: 
   return !!now && Object.entries(next).every(([k, v]) => (now[k] ?? null) === (v ?? null));
 }
 
+/** A setting picked from a few values: it shows at once and is one step, whose undo shows and saves the value before.
+ *  A failed save shows the value before again. False when it was that value already (no call, no step). */
+export async function pickSetting<T>(what: string, was: T, next: T, show: (v: T) => void, save: (v: T) => Promise<unknown>): Promise<boolean> {
+  if (was === next) return false;
+  show(next);
+  try {
+    await undoable(what, () => save(next), () => (show(was), save(was)));
+    return true;
+  } catch (e) {
+    show(was);
+    throw e;
+  }
+}
+
 /** A short quote of a title for the toast: “Fix the login page”. */
 export function quote(s: string | undefined | null, max = 40): string {
   const t = (s ?? "").replace(/\s+/g, " ").trim();

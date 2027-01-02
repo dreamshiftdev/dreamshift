@@ -34,7 +34,7 @@ import { needsYou } from "./view.ts";
 import { ISSUE_STATUSES, LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addBodyFor, addThenClear, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, duplicateLabel, existingGroup, groupingsFor, groupIssues, groupOpenCount, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, boardLaneIds, peopleLaneName, matches, nextWho, quickAddHow, shownFor, mineGroupIds, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
-import { record, undoable, undoNewChat } from "./undo.ts";
+import { pickSetting, record, undoable, undoNewChat } from "./undo.ts";
 import { clip } from "../shared/text/clip.ts";
 import { langLocale, serverText, t, useT } from "./i18n.ts";
 import { isTyping, inField, inOverlay, ownEsc, escUsed, ownEnter, renameKeys } from "./typing.ts";
@@ -279,19 +279,13 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, remov
     };
   }, []);
   const setDoneWindow = (w: DoneWindow) => {
-    const was = doneWindow;
-    setDoneWindowState(w);
     setAllDone(false);
-    api.saveSettings({ doneWindow: w }).catch((e: Error) => (setDoneWindowState(was), flash(e.message)));
+    pickSetting(tr("To-dos: show done ones: {name}", { name: tr(DONE_WINDOWS.find((x) => x.id === w)!.hint) }), doneWindow, w, setDoneWindowState, (x) => api.saveSettings({ doneWindow: x })).catch((e: Error) => flash(e.message));
   };
   const setStyle = (v: TodoStyle) => {
-    const was = style;
-    setStyleState(v);
+    const what = v === "simple" ? tr("To-dos: simple checklist") : tr("To-dos: advanced, with board, status and priority");
     setOrderOpen(false);
-    api.saveSettings({ todoStyle: v }).then(
-      () => flash(v === "simple" ? tr("To-dos: simple checklist") : tr("To-dos: advanced, with board, status and priority")),
-      (e: Error) => (setStyleState(was), flash(e.message)),
-    );
+    pickSetting(what, style, v, setStyleState, (s) => api.saveSettings({ todoStyle: s })).then((changed) => changed && flash(what), (e: Error) => flash(e.message));
   };
   const doneWin = DONE_WINDOWS.find((w) => w.id === doneWindow)!;
   const [hidden, setHidden] = useState<Prop[]>(() => cleanHidden(store.get("issues:hide")));
