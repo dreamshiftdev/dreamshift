@@ -14,7 +14,7 @@ import { t, uiLocale, useT, whenAt } from "./i18n.ts";
 import { history, record, recordCant, undoable, type UndoStep } from "./undo.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
 import { remindAtOf, suggestWhen } from "./when.ts";
-import { attemptKey, cancelInFlight, endAttempt, isNetworkError, restoreOnScheduleUndo, UNDO_DEFAULT } from "./sendlater.ts";
+import { attemptKey, canEditScheduled, cancelInFlight, endAttempt, isNetworkError, restoreOnScheduleUndo, UNDO_DEFAULT } from "./sendlater.ts";
 import { SetRow } from "./Settings.tsx";
 import { failedList, localZone, REMIND_PRESETS, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, mailSnapshotOf, replySnapshotOf, waitingFollowUp, type FollowUp, type OutBody, type OutItem, type OutKind, type Remind, type ReplySnapshot, type UndoSeconds } from "./sendlater.ts";
 import type { MailDraft } from "./mailcompose.ts";
@@ -208,15 +208,19 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
 }
 
 /** Cancel (or Edit: its text back into the compose) of a send later. Z brings it back (`restore`). */
-export function cancelHeld(item: OutItem, edit: boolean, undoSchedule = false): Promise<unknown> {
-  const run = () =>
-    api.inboxOutCancel(item.id).then((r) => {
-      if (edit || (undoSchedule && restoreOnScheduleUndo(r.item, () => localStorage.getItem("inbox:compose")))) giveBack(r.item);
-      loadOutbox();
-      return r;
-    });
-  if (undoSchedule) return run();
-  return undoable(edit ? t("Took the scheduled send back to edit it") : t("Cancelled a scheduled send"), run, () => api.inboxOutRestore(item.id).then(() => loadOutbox()));
+export async function cancelHeld(item: OutItem, edit: boolean, undoSchedule = false): Promise<unknown> {
+  const readDraft = () => localStorage.getItem("inbox:compose");
+  if (edit && !canEditScheduled(item, readDraft)) throw new Error(t("Finish or discard your draft in New mail first. The scheduled send is unchanged."));
+
+  const run = () => api.inboxOutCancel(item.id);
+  const result = undoSchedule
+    ? await run()
+    : await undoable(edit ? t("Took the scheduled send back to edit it") : t("Cancelled a scheduled send"), run, () => api.inboxOutRestore(item.id).then(() => loadOutbox()));
+  loadOutbox();
+  // A draft can appear during the request. Keep the cancellation undoable without overwriting it.
+  if (edit && !canEditScheduled(result.item, readDraft)) throw new Error(t("A new draft appeared. The scheduled mail was cancelled. Use Undo to schedule it again."));
+  if (edit || (undoSchedule && restoreOnScheduleUndo(result.item, readDraft))) giveBack(result.item);
+  return result;
 }
 
 // ---- The toast: "Sending… Undo (Z)" with the seconds left ----

@@ -273,6 +273,11 @@ export function restoreOnScheduleUndo(item: OutItem, read: () => string | null):
   }
 }
 
+/** Edit cancels the scheduled send. Only new mail needs the single local draft slot. */
+export function canEditScheduled(item: OutItem, read: () => string | null): boolean {
+  return item.kind === "reply" || restoreOnScheduleUndo(item, read);
+}
+
 /** The reply box when a send's text comes back (Undo, Edit of a send later, a failure): what is in the box now (a newer
  *  draft, or text typed since) stays under it, so neither is lost; a box that holds the text already as a paragraph of
  *  its own (`holdsParagraph`, the chat's rule, cases web/draftmerge.cases.json) stays as it is. The service keeps a

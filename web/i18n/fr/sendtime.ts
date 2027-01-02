@@ -29,6 +29,8 @@ export const FR_SENDTIME: Record<string, string> = {
   "Remind me if no reply in": "Me rappeler si pas de réponse dans",
   "Edit: the text goes back into the compose": "Modifier : le texte revient dans le brouillon",
   "Scheduled send cancelled": "Envoi planifié annulé",
+  "Finish or discard your draft in New mail first. The scheduled send is unchanged.": "Terminez ou supprimez d’abord votre brouillon dans « Nouveau message ». L’envoi planifié reste inchangé.",
+  "A new draft appeared. The scheduled mail was cancelled. Use Undo to schedule it again.": "Un nouveau brouillon est apparu. L’envoi planifié a été annulé. Utilisez « Annuler » pour le reprogrammer.",
   "Cancel the scheduled send; Z brings it back": "Annuler l’envoi planifié ; Z le restaure",
   "since your message {when}": "depuis votre message {when}",
   "Reminds you {when} if nobody replies": "Vous rappelle {when} si personne ne répond",
