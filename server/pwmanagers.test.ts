@@ -220,6 +220,40 @@ test('KeePassXC: entries with their group path; recycle bin and history are neve
   assert.throws(() => kpx.credOf(pwm.encodeToken('keepassxc', { file: '/a/../b.kdbx', password: 'x' })), /absolute/);
 });
 
+test('KeePassXC: field references resolve within the chosen group only and keep protected fields protected (#7466)', () => {
+  const mainId = '1'.repeat(32);
+  const cloneId = '2'.repeat(32);
+  const privateId = '3'.repeat(32);
+  const crossId = '4'.repeat(32);
+  const leakId = '5'.repeat(32);
+  const hiddenUserId = '6'.repeat(32);
+  const xml = `${kxml(uuid('f'.repeat(32)))}<Group><UUID>${uuid('0'.repeat(32))}</UUID><Name>Root</Name>
+    <Group><UUID>${uuid('a'.repeat(32))}</UUID><Name>Agents</Name>
+      ${entry(mainId, { Title: 'Main', URL: 'https://main.example.com', UserName: 'alice', Password: PASSWORD })}
+      ${entry(cloneId, { Title: 'Clone', URL: 'https://clone.example.com', UserName: `{REF:U@I:${mainId.toUpperCase()}}`, Password: `{REF:P@I:${mainId.toUpperCase()}}` })}
+      ${entry(crossId, { Title: 'Cross', URL: 'https://cross.example.com', UserName: `{REF:U@I:${privateId.toUpperCase()}}`, Password: `{REF:P@I:${privateId.toUpperCase()}}` })}
+      ${entry(leakId, { Title: `{REF:P@I:${mainId.toUpperCase()}}`, URL: 'https://leak.example.com', UserName: `{REF:P@I:${mainId.toUpperCase()}}`, Password: 'own' })}
+      <Entry><UUID>${uuid(hiddenUserId)}</UUID><String><Key>Title</Key><Value>HiddenUser</Value></String><String><Key>URL</Key><Value>https://hidden.example.com</Value></String><String><Key>UserName</Key><Value ProtectInMemory="True">secret-user</Value></String><String><Key>Password</Key><Value ProtectInMemory="True">own</Value></String></Entry>
+    </Group>
+    <Group><UUID>${uuid('b'.repeat(32))}</UUID><Name>Private</Name>
+      ${entry(privateId, { Title: 'Bank', URL: 'https://bank.example.com', UserName: 'boss', Password: 'bank-secret' })}
+    </Group>
+  </Group></Root></KeePassFile>`;
+  const all = kpx.entriesOf(xml);
+  const list = kpx.listOf(all, 'Agents');
+  assert.equal(list.find((m) => m.id === cloneId)?.user, 'alice');
+  assert.deepEqual(kpx.itemOf(all, 'Agents', cloneId).secrets, { username: 'alice', password: PASSWORD });
+  // Never resolves across to another group outside the chosen scope.
+  assert.equal(list.find((m) => m.id === crossId)?.user, undefined);
+  assert.throws(() => kpx.itemOf(all, 'Agents', crossId), /missing or outside/);
+  // Never leaks a protected Password into clear Title or UserName metadata, and hides a protected UserName from listOf.
+  const leakMeta = list.find((m) => m.id === leakId)!;
+  assert.ok(!leakMeta.title.includes(PASSWORD));
+  assert.equal(leakMeta.user, undefined);
+  assert.equal(list.find((m) => m.id === hiddenUserId)?.user, undefined);
+  assert.equal(kpx.itemOf(all, 'Agents', hiddenUserId).secrets.username, 'secret-user');
+});
+
 const hasKpx = spawnSync('keepassxc-cli', ['--version']).status === 0;
 test('KeePassXC: a real database through keepassxc-cli (skipped without it)', { skip: !hasKpx && 'keepassxc-cli is not installed' }, async () => {
   const db = path.join(tmp, 'agents.kdbx');

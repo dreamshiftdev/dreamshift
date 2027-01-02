@@ -16,10 +16,10 @@ import path from 'node:path';
 import type { ItemMeta, ItemSecrets } from './onepass.ts';
 import { hostOf } from './onepass.ts';
 import { type Manager, decodeToken, findBin, firstErrorLine, runCli } from './pwmanagers.ts';
-import { decodeEntities } from '../kit/lib/mailtext.mjs';
+import { type KeepassEntry, type XNode, parseXml as parseKeepassXml, readKeepassXml, resolveKeepassEntries, totpOf, urlsOf } from './keepass.ts';
 
-/** keepassxc-cli output: a reference to no character is dropped, not kept as text. */
-const DROP_INVALID = { invalid: '' };
+/** keepassxc-cli output: strict XML, and a reference to no character is dropped, not kept as text. */
+const KPX_XML = { strict: true, invalidEntity: '' } as const;
 
 export type KpxCred = { file: string; password: string; keyFile?: string };
 
@@ -34,68 +34,13 @@ export function credOf(token: string): KpxCred {
   return { file: c.file, password: c.password ?? '', ...(c.keyFile ? { keyFile: c.keyFile } : {}) };
 }
 
-// ---------- a small XML reader (KeePass XML only: elements, attributes, text, the five entities, CDATA) ----------
+export const parseXml = (xml: string): XNode => parseKeepassXml(xml, KPX_XML);
 
-export type XNode = { name: string; attrs: Record<string, string>; kids: XNode[]; text: string };
-
-export function parseXml(xml: string): XNode {
-  const root: XNode = { name: '#root', attrs: {}, kids: [], text: '' };
-  const stack: XNode[] = [root];
-  const re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<\/([^\s>]+)\s*>|<([^\s/>]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(xml))) {
-    const top = stack[stack.length - 1];
-    if (m[1] !== undefined) top.text += m[1];
-    else if (m[2] !== undefined) {
-      if (stack.length > 1 && top.name === m[2]) stack.pop();
-      else throw new Error('KeePassXC: the export is not well-formed XML.');
-    } else if (m[3] !== undefined) {
-      const attrs: Record<string, string> = {};
-      for (const a of (m[4] ?? '').matchAll(/([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]] = decodeEntities(a[2] ?? a[3] ?? '', DROP_INVALID);
-      const n: XNode = { name: m[3], attrs, kids: [], text: '' };
-      top.kids.push(n);
-      if (!m[5]) stack.push(n);
-    } else if (m[6] !== undefined) top.text += decodeEntities(m[6], DROP_INVALID);
-  }
-  if (stack.length !== 1) throw new Error('KeePassXC: the export is not well-formed XML.');
-  return root;
-}
-
-const kid = (n: XNode | undefined, name: string) => n?.kids.find((k) => k.name === name);
-const kids = (n: XNode | undefined, name: string) => n?.kids.filter((k) => k.name === name) ?? [];
-
-/** A KeePass UUID (base64 of 16 bytes) as 32 hex digits. */
-export const idOf = (b64: string) => {
-  const b = Buffer.from(b64.trim(), 'base64');
-  return b.length === 16 ? b.toString('hex') : null;
-};
-
-export type KpxEntry = { id: string; group: string[]; fields: Record<string, string> };
+export type KpxEntry = KeepassEntry;
 
 /** Every live entry of the database (not in the recycle bin, not an old version), with its group path below the root. */
 export function entriesOf(xml: string): KpxEntry[] {
-  const doc = kid(parseXml(xml), 'KeePassFile');
-  if (!doc) throw new Error('KeePassXC: not a KeePass export.');
-  const meta = kid(doc, 'Meta');
-  const bin = kid(meta, 'RecycleBinEnabled')?.text.trim() === 'False' ? null : kid(meta, 'RecycleBinUUID')?.text.trim() || null;
-  const out: KpxEntry[] = [];
-  const walk = (g: XNode, at: string[]) => {
-    if (bin && kid(g, 'UUID')?.text.trim() === bin) return;
-    for (const e of kids(g, 'Entry')) {
-      const id = idOf(kid(e, 'UUID')?.text ?? '');
-      if (!id) continue;
-      const fields: Record<string, string> = {};
-      for (const s of kids(e, 'String')) {
-        const k = kid(s, 'Key')?.text ?? '';
-        if (k) fields[k] = kid(s, 'Value')?.text ?? '';
-      }
-      out.push({ id, group: at, fields });
-    }
-    for (const sub of kids(g, 'Group')) walk(sub, [...at, kid(sub, 'Name')?.text ?? '']);
-  };
-  const top = kid(kid(doc, 'Root'), 'Group');
-  if (top) walk(top, []);
-  return out;
+  return readKeepassXml(xml, KPX_XML).entries.filter((e) => !!e.id);
 }
 
 /** The entry is in the scope: "*" (everything), or the group path ("Work/Agents") or one below it. */
@@ -106,34 +51,30 @@ export function inScope(e: KpxEntry, scope: string): boolean {
   return want.length <= e.group.length && want.every((w, i) => e.group[i].trim().toLowerCase() === w);
 }
 
-const URL_KEY = /^(URL|KP2A_URL(_\d+)?|URL_\d+)$/i;
-const hostsOf = (e: KpxEntry) => [...new Set(Object.entries(e.fields).filter(([k]) => URL_KEY.test(k)).map(([, v]) => hostOf(v)).filter((h): h is string => !!h))];
+const hostsOf = (e: KpxEntry) => [...new Set(urlsOf(e.fields).map((v) => hostOf(v)).filter((h): h is string => !!h))];
 const titleOf = (e: KpxEntry) => (e.fields.Title ?? '').slice(0, 120) || e.id;
 
-/** The entry's TOTP as an otpauth URI or base32 secret: KeePassXC's `otp` field, else `TOTP Seed` + `TOTP Settings`. */
-export function totpOf(f: Record<string, string>): string | undefined {
-  const otp = f.otp?.trim();
-  if (otp) return otp;
-  const seed = f['TOTP Seed']?.trim().replace(/\s/g, '');
-  if (!seed) return undefined;
-  const [period, digits] = (f['TOTP Settings'] ?? '').split(';');
-  if (!digits || !/^\d+$/.test(digits) || !/^\d+$/.test(period ?? '')) return seed;
-  return `otpauth://totp/KeePass?secret=${encodeURIComponent(seed)}&period=${period}&digits=${digits}`;
-}
+/** Entries inside `scope` with `{REF:...}` resolved strictly within that scope. */
+const scoped = (entries: KpxEntry[], scope: string) => resolveKeepassEntries(entries.filter((e) => inScope(e, scope)));
 
 /** The scope's login entries (with a website), no secrets. */
 export function listOf(entries: KpxEntry[], scope: string): ItemMeta[] {
-  return entries
-    .filter((e) => inScope(e, scope))
+  return scoped(entries, scope)
     .map((e) => ({ e, hosts: hostsOf(e) }))
     .filter((x) => x.hosts.length)
-    .map(({ e, hosts }) => ({ id: e.id, title: titleOf(e), hosts, ...(e.fields.UserName && e.fields.UserName.length < 200 ? { user: e.fields.UserName } : {}) }));
+    .map(({ e, hosts }) => ({
+      id: e.id,
+      title: titleOf(e),
+      hosts,
+      ...(!e.protectedFields?.has('UserName') && e.fields.UserName && e.fields.UserName.length < 200 ? { user: e.fields.UserName } : {}),
+    }));
 }
 
 /** One entry of the scope with its secrets. */
 export function itemOf(entries: KpxEntry[], scope: string, id: string): { meta: ItemMeta | null; secrets: ItemSecrets } {
-  const e = entries.find((x) => x.id === id.toLowerCase());
-  if (!e || !inScope(e, scope)) return { meta: null, secrets: {} };
+  const e = scoped(entries, scope).find((x) => x.id === id.toLowerCase());
+  if (!e) return { meta: null, secrets: {} };
+  if (e.unresolvedSecret) throw new Error('KeePassXC: this entry takes its username or password from another entry that is missing or outside the chosen group.');
   const otp = totpOf(e.fields);
   const f = e.fields;
   return { meta: { id: e.id, title: titleOf(e), hosts: hostsOf(e) }, secrets: { ...(f.UserName ? { username: f.UserName } : {}), ...(f.Password ? { password: f.Password } : {}), ...(otp ? { otp } : {}) } };

@@ -37,6 +37,7 @@ paths:
   - "server/pwmanagers.ts"
   - "server/bitwarden.ts"
   - "scripts/install-bw.sh"
+  - "server/keepass.ts"
   - "server/keepassxc.ts"
   - "server/pwmanagers.test.ts"
   - "server/pwguides.ts"

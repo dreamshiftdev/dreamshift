@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
-import { FORMATS, detectFormat, parseImport, parseXml, readZip, type ImportFormat } from './pwimport.ts';
+import { parseXml } from './keepass.ts';
+import { FORMATS, detectFormat, parseImport, readZip, type ImportFormat } from './pwimport.ts';
 
 // ---------- a tiny ZIP writer (deflate, or stored with `store`) ----------
 
@@ -750,4 +751,68 @@ test('CSV: leading blank lines before the header or sep= line do not hide the co
 
   const withSep = read('export.csv', Buffer.from('\uFEFF \r\nsep=;\r\n\r\nname;url;username;password\r\nMail;https://mail.example;bob;pw2\r\n'), 'chrome-csv');
   assert.deepEqual(withSep.items.map((i) => [i.title, i.username, i.password]), [['Mail', 'bob', 'pw2']]);
+});
+
+test('KeePass: field references resolve within XML, keep protected fields out of clear fields, and warn on CSV (#7466)', () => {
+  const b64 = (hex: string) => Buffer.from(hex, 'hex').toString('base64');
+  const mainId = '1'.repeat(32);
+  const binEntryId = '9'.repeat(32);
+  const binGroupId = 'f'.repeat(32);
+  const xml = `<?xml version="1.0" encoding="utf-8"?><KeePassFile>
+    <Meta><RecycleBinEnabled>True</RecycleBinEnabled><RecycleBinUUID>${b64(binGroupId)}</RecycleBinUUID></Meta>
+    <Root><Group><Name>Root</Name>
+      <Entry><UUID>${b64(mainId)}</UUID>
+        <String><Key>Title</Key><Value>Main</Value></String>
+        <String><Key>URL</Key><Value>https://main.example.com</Value></String>
+        <String><Key>UserName</Key><Value>alice</Value></String>
+        <String><Key>Password</Key><Value ProtectInMemory="True">real-secret</Value></String>
+      </Entry>
+      <Entry><UUID>${b64('2'.repeat(32))}</UUID>
+        <String><Key>Title</Key><Value>Clone</Value></String>
+        <String><Key>URL</Key><Value>https://clone.example.com</Value></String>
+        <String><Key>UserName</Key><Value>{REF:U@I:${mainId.toUpperCase()}}</Value></String>
+        <String><Key>Password</Key><Value ProtectInMemory="True">{REF:P@I:${mainId.toUpperCase()}}</Value></String>
+      </Entry>
+      <Entry><UUID>${b64('3'.repeat(32))}</UUID>
+        <String><Key>Title</Key><Value>FromBin</Value></String>
+        <String><Key>URL</Key><Value>https://bin.example.com</Value></String>
+        <String><Key>UserName</Key><Value>bob</Value></String>
+        <String><Key>Password</Key><Value ProtectInMemory="True">{REF:P@I:${binEntryId.toUpperCase()}}</Value></String>
+      </Entry>
+      <Entry><UUID>${b64('4'.repeat(32))}</UUID>
+        <String><Key>Title</Key><Value>{REF:P@I:${mainId.toUpperCase()}}</Value></String>
+        <String><Key>URL</Key><Value>https://clear.example.com</Value></String>
+        <String><Key>Password</Key><Value ProtectInMemory="True">own-pw</Value></String>
+      </Entry>
+      <Group><UUID>${b64(binGroupId)}</UUID><Name>Recycle Bin</Name>
+        <Entry><UUID>${b64(binEntryId)}</UUID>
+          <String><Key>Title</Key><Value>Deleted</Value></String>
+          <String><Key>Password</Key><Value ProtectInMemory="True">deleted-secret</Value></String>
+        </Entry>
+      </Group>
+    </Group></Root></KeePassFile>`;
+  const r = read('db.xml', buf(xml), 'keepass-xml');
+  const byUrl = (u: string) => r.items.find((i) => i.urls.includes(u))!;
+  assert.equal(byUrl('https://clone.example.com').username, 'alice');
+  assert.equal(byUrl('https://clone.example.com').password, 'real-secret');
+  assert.equal(byUrl('https://bin.example.com').password, undefined, 'never resolve from recycle bin or save raw {REF:...}');
+  assert.ok(!byUrl('https://clear.example.com').title.includes('real-secret'), 'protected field never leaks into clear title');
+  assert.deepEqual(r.warnings, [
+    '1 item left out: in the KeePass recycle bin.',
+    '1 item came in without its username or password (a KeePass field reference that could not be resolved).',
+  ]);
+
+  const csv = read('db.csv', lines(
+    '"Group","Title","Username","Password","URL","Notes","TOTP"',
+    `"Root","WithUser","alice","{REF:P@I:${mainId.toUpperCase()}}","https://csv1.example.com","",""`,
+    `"Root","BothRefs","{REF:U@I:${mainId.toUpperCase()}}","{REF:P@I:${mainId.toUpperCase()}}","https://csv2.example.com","",""`,
+  ), 'keepassxc-csv');
+  assert.equal(csv.items.length, 1);
+  assert.equal(csv.items[0].username, 'alice');
+  assert.equal(csv.items[0].password, undefined, 'CSV keeps {REF:...} out of the password');
+  assert.equal(csv.skipped, 1);
+  assert.deepEqual(csv.warnings, [
+    '1 item came in without its username or password (KeePassXC CSV exports keep field references unresolved: export as XML instead).',
+    '1 item left out: its username or password is a KeePass field reference (CSV cannot resolve references: export as XML instead).',
+  ]);
 });

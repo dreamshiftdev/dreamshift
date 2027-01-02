@@ -131,7 +131,10 @@ Dreamshift does not open (`ftp://`, `cmd://`) goes there too. What an import can
 files, 1Password documents, the other files of a Dashlane zip, notes over 10,000 characters, a row with nothing to
 keep) is a warning in the preview.
 
-The additional websites of a KeePass (XML) entry (`KP2A_URL`, `KP2A_URL_1`, …) become websites of the item, after its URL.
+The additional websites of a KeePass (XML) entry (`KP2A_URL`, `KP2A_URL_1`, …) become websites of the item, after its
+URL. KeePass field references (`{REF:…}`) resolve within the imported entries while keeping protected fields protected;
+unresolved references and references in a KeePassXC CSV export are kept out of the username and password and reported
+as a warning.
 
 An export file on the person's paired computer imports without a file picker: `preview` and `import` take
 `{ macPath, mac? }` instead of the file's data (`passwordPreviewFromComputer` / `passwordImportFromComputer` in

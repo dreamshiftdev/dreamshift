@@ -4,7 +4,7 @@
 import zlib from 'node:zlib';
 import { csvText } from '../web/csvtext.ts';
 import { parseCsv } from './csvsep.ts';
-import { decodeEntities } from '../kit/lib/mailtext.mjs';
+import { KEEPASS_MORE_URLS, KEEPASS_PASSKEY, hasKeepassRef, readKeepassXml, resolveKeepassEntries, totpOf, urlsOf } from './keepass.ts';
 import { findEocd } from './officezip.ts';
 
 export type ImportFormat =
@@ -54,6 +54,10 @@ const MAX_NOTES = 10_000;
 /** Only the phones make and keep passkeys: an import brings the login, never its passkey. */
 const NO_PASSKEY = 'its passkey (passkeys are not imported: keep them in the old password manager or make new ones on your phone)';
 const NO_FILES = 'its attached files (files are not imported)';
+const NO_KEEPASS_REF = 'its username or password (a KeePass field reference that could not be resolved)';
+const NO_KEEPASS_REF_SKIP = 'its username or password is a KeePass field reference that could not be resolved';
+const NO_CSV_KEEPASS_REF = 'its username or password (KeePassXC CSV exports keep field references unresolved: export as XML instead)';
+const NO_CSV_KEEPASS_REF_SKIP = 'its username or password is a KeePass field reference (CSV cannot resolve references: export as XML instead)';
 const MAX_ZIP_BYTES = 50 * 1024 * 1024;
 
 // ---------- ZIP ----------
@@ -98,71 +102,6 @@ export function readZip(data: Buffer): Map<string, Buffer> {
 function isZip(data: Buffer): boolean {
   return data.length >= 4 && data.readUInt32LE(0) === 0x04034b50;
 }
-
-// ---------- XML (just enough for KeePass) ----------
-
-export type XNode = { name: string; attrs: Record<string, string>; kids: XNode[]; text: string };
-
-/** A tolerant XML reader: elements, attributes, text and CDATA; comments, declarations and DOCTYPE are skipped. */
-export function parseXml(s: string): XNode {
-  const root: XNode = { name: '#root', attrs: {}, kids: [], text: '' };
-  const stack: XNode[] = [root];
-  // How many elements of each name are open: a close tag with none open skips the walk down the stack, else
-  // `<a>` × n then `</b>` × n walked all n open elements for each close tag (quadratic).
-  const open = new Map<string, number>();
-  let i = 0;
-  while (i < s.length) {
-    const lt = s.indexOf('<', i);
-    const top = stack[stack.length - 1];
-    if (lt < 0) { top.text += decodeEntities(s.slice(i)); break; }
-    if (lt > i) top.text += decodeEntities(s.slice(i, lt));
-    if (s.startsWith('<!--', lt)) { const e = s.indexOf('-->', lt + 4); i = e < 0 ? s.length : e + 3; continue; }
-    if (s.startsWith('<![CDATA[', lt)) {
-      const e = s.indexOf(']]>', lt + 9);
-      top.text += s.slice(lt + 9, e < 0 ? s.length : e);
-      i = e < 0 ? s.length : e + 3;
-      continue;
-    }
-    if (s.startsWith('<?', lt)) { const e = s.indexOf('?>', lt + 2); i = e < 0 ? s.length : e + 2; continue; }
-    if (s.startsWith('<!', lt)) { const e = s.indexOf('>', lt + 2); i = e < 0 ? s.length : e + 1; continue; }
-    // Find the tag's end, skipping '>' inside quoted attribute values.
-    let j = lt + 1;
-    let q = '';
-    while (j < s.length) {
-      const c = s[j];
-      if (q) { if (c === q) q = ''; } else if (c === '"' || c === "'") q = c; else if (c === '>') break;
-      j++;
-    }
-    const tag = s.slice(lt + 1, j);
-    i = j + 1;
-    if (tag.startsWith('/')) {
-      // Close up to the matching open element; a stray close tag is ignored.
-      const name = tag.slice(1).trim();
-      if (open.get(name)) {
-        for (let n = stack.pop()!; ; n = stack.pop()!) {
-          open.set(n.name, open.get(n.name)! - 1);
-          if (n.name === name) break;
-        }
-      }
-      continue;
-    }
-    const selfClosing = tag.endsWith('/');
-    const body = selfClosing ? tag.slice(0, -1) : tag;
-    const m = /^\s*([^\s/>]+)/.exec(body);
-    if (!m) continue;
-    const node: XNode = { name: m[1], attrs: {}, kids: [], text: '' };
-    for (const a of body.slice(m[0].length).matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) node.attrs[a[1]] = decodeEntities(a[2] ?? a[3] ?? '');
-    top.kids.push(node);
-    if (!selfClosing) {
-      stack.push(node);
-      open.set(node.name, (open.get(node.name) ?? 0) + 1);
-    }
-  }
-  return root;
-}
-
-const kid = (n: XNode | undefined, name: string) => n?.kids.find((k) => k.name === name);
-const kids = (n: XNode | undefined, name: string) => (n ? n.kids.filter((k) => k.name === name) : []);
 
 // ---------- Shared helpers ----------
 
@@ -294,11 +233,12 @@ class Out {
   cut = 0;
   warnings: string[] = [];
   notes = new Map<string, number>(); // warning text → how many items it is about
-  add(r: Raw | null) {
+  add(r: Raw | null, emptyReason = 'nothing to keep in it (no username, password, code, notes or card)'): boolean {
     const it = r ? finish(r, (what) => this.lack(what)) : null;
-    if (!it) { if (r) this.skip('nothing to keep in it (no username, password, code, notes or card)'); else this.skipped++; return; }
-    if (this.items.length >= MAX_ITEMS) { this.cut++; return; }
+    if (!it) { if (r) this.skip(emptyReason); else this.skipped++; return false; }
+    if (this.items.length >= MAX_ITEMS) { this.cut++; return false; }
     this.items.push(it);
+    return true;
   }
   /** Skip an item on purpose, with a reason told once at the end (e.g. "archived"). */
   skip(reason: string) {
@@ -447,7 +387,23 @@ function parseCsvFormat(format: ImportFormat, data: Buffer, out: Out) {
       case 'keepassxc-csv': {
         const path = (r.group ?? '').split('/').map((s) => s.trim()).filter(Boolean);
         if (path.includes('Recycle Bin')) { out.skip('in the KeePassXC recycle bin'); break; }
-        out.add({ title: r.title, urls: [r.url], username: r.username, password: r.password, totp: r.totp, notes: r.notes, folder: path.slice(1).join('/') });
+        const refUser = hasKeepassRef(r.username);
+        const refPass = hasKeepassRef(r.password);
+        const refTotp = hasKeepassRef(r.totp);
+        const rawItem: Raw = {
+          title: r.title,
+          urls: [r.url],
+          username: refUser ? undefined : r.username,
+          password: refPass ? undefined : r.password,
+          totp: refTotp ? undefined : r.totp,
+          notes: r.notes,
+          folder: path.slice(1).join('/'),
+        };
+        if (refUser || refPass || refTotp) {
+          if (out.add(rawItem, NO_CSV_KEEPASS_REF_SKIP)) out.lack(NO_CSV_KEEPASS_REF);
+        } else {
+          out.add(rawItem);
+        }
         break;
       }
       case 'protonpass-csv': {
@@ -693,63 +649,40 @@ function parse1pux(files: Map<string, Buffer>, out: Out) {
 
 // ---------- KeePass XML ----------
 
-/** The strings where KeePassXC and KeePass2Android keep an entry's additional websites (as in keepassxc.ts). */
-const KEEPASS_MORE_URLS = /^(KP2A_URL(_\d+)?|URL_\d+)$/i;
-
 /** The strings of a KeePass entry the import has a place for; every other string goes into the notes. */
 const KEEPASS_KEYS = new Set(['Title', 'URL', 'UserName', 'Password', 'Notes', 'otp', 'TimeOtp-Secret-Base32', 'TOTP Seed']);
-/** KeePassXC keeps an entry's passkey in strings of this prefix. */
-const KEEPASS_PASSKEY = /^KPEX_PASSKEY_/;
 
 function parseKeepassXml(data: Buffer, out: Out) {
-  const doc = parseXml(text(data));
-  const file = kid(doc, 'KeePassFile');
-  const top = kid(kid(file, 'Root'), 'Group');
-  if (!top) throw new Error('This XML file is not a KeePass export.');
-  const recycleId = kid(kid(file, 'Meta'), 'RecycleBinUUID')?.text.trim();
-  // The top group is the database itself: folders start below it.
-  const walk = (g: XNode, path: string[]) => {
-    for (const e of kids(g, 'Entry')) {
-      const s: Record<string, string> = {};
-      const extra: NonNullable<Raw['extra']> = [];
-      let passkey = false;
-      for (const st of kids(e, 'String')) {
-        const key = kid(st, 'Key')?.text ?? '';
-        const val = kid(st, 'Value');
-        s[key] = val?.text ?? '';
-        if (KEEPASS_PASSKEY.test(key)) passkey = true;
-        else if (!KEEPASS_KEYS.has(key) && !KEEPASS_MORE_URLS.test(key)) extra.push({ name: key, value: val?.text ?? '' });
+  const doc = readKeepassXml(text(data));
+  if (!doc.hasRootGroup) throw new Error('This XML file is not a KeePass export.');
+  for (let k = 0; k < doc.recycled; k++) out.skip('in the KeePass recycle bin');
+  for (const e of resolveKeepassEntries(doc.entries)) {
+    const s = e.fields;
+    const extra: NonNullable<Raw['extra']> = [];
+    for (const [k, v] of Object.entries(s)) {
+      if (!KEEPASS_PASSKEY.test(k) && !KEEPASS_KEYS.has(k) && !KEEPASS_MORE_URLS.test(k)) {
+        extra.push({ name: k, value: v });
       }
-      if (passkey) out.lack(NO_PASSKEY);
-      if (kids(e, 'Binary').length) out.lack(NO_FILES);
-      out.add({
-        title: s.Title,
-        urls: [s.URL, ...Object.keys(s).filter((k) => KEEPASS_MORE_URLS.test(k)).map((k) => s[k])],
-        username: s.UserName,
-        password: s.Password,
-        notes: s.Notes,
-        totp: s.otp || s['TimeOtp-Secret-Base32'] || s['TOTP Seed'],
-        folder: path.join('/'),
-        sourceId: kid(e, 'UUID')?.text.trim(),
-        extra,
-      });
     }
-    for (const sub of kids(g, 'Group')) {
-      const name = kid(sub, 'Name')?.text.trim() ?? '';
-      const id = kid(sub, 'UUID')?.text.trim();
-      if ((recycleId && id === recycleId) || name === 'Recycle Bin') {
-        const n = countEntries(sub);
-        for (let k = 0; k < n; k++) out.skip('in the KeePass recycle bin');
-        continue;
-      }
-      walk(sub, [...path, name]);
+    if (e.hasPasskey) out.lack(NO_PASSKEY);
+    if (e.hasFiles) out.lack(NO_FILES);
+    const rawItem: Raw = {
+      title: s.Title,
+      urls: urlsOf(s),
+      username: s.UserName,
+      password: s.Password,
+      notes: s.Notes,
+      totp: totpOf(s),
+      folder: e.group.join('/'),
+      sourceId: e.rawId,
+      extra,
+    };
+    if (e.unresolvedSecret) {
+      if (out.add(rawItem, NO_KEEPASS_REF_SKIP)) out.lack(NO_KEEPASS_REF);
+    } else {
+      out.add(rawItem);
     }
-  };
-  walk(top, []);
-}
-
-function countEntries(g: XNode): number {
-  return kids(g, 'Entry').length + kids(g, 'Group').reduce((n, sub) => n + countEntries(sub), 0);
+  }
 }
 
 // ---------- Detection and the entry point ----------
