@@ -250,12 +250,25 @@ test('a host finding names who delivers its fix: a system package, Dreamshift, o
   const owners = parseOwners('usr/sbin/tailscaled\ttailscale\nusr/lib/node_modules/npm/node_modules/tar/package.json\tnodejs\n');
   const r = buildReport(base({ owners, trivy: [{ kind: 'host', data }] }));
   const by = Object.fromEntries(r.findings.map((f) => [f.target, f.system ?? f.dreamshift ?? null]));
+  assert.deepEqual(r.findings.filter((f) => f.place).map((f) => f.target), ['Node.js'], 'copies under one target say where they lie');
+  const held = buildReport(base({ owners, held: new Set(['tailscale']), trivy: [{ kind: 'host', data }] }));
+  assert.deepEqual(held.findings.filter((f) => f.held).map((f) => f.target), ['usr/sbin/tailscaled']);
   assert.deepEqual(by, { 'host (ubuntu 24.04)': 'openssl', 'usr/sbin/tailscaled': 'tailscale', 'usr/local/bin/headscale': true, 'opt/mine/app': null, 'Node.js': null });
 });
 
 test('a port is Dreamshift\'s own only with the program that belongs there', () => {
-  assert.ok(ownPort({ proto: 'tcp', port: 443, what: 'headscale' }));
-  assert.ok(!ownPort({ proto: 'tcp', port: 443, what: 'nginx' }));
-  assert.ok(ownPort({ proto: 'tcp', port: 9444, what: 'node' }, { signinPort: 9444 }));
-  assert.ok(!ownPort({ proto: 'tcp', port: 3000, what: 'node' }));
+  assert.ok(ownPort({ proto: 'tcp', port: 443, unit: 'taskdesk-headscale.service' }));
+  assert.ok(!ownPort({ proto: 'tcp', port: 443, what: 'headscale' }), 'a name alone proves nothing');
+  assert.ok(ownPort({ proto: 'tcp', port: 9444, unit: 'taskdesk.service' }, { signinPort: 9444 }));
+  assert.ok(!ownPort({ proto: 'tcp', port: 8444, unit: 'taskdesk.service' }), 'sign-in is off');
+  const listeners = parseListeners('tcp\t443\t*\theadscale\t/usr/local/bin/headscale\t-\ttaskdesk-headscale.service\ntcp\t8444\t*\tnode\t/usr/bin/node\tnodejs\t-\n');
+  const r = buildReport(base({ listeners, signinPort: 8444 }));
+  assert.deepEqual(r.ports.map((p) => [p.port, !!p.own]).sort(), [[443, true], [8444, false]]);
+});
+
+test('a published port range: one entry, reachable when the firewall opens any port of it', () => {
+  const [c] = parseContainers('td-alice\tcalls\tvoice:1\t-\t0.0.0.0:10100-10199->10100-10199/udp, 0.0.0.0:7000->7000/tcp\n');
+  assert.deepEqual(c.published, [{ port: 10100, to: 10199, proto: 'udp' }, { port: 7000, proto: 'tcp' }]);
+  assert.ok(containerPublic(c, new Set(['udp/10150'])));
+  assert.ok(!containerPublic(c, new Set(['udp/10200'])));
 });

@@ -233,6 +233,10 @@ export type Finding = {
   /** Host: the system package a fix comes with, or Dreamshift's own pinned program (scan.mjs `provider`). */
   system?: string;
   dreamshift?: boolean;
+  /** Its package is on hold: no update comes by itself. */
+  held?: boolean;
+  /** Host: where its copies lie, when the target does not say it. */
+  place?: string;
   pkg: string;
   installed: string;
   fixed: string[];
@@ -250,7 +254,9 @@ export type Scan = {
   ok: boolean;
   errors: string[];
   counts: { act: number; watch: number; info: number; kev: number; exposed: number };
-  host: { kernel?: string; newestKernel?: string; rebootRequired?: boolean; aptSecurity?: number; aptOther?: number };
+  host: { kernel?: string; newestKernel?: string; rebootRequired?: boolean; aptSecurity?: number; aptOther?: number; /** The package lists could not be renewed. */ aptStale?: boolean };
+  /** Containers the internet reaches, with the ports they publish (Docker's published ports bypass ufw). */
+  containers?: { owner: string; name: string; image: string; published: { proto: string; port: number; /** The last port of a range. */ to?: number }[] }[];
   ports: { proto: string; port: number; exposure: string; what?: string; own?: boolean }[];
   findings: Finding[];
   fingerprint?: string;
@@ -289,6 +295,8 @@ export function parseScan(raw: unknown): Scan | null {
         ...(Array.isArray(f.owners) ? { owners: strs(f.owners, 20, 64) } : {}),
         ...(typeof f.system === 'string' && f.system ? { system: str(f.system, 120) } : {}),
         ...(f.dreamshift === true ? { dreamshift: true } : {}),
+        ...(f.held === true ? { held: true } : {}),
+        ...(typeof f.place === 'string' && f.place ? { place: str(f.place, 40) } : {}),
         pkg: str(f.pkg, 200),
         installed: str(f.installed, 120),
         fixed: strs(f.fixed, 10),
@@ -314,10 +322,17 @@ export function parseScan(raw: unknown): Scan | null {
       rebootRequired: h.rebootRequired === true,
       aptSecurity: Array.isArray(h.aptSecurity) ? h.aptSecurity.length : num(h.aptSecurity),
       aptOther: Array.isArray(h.aptOther) ? h.aptOther.length : num(h.aptOther),
+      ...(h.aptStale === true ? { aptStale: true } : {}),
     },
     ports: (Array.isArray(r.ports) ? r.ports : []).slice(0, 200).flatMap((x) => {
       const p = x as Record<string, unknown>;
       return p && typeof p.port === 'number' ? [{ proto: str(p.proto, 4), port: p.port, exposure: str(p.exposure, 10), ...(typeof p.what === 'string' ? { what: str(p.what, 64) } : {}), ...(p.own === true ? { own: true } : {}) }] : [];
+    }),
+    containers: (Array.isArray(r.containers) ? r.containers : []).slice(0, 100).flatMap((x) => {
+      const c = x as Record<string, unknown>;
+      if (!c || c.public !== true || !Array.isArray(c.published)) return [];
+      const published = (c.published as Record<string, unknown>[]).slice(0, 20).flatMap((p) => (p && typeof p.port === 'number' ? [{ proto: str(p.proto, 4), port: p.port, ...(num(p.to) > p.port ? { to: num(p.to) } : {}) }] : []));
+      return [{ owner: str(c.owner, 64), name: str(c.name, 128), image: str(c.image, 200), published }];
     }),
     findings,
     ...(typeof r.fingerprint === 'string' ? { fingerprint: r.fingerprint.slice(0, 80) } : {}),
