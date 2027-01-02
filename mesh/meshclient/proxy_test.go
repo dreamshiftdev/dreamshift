@@ -229,6 +229,35 @@ func TestPageHeadersOnlyTheAppsOwnPage(t *testing.T) {
 	}
 }
 
+// The Dreamshift extension reaches the Chrome bridge with its own Origin: the server takes nothing else there and
+// answered every connection 403 while the proxy sent "null". Anywhere else, and for any page, nothing changes.
+func TestExtensionOriginOnlyForTheChromeBridge(t *testing.T) {
+	rewrite := (&Node{Addr: "127.0.0.1:41000"}).rewrite("taskdesk.mesh.internal:80")
+	ext := "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+	for _, c := range []struct{ path, origin, want string }{
+		{"/chromebridge?v=2", ext, ext},
+		{"/chromebridge/pair", ext, ext},
+		{"/api/tasks", ext, "null"},
+		{"/ws", ext, "null"},
+		{"/chromebridge/other", ext, "null"},
+		{"/chromebridge?v=2", "https://evil.example", "null"},
+		{"/chromebridge?v=2", "http://127.0.0.1:5173", "null"},
+		{"/chromebridge?v=2", "chrome-extension://short", "null"},
+		{"/chromebridge?v=2", ext + ".evil.example", "null"},
+		{"/chromebridge?v=2", "", ""},
+	} {
+		in := httptest.NewRequest("GET", "http://127.0.0.1:41000"+c.path, nil)
+		if c.origin != "" {
+			in.Header.Set("Origin", c.origin)
+		}
+		pr := &httputil.ProxyRequest{In: in, Out: in.Clone(context.Background())}
+		rewrite(pr)
+		if got := pr.Out.Header.Get("Origin"); got != c.want {
+			t.Errorf("%s from %q: got Origin %q, want %q", c.path, c.origin, got, c.want)
+		}
+	}
+}
+
 // A share's own origin goes to the server's own name with ShareHeader: the server's node answers only its own names,
 // so a Host of `<id>.share.<name>` never reached Dreamshift. The app's own page never carries the header, also when a
 // page sets it itself.
