@@ -7,11 +7,13 @@ import { FILE_REFRESH_MS, NO_FILES, closeFile, dirsToRefresh, filterPaths, folde
 import { Input } from "./components/ui/input.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 import { I } from "./icons.tsx";
+import { HELLO_WAIT_MS, frameVerdict, probeFrame } from "./framecheck.ts";
+import { FrameHost } from "./framehost.ts";
 import { Md } from "./md.tsx";
 import { useT, plural } from "./i18n.ts";
-import { baseName, crumbs, isMarkdown, joinPath, splitDiff, statusWord, viewText, withLineEnds, type FileDiff } from "./sidepane.ts";
+import { baseName, crumbs, isMarkdown, joinPath, pageFile, splitDiff, statusWord, viewText, withLineEnds, type FileDiff } from "./sidepane.ts";
 import { Button, CloseX, IconButton, Segmented, Shimmer } from "./ui.tsx";
-import { ChangesSkeleton, FileCodeSkeleton } from "./skeletons.tsx";
+import { ChangesSkeleton, FileCodeSkeleton, PreviewPageSkeleton } from "./skeletons.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { sizeText } from "./sizetext.ts";
 
@@ -490,6 +492,7 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
                 path={files.active}
                 line={files.line}
                 onTakeLine={takeLine}
+                onFile={open}
                 onFolder={(dir) => {
                   setExpanded((s) => new Set([...s, ...foldersTo(`${dir}/x`)]));
                   setView("tree");
@@ -560,12 +563,13 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
 
 type Save = "idle" | "saving" | "saved" | "error";
 
-export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
+export function FileView({ taskId, folder, path, line, onTakeLine, onFile, onFolder }: {
   taskId: string;
   folder: string;
   path: string;
   line?: FileLineTarget;
   onTakeLine: (target: FileLineTarget) => void;
+  onFile: (p: string) => void;
   onFolder: (p: string) => void;
 }) {
   const tr = useT();
@@ -684,11 +688,79 @@ export function FileView({ taskId, folder, path, line, onTakeLine, onFolder }: {
       {!error && !file && <FileCodeSkeleton label={tr("Loading…")} />}
       {file?.binary && <p className="sp-note muted">{tr("{name} is a binary file ({size}).", { name: baseName(path), size: sizeText(file.size) })}</p>}
       {file?.tooBig && !file.binary && <p className="sp-note muted">{tr("{name} is too big to show here ({size}).", { name: baseName(path), size: sizeText(file.size) })}</p>}
-      {text != null && mode === "view" && <Md className="sp-md" text={viewText(text)} />}
+      {text != null && mode === "view" && (file?.preview && save !== "error" // the page shows the file on disk, not a refused edit
+        ? <MarkdownPage url={file.preview} text={text} saving={save === "saving"} name={baseName(path)} onFile={onFile} />
+        : <Md className="sp-md" text={viewText(text)} />)}
       {text != null && mode === "source" && <Source text={text} glow={glow} box={srcRef} />}
       {text != null && mode === "edit" && (
         <Textarea bare className="sp-edit" value={text} onChange={(e) => edit(e.target.value)} onBlur={() => void flush()} spellCheck={md} aria-label={tr("Edit {name}", { name: baseName(path) })} />
       )}
+    </div>
+  );
+}
+
+/** A Markdown file as its page in the local browser, so its pictures and links work as there. A link to another Markdown
+ *  file opens that file in the Files tab, so the path above and Edit stay with what shows.
+ *  New text, or a save that ends, loads the page again. A page that does not arrive says so above the plain text. */
+function MarkdownPage({ url, text, saving, name, onFile }: { url: string; text: string; saving: boolean; name: string; onFile: (p: string) => void }) {
+  const tr = useT();
+  const frame = useRef<HTMLIFrameElement>(null);
+  const talk = useRef<FrameHost | null>(null);
+  const mounted = useRef(false);
+  const [state, setState] = useState<"loading" | "shown" | "failed">("loading");
+  // A page hears `reload` only once its script runs: asked before its first word, the reload waits for that.
+  const spoke = useRef(false);
+  const again = useRef(false);
+  const load = () => {
+    again.current = !spoke.current;
+    if (spoke.current) talk.current?.reload();
+    spoke.current = false;
+  };
+  const go = useRef(onFile);
+  go.current = onFile;
+  useEffect(() => {
+    const host = new FrameHost(() => frame.current, {
+      onPage: (_title, said) => {
+        spoke.current = true;
+        setState("shown");
+        if (again.current) load();
+        const file = pageFile(url, said);
+        if (file && isMarkdown(file)) go.current(file);
+      },
+    });
+    talk.current = host;
+    return () => host.dispose();
+  }, [url]);
+  useEffect(() => {
+    if (mounted.current && !saving) {
+      setState((s) => (s === "failed" ? "loading" : s));
+      load();
+    }
+    mounted.current = true;
+  }, [text, saving]);
+  // The frame's load event also comes for an error page: only the page's own word proves it arrived (web/framecheck.ts).
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const check = () => {
+    talk.current?.hello();
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(async () => {
+      if (spoke.current) return;
+      const verdict = frameVerdict(false, await probeFrame(url), true);
+      if (!spoke.current) setState(verdict.act === "fail" ? "failed" : "shown");
+    }, HELLO_WAIT_MS);
+  };
+  if (state === "failed")
+    return (
+      <>
+        <p className="sp-note">{tr("This page did not load")}</p>
+        <Md className="sp-md" text={viewText(text)} />
+      </>
+    );
+  return (
+    <div className="sp-page">
+      <iframe ref={frame} src={url} title={name} onLoad={check} />
+      {state === "loading" && <div className="sp-page-loading"><PreviewPageSkeleton label={tr("Loading…")} /></div>}
     </div>
   );
 }

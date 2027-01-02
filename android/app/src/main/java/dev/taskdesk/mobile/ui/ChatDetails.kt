@@ -34,7 +34,7 @@ private fun JSONObject.rows(name: String): List<JSONObject> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ChatDetails(api: Api, task: TaskItem, own: Boolean, developer: Boolean, place: String, onClose: () -> Unit) {
+internal fun ChatDetails(api: Api, task: TaskItem, own: Boolean, developer: Boolean, place: String, openPreview: ((TaskItem.PreviewRef) -> Unit)?, onClose: () -> Unit) {
     var page by remember { mutableStateOf("details") }
     var path by remember { mutableStateOf("") }
     var data by remember { mutableStateOf<JSONObject?>(null) }
@@ -84,7 +84,12 @@ internal fun ChatDetails(api: Api, task: TaskItem, own: Boolean, developer: Bool
             }
             val result = JSONObject(api.call(url))
             ensureActive()
-            data = result
+            // A Markdown file shows as its page in the local browser; older servers send no address, then its text shows.
+            val shown = result.optString("preview")
+            if (shown.isNotEmpty() && openPreview != null) {
+                onClose()
+                openPreview(TaskItem.PreviewRef(shown, path.substringAfterLast('/'), System.currentTimeMillis().toDouble()))
+            } else data = result
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = e.localizedMessage }
     }

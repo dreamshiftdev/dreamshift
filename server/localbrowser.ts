@@ -23,6 +23,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import type http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { Marked, type Tokens } from 'marked';
@@ -173,9 +174,10 @@ function ownPermError(abs: string, task: { owner?: string; home?: string }): boo
 /**
  * The local browser address of a file or folder for a task: `/local-browser/<token>/<path>`. A file's folder becomes the root,
  * so its pictures, styles and scripts load too; a folder opens its index.html (or a list of its files).
- * Throws with a sentence for the agent when the path cannot be shown.
+ * Throws with a sentence for the agent when the path cannot be shown. `open` false: only the address, nothing is marked
+ * as opened (`LocalBrowserRoot.opened`), so a teammate sees no more than before.
  */
-export function localBrowserUrlFor(task: { id: string; owner?: string; cwd: string; home?: string }, file: string, homes: string[] = []): string {
+export function localBrowserUrlFor(task: { id: string; owner?: string; cwd: string; home?: string }, file: string, homes: string[] = [], open = true): string {
   // A plain path: `file://` links are turned into one by `sourcePath` (tools.ts) before they get here.
   // `~/…` is the task owner's home, as in a shell (not a folder named `~` in the task's folder).
   const abs = path.resolve(task.cwd || '/', task.home ? file.replace(/^~(?=\/|$)/, task.home) : file);
@@ -211,15 +213,33 @@ export function localBrowserUrlFor(task: { id: string; owner?: string; cwd: stri
   refuseSecret(rel);
   const list = load();
   let hit = list.find((r) => r.task === task.id && r.root === root);
+  const known = !!hit;
   if (!hit) {
     hit = { token: crypto.randomBytes(16).toString('base64url'), task: task.id, ...(task.owner ? { owner: task.owner } : {}), root, at: Date.now() };
     list.push(hit);
   } else hit.at = Date.now();
   const tail = root === real && !st.isDirectory() ? '' : rel.split('/').map(encodeURIComponent).join('/');
   const opened = root === real && !st.isDirectory() ? '' : rel;
-  hit.opened = [opened, ...(hit.opened ?? []).filter((o) => o !== opened)].slice(0, MAX_OPENED);
-  save(list.sort((a, b) => b.at - a.at).slice(0, MAX_ROOTS));
+  if (open) hit.opened = [opened, ...(hit.opened ?? []).filter((o) => o !== opened)].slice(0, MAX_OPENED);
+  if (open || !known) save(list.sort((a, b) => b.at - a.at).slice(0, MAX_ROOTS));
   return `${LOCAL_BROWSER_PREFIX}${hit.token}/${tail}`;
+}
+
+/** The address of a Markdown file (`rel`) of the chat's folder: the page the Files tab shows for it in every app. The
+ *  chat's folder is the root, so `../` works inside it. Undefined when that folder cannot be shown as a whole (a home, /),
+ *  or the page would not open (a hidden folder, `node_modules`): the Files tab shows such a file's text itself. */
+export function filesTabAddress(task: { id: string; owner?: string; cwd: string }, rel: string): string | undefined {
+  const owner = task.owner ? getPerson(task.owner) : undefined;
+  try {
+    const folder = localBrowserUrlFor(task, task.cwd, [os.homedir(), ...(owner ? [personHome(owner)] : [])], false);
+    const url = folder + rel.split('/').map(encodeURIComponent).join('/');
+    const hit = resolveLocalBrowser(url);
+    if (hit.kind !== 'file') return undefined;
+    fs.closeSync(hit.fd);
+    return url;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The local browser address of one `widget` page of a task (a chat event of act `widget`): `/local-browser/<token>/<id>.widget.html`,
@@ -340,6 +360,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
  * The first script of every served page: storage in memory (the sandbox has none), the page's title and address
  * for the pane, the element picker on the pane's request, and quiet while the pane is hidden (web/quiet.ts: its
  * sound pauses), and says it again when the pane asks (`hello`: the pane's proof that the page arrived, web/framecheck.ts).
+ * `reload`: the file changed; the place scrolled to goes along in the window's name, as a sandboxed page gets none back.
+ * Pictures get their height late: until they have it nothing moves the page (`overflowAnchor`), and a person who scrolled meanwhile stays there.
  * It talks only to its parent window. (Anyone who
  * frames the page needs its token; what it hears is the page's own title, address and the elements picked in it.)
  */
@@ -355,6 +377,10 @@ var P=${pick};
 var Q=${quiet};
 function say(m){try{window.parent.postMessage(Object.assign({taskdesk:1},m),"*")}catch(e){}}
 var last="";function info(){var k=document.title+"\\n"+location.href;if(k===last)return;last=k;say({kind:"page",title:document.title,url:location.href})}
+var y=/^td-y:(\\d+)/.exec(window.name),at,root=document.documentElement;
+if(y){window.name="";root.style.overflowAnchor="none";
+addEventListener("DOMContentLoaded",function(){scrollTo(0,+y[1]);at=scrollY});
+addEventListener("load",function(){if(scrollY===at)scrollTo(0,+y[1]);root.style.overflowAnchor=""})}
 addEventListener("DOMContentLoaded",info);addEventListener("load",function(){last="";info()});addEventListener("hashchange",info);
 new MutationObserver(function(){info()}).observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributeFilter:["title"]});
 addEventListener("message",function(e){
@@ -365,6 +391,7 @@ addEventListener("message",function(e){
   else if(d.kind==="focus"){try{window.focus()}catch(_){}}
   else if(d.kind==="quiet"){try{Q(!!d.on)}catch(_){}}
   else if(d.kind==="hello"){last="";info()}
+  else if(d.kind==="reload"){window.name="td-y:"+scrollY;location.reload()}
 });
 })();</script>`;
 }
@@ -477,7 +504,8 @@ export function markdownPage(name: string, md: string, shim: string): string {
   let html: string;
   try {
     tokens = md2html.lexer(frontMatterAsCode(md));
-    html = md2html.parser(tokens);
+    // A web address opens apart: most sites refuse a frame. Raw HTML is text here, so every `<a href="` is marked's own.
+    html = md2html.parser(tokens).replace(/<a href="(?=https?:)/gi, '<a target="_blank" rel="noreferrer" href="');
   } catch {
     // Whatever marked throws on (a RangeError from a nesting the guard missed): the text, never a dead request.
     return textPage(name, md, shim);

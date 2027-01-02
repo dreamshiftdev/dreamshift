@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { closeTab, crumbs, openTab, splitDiff, statusWord, toggleTab, tabLabel, parentOf, viewText, withLineEnds } from './sidepane.ts';
+import { closeTab, crumbs, openTab, pageFile, splitDiff, statusWord, toggleTab, tabLabel, parentOf, viewText, withLineEnds } from './sidepane.ts';
 
 test('tabs: open focuses an open tab, adds a new one after the active one', () => {
   let p = openTab(null, { kind: 'changes' });
@@ -112,4 +112,13 @@ test('viewText: a leading YAML header shows as a code block, not as a heading', 
   assert.match(html, /<h1[^>]*>Release notes<\/h1>/);
   assert.equal(viewText('---\n\nJust text\n\n---\n'), '---\n\nJust text\n\n---\n');
   assert.equal(viewText('---\nname: unclosed\n\n# Title\n'), '---\nname: unclosed\n\n# Title\n');
+});
+
+test('pageFile: the other file of the folder a Markdown page went to, never a place outside it', () => {
+  const at = '/local-browser/abcdefghijklmnop/docs/a.md';
+  const file = (said: string) => pageFile(at, `http://d.test${said}`, 'http://d.test');
+  assert.equal(file('/local-browser/abcdefghijklmnop/My%20notes.md#top'), 'My notes.md');
+  assert.equal(file(`${at}#top`), null);
+  assert.equal(file('/local-browser/anothertokenanother/b.md'), null);
+  assert.equal(file('/settings'), null);
 });

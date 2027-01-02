@@ -96,6 +96,10 @@ export class FrameHost {
   hello() {
     this.post({ kind: 'hello' });
   }
+  /** The page loads itself again: its file changed. Unlike a new frame, it keeps the place it is scrolled to. */
+  reload() {
+    this.post({ kind: 'reload' });
+  }
   /** A hidden pane's page pauses its sound; shown again, it plays on what it paused (web/quiet.ts). */
   quiet(on: boolean) {
     this.post({ kind: 'quiet', on });

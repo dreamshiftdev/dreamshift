@@ -24,6 +24,8 @@ import { listAccounts, listAccountsFor } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { OpenPathError, openPath } from '../openpath.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
+import { filesTabAddress } from '../localbrowser.ts';
+import { isMarkdown } from '../../web/sidepane.ts';
 import { jobZone, personZone, timeLabel, zoneForEdit, zoneOrNull } from '../cronzone.ts';
 import { askSmall, resumeStopped, nextCron, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { callApi, ownerName } from '../tools.ts';
@@ -1503,7 +1505,10 @@ export function register(router: Router) {
         try {
           if (method === 'GET' && action === 'files' && url.searchParams.has('grep')) return json(res, 200, await grepFiles(owner, task.cwd, url.searchParams.get('grep')));
           if (method === 'GET' && action === 'files' && url.searchParams.get('all') === '1') return json(res, 200, await allFiles(owner, task.cwd));
-          if (method === 'GET' && action === 'files') return json(res, 200, await readPath(owner, task.cwd, url.searchParams.get('path') ?? ''));
+          if (method === 'GET' && action === 'files') {
+            const r = await readPath(owner, task.cwd, url.searchParams.get('path') ?? '');
+            return json(res, 200, r.kind === 'file' && isMarkdown(r.path) ? { ...r, preview: filesTabAddress(task, r.path) } : r);
+          }
           if (method === 'GET' && action === 'changes') return json(res, 200, await changesOf(owner, task.cwd));
           if (method === 'POST' && action === 'file') return json(res, 200, await writePath(owner, task.cwd, body.path, body.text, body.since));
         } catch (e) {

@@ -196,6 +196,8 @@ private struct DetailPage: View {
         let entries: [Entry]?
         let more: Bool?
         let text: String?
+        /// A Markdown file's page in the local browser; older servers leave it out.
+        let preview: String?
         let repo: Bool?
         let files: [Change]?
         let diff: String?
@@ -212,8 +214,16 @@ private struct DetailPage: View {
     var path = ""
     @State private var data: Result?
     @State private var problem: String?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        if let url = data?.preview {
+            PreviewPage(preview: TaskPreview(url: url, label: title, at: 0), api: api, close: { dismiss() }, taskId: id)
+                .navigationBarBackButtonHidden()
+        } else { list }
+    }
+
+    private var list: some View {
         List {
             if let problem {
                 Text(problem).foregroundStyle(.red)

@@ -1254,7 +1254,7 @@ fun ChatScreen(
         onDismissRename = { renaming = false },
     )
     if (previewApi != null && task != null) {
-        if (details) ChatDetails(previewApi, task, own, developer, places.find { it.id == ChatMenu.current(task) }?.name ?: task.place ?: tr("Default")) { details = false }
+        if (details) ChatDetails(previewApi, task, own, developer, places.find { it.id == ChatMenu.current(task) }?.name ?: task.place ?: tr("Default"), openPreview) { details = false }
         terminal?.let { request -> PhoneTerminal(previewApi, task.id, request) { terminal = null } }
         if (folderRef) FolderRefPicker(previewApi, task.cwd, onPick = { label ->
             draft = dev.taskdesk.mobile.FolderRefs.insertFolder(draft, label, folderRefFromAt)

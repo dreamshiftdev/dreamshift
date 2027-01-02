@@ -58,7 +58,7 @@
   .sp-diff-body { transition: grid-template-rows 220ms var(--ease), opacity 180ms var(--ease); }
   .sp-fold svg { transition: transform 200ms var(--rp-spring, var(--ease)); }
   .sp-diff-focus > header { animation: sp-focus-flash 700ms var(--ease) both; }
-  .sp-md, .sp-source, .sp-edit { animation: sp-diff-in 160ms var(--ease) both; }
+  .sp-md, .sp-page, .sp-source, .sp-edit { animation: sp-diff-in 160ms var(--ease) both; }
 }
 .sp-path { flex: 1; min-width: 0; height: auto; justify-content: flex-start; border: 0; background: none; padding: 0; text-align: left; font-weight: 400; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-path:hover { text-decoration: underline; text-underline-offset: 2px; background: none; }
@@ -84,5 +84,8 @@
 .sp-save.error { color: var(--danger); }
 .sp-file { display: flex; flex-direction: column; min-height: 100%; }
 .sp-md { padding: 16px 22px 40px; }
+.sp-page { position: relative; flex: 1; min-height: 0; }
+.sp-page > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.sp-page-loading { position: absolute; inset: 0; background: var(--surface); overflow: hidden; }
 .sp-source { margin: 0; padding: 14px 16px; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sp-edit { flex: 1; min-height: 360px; width: 100%; margin: 0; padding: 14px 16px; border: 0; outline: none; resize: none; background: var(--surface); color: var(--ink); font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.6; }

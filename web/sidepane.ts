@@ -1,6 +1,7 @@
 // The side pane's rules (SidePane.tsx): its tabs, the diff split per file, and the file view's modes. Pure, tested.
 
 import { frontMatterAsCode } from '../shared/frontmatter.ts';
+import { framePlace } from './framehost.ts';
 
 export type PaneTab = { kind: 'changes' } | { kind: 'files' } | { kind: 'file'; path: string };
 export type Pane = { tabs: PaneTab[]; active: number };
@@ -120,4 +121,13 @@ export function statusWord(s: string): string {
   if (s.includes('D')) return 'Deleted';
   if (s.includes('R')) return 'Renamed';
   return 'Changed';
+}
+
+/** The file of the chat's folder a page says it shows (`said`), when it is another one than the page at `url`
+ *  (`FileText.preview`) started with; else null. */
+export function pageFile(url: string, said: string, origin?: string): string | null {
+  const place = framePlace(url, said, origin);
+  if (!place) return null;
+  const { pathname } = new URL(place);
+  return pathname === url ? null : pathname.split('/').slice(3).map(decodeURIComponent).join('/');
 }
