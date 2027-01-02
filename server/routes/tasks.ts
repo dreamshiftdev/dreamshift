@@ -20,7 +20,7 @@ import type { Router } from './router.ts';
 import { expandHome, json, jsonCached, jsonCachedBy, readBody, route } from './router.ts';
 import { archiveCounts, archivePage, archiveQuery, forPhone, listOf, phoneTask, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
-import { listAccounts } from '../accounts.ts';
+import { listAccounts, listAccountsFor } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { OpenPathError, openPath } from '../openpath.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
@@ -28,7 +28,7 @@ import { jobZone, personZone, timeLabel, zoneForEdit, zoneOrNull } from '../cron
 import { askSmall, resumeStopped, nextCron, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { callApi, ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
-import { hubName } from '../mode.ts';
+import { hubName, isServer } from '../mode.ts';
 import { can as engineCan, unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
@@ -272,7 +272,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
 }
 
 /** What a slash command's result needs to know of a task (slashout.ts). */
-async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
+async function slashData(ctx: Ctx, task: Task, name: SlashOutName): Promise<SlashData> {
   const provided = getProvider(task.provider);
   const reported = task.reportedContext?.provider === provided.id ? task.reportedContext : undefined;
   const nativeClaude = engineOf(provided) === 'claude';
@@ -297,8 +297,10 @@ async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
   }
   if (name === 'usage') {
     if ((task.provider ?? 'claude') === 'claude') {
-      const list = await listAccounts().catch(() => []);
-      const a = list.find((x) => task.account && (x.email === task.account || String(x.n) === task.account)) ?? list.find((x) => x.active) ?? null;
+      const list = isServer() && isMultiplayer()
+        ? await listAccountsFor({ ...ctx, person: task.owner ?? ctx.person }).catch(() => [])
+        : await listAccounts().catch(() => []);
+      const a = list.find((x) => task.account && (('id' in x && x.id === task.account) || x.email === task.account || String(x.n) === task.account)) ?? list.find((x) => x.active) ?? null;
       d.limits = a ? { email: a.email, plan: a.plan || undefined, fiveHour: a.usage?.fiveHour ?? null, sevenDay: a.usage?.sevenDay ?? null, noFiveHour: a.usage?.noFiveHour } : null;
     } else {
       const st = await providerStatus(provided, task.owner ?? currentPerson()).catch(() => null);
@@ -1898,7 +1900,7 @@ export function register(router: Router) {
           // /context, /status, /usage, /todos, /agents: the result goes into the chat as a block (slashout.ts).
           const name = SLASH_OUT[String(body.name ?? '').replace(/^\//, '')];
           if (!name) return json(res, 400, { error: 'Not a command Dreamshift prints.' });
-          const text = slashOutput(name, await slashData(task, name));
+          const text = slashOutput(name, await slashData(ctx, task, name));
           addEvent(task.id, { kind: 'slash', name: `/${String(body.name).replace(/^\//, '')}`, text });
           return json(res, 200, { ok: true });
         }
