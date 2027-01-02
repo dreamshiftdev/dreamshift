@@ -214,6 +214,12 @@ test('number formats: a + in the format shows, as in Excel ("+0.0%" of 0.052 is 
   assert.equal(formatNumber(12345, '0.00E+00'), '1.23E+04', 'the + of an exponent is not text');
 });
 
+test('number formats: text between the digits shows (Social Security number, ZIP+4, phone number)', () => {
+  assert.equal(formatNumber(123456789, '000-00-0000'), '123-45-6789');
+  assert.equal(formatNumber(123456789, '00000-0000'), '12345-6789');
+  assert.equal(formatNumber(5551234567, '(000) 000-0000'), '(555) 123-4567');
+});
+
 test('number formats: decimals past 15 significant digits are zeros, not the binary number (1234567.89 with 10 decimals)', () => {
   assert.equal(formatNumber(1234567.89, '#,##0.0000000000'), '1,234,567.8900000000');
   assert.equal(formatNumber(123456789.123, '0.000000000'), '123456789.123000000');

@@ -426,7 +426,7 @@ const untagged = (toks: FormatToken[]) => toks.filter((t) => t.kind !== 'tag').m
  *  format has one. Not what formatNumber writes itself (the minus and brackets of a negative section, %, the commas that
  *  scale), nor padding (`_x`), fill (`*x`), colours or locales. A section without digits (or a broken one) has only the
  *  sign, before the number; a sign that stands between the digits goes after the number, with a space. */
-function textAround(toks: FormatToken[], cur: string | undefined): [string, string] {
+function textAround(toks: FormatToken[], cur: string | undefined, brackets: boolean): [string, string] {
   const parts: { text: string; digit?: boolean }[] = [];
   // Where the currency sign stands among the parts.
   let curAt = -1;
@@ -450,10 +450,10 @@ function textAround(toks: FormatToken[], cur: string | undefined): [string, stri
     else if (t.kind !== 'pad') {
       const escaped = t.kind === 'esc';
       if (curAt < 0 && t.text === cur) curAt = parts.length;
-      // A + shows as it is ("+0.0%" is +5.2%); the minus and brackets of a negative section, %, the point, the
-      // thousands comma and E are written by formatNumber itself. An escaped one is text (0\% is 5%, like 0"%"),
-      // except the minus and brackets, which a negative section would get twice.
-      if (escaped ? !/[-()]/.test(t.text) : !/[-()%,.Ee]/.test(t.text)) parts.push({ text: t.text });
+      // A + shows as it is ("+0.0%" is +5.2%); the minus of a negative section, %, the point, the thousands comma and E
+      // are written by formatNumber itself, and brackets that wrap a negative number (`brackets` false). An escaped one
+      // is text (0\% is 5%, like 0"%"), except the minus and those brackets, which a negative section would get twice.
+      if ((brackets || !/[()]/.test(t.text)) && (escaped ? t.text !== '-' : !/[-%,.Ee]/.test(t.text))) parts.push({ text: t.text });
     }
   }
   const first = parts.findIndex((x) => x.digit);
@@ -480,6 +480,31 @@ function sectionText(toks: FormatToken[], value?: string): string | null {
     else out += t.kind === 'quote' || t.kind === 'tag' || t.kind === 'esc' || t.kind === 'fill' ? t.text : t.raw;
   }
   return value === undefined ? out.trim() : out;
+}
+
+/** The section from its first digit to its last when it has text between them ("000-00-0000", "(000) 000-0000"); null
+ *  without such text, or with a point, %, E or a comma (formatNumber writes those itself) or a fraction's / ("# ?/?"). */
+function digitPattern(toks: FormatToken[]): FormatToken[] | null {
+  if (toks.some((t) => t.open || t.kind === 'general' || (t.kind === 'char' && /[.%Ee,/]/.test(t.raw)))) return null;
+  const shown = toks.filter((t) => t.kind === 'digit' || t.kind === 'char' || t.kind === 'esc' || t.kind === 'quote');
+  const inner = shown.slice(shown.findIndex((t) => t.kind === 'digit'), shown.findLastIndex((t) => t.kind === 'digit') + 1);
+  return inner.some((t) => t.kind !== 'digit') ? inner : null;
+}
+
+/** Puts the digits into a digitPattern as Excel does: from the right, a `0` with no digit left shows 0, a `#` nothing, a
+ *  `?` a space; the text always shows, and digits beyond the pattern stay in front ("00000-0000" of 1234567890 is
+ *  123456-7890). */
+function fillPattern(digits: string, pattern: FormatToken[]): string {
+  let left = digits;
+  let out = '';
+  for (const t of pattern.toReversed()) {
+    if (t.kind !== 'digit') out = t.text + out;
+    else if (left) {
+      out = left.slice(-1) + out;
+      left = left.slice(0, -1);
+    } else out = (t.raw === '0' ? '0' : t.raw === '?' ? ' ' : '') + out;
+  }
+  return left + out;
 }
 
 /** A comparison in the leading format tags, alongside tags such as colours and locales. */
@@ -529,14 +554,22 @@ function hasZeroSection(code = ''): boolean {
 /** The section of a number format a number shows in (`sec` without the text section), or null when none fits (General).
  *  Without conditions it goes by how many sections there are, an empty one too: it shows nothing, so `0;-0;;@`
  *  (Microsoft's way to hide zero values) hides a zero and `0;` a negative number. With conditions Excel tests them in
- *  order, and the remaining section takes the values outside them. `negative`: the section as written when it writes a
- *  negative number's sign itself (brackets or its own minus) or was picked by a condition only negative numbers meet
- *  (`[<0]0` shows -5 as 5), else undefined and the number gets a minus. `matched`: picked by its own condition. */
+ *  order, and the remaining section takes the values outside them. `negative`: the sign the section writes ("(", "-" or "" for none), or
+ *  undefined when the number gets a minus. `matched`: picked by its own condition. */
 function pickSection(sec: string[], v: number): { section: string; negative: string | undefined; matched: boolean } | null {
+  // A bracket or dash between the digits is text, not a sign.
+  const signIn = (s: string) => {
+    const toks = tokens(s).filter((x) => x.kind !== 'quote' && x.kind !== 'tag' && x.kind !== 'pad' && x.kind !== 'fill');
+    const isDigit = (x: FormatToken) => x.kind === 'digit' || x.kind === 'general';
+    const first = toks.findIndex(isDigit);
+    const lead = toks.slice(0, first < 0 ? undefined : first).map((x) => x.text).join('');
+    const tail = first < 0 ? '' : toks.slice(toks.findLastIndex(isDigit) + 1).map((x) => x.text).join('');
+    return lead.includes('(') && tail.includes(')') ? '(' : (lead + tail).includes('-') ? '-' : '';
+  };
   const first = numberFormatCondition(sec[0]!, v);
   const second = numberFormatCondition(sec[1] ?? '', v);
   if (first === undefined && second === undefined) {
-    return { section: v < 0 && sec.length > 1 ? sec[1]! : v === 0 && sec.length > 2 ? sec[2]! : sec[0]!, negative: sec[1], matched: false };
+    return { section: v < 0 && sec.length > 1 ? sec[1]! : v === 0 && sec.length > 2 ? sec[2]! : sec[0]!, negative: sec[1] === undefined ? undefined : signIn(sec[1]), matched: false };
   }
   const matched = !!(first || second);
   const index = first ? 0 : second ? 1 : first === undefined ? 0 : second === undefined ? 1 : 2;
@@ -544,8 +577,8 @@ function pickSection(sec: string[], v: number): { section: string; negative: str
   const section = sec[index]!;
   // A negative number keeps its minus sign, as in Excel: -5 is -5 with `[<10]0;0`.
   const onlyNegative = matched && !numberFormatCondition(section, 0) && !numberFormatCondition(section, -v);
-  const bare = untagged(tokens(section));
-  return { section, negative: onlyNegative || /[(-]/.test(bare) ? bare : undefined, matched };
+  const sign = signIn(section);
+  return { section, negative: onlyNegative || sign ? sign : undefined, matched };
 }
 
 /** The languages a date format can name for its months and weekdays (`[$-421]mmmm` is Desember), by the language part of
@@ -693,6 +726,9 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
       const [i, f] = s.split('.');
       s = i!.padStart(minInt, '0') + (f ? `.${f}` : '');
     }
+    // Text between the digits: a phone number, a Social Security number, ZIP+4 (Excel's Special formats).
+    const pattern = digitPattern(toks);
+    if (pattern) s = fillPattern(s === '0' && !minInt ? '' : s, pattern);
     if (thousands) {
       const [i, f] = s.split('.');
       s = i!.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? `.${f}` : '');
@@ -707,10 +743,10 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   if (pct) s += '%';
   // In a section picked by its condition a number that rounds to zero has no minus: -30 is 0.0K with `[<999950]0.0,"K"`.
   const roundsToZero = !/[1-9]/.test(s);
-  const [before, after] = textAround(toks, cur);
+  const [before, after] = textAround(toks, cur, !(v < 0 && negative === '('));
   s = before + s + after;
   if (v >= 0) return s;
-  if (negative) return /\(/.test(negative) ? `(${s})` : /-/.test(negative) ? `-${s}` : s;
+  if (negative !== undefined) return negative === '(' ? `(${s})` : negative === '-' ? `-${s}` : s;
   return blank || (matched && roundsToZero) ? s : `-${s}`;
 }
 
