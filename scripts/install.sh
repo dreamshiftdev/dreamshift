@@ -201,7 +201,7 @@ if [ "${TASKDESK_SIGNED_LOGINS:-1}" != 0 ] && [ "$(cat "$LOGINS_APP.build" 2>/de
   # releases (a beta or stable, and the desktop-v… releases from before).
   LAPI="https://api.github.com/repos/${TASKDESK_RELEASES_REPO:-dreamshiftdev/dreamshift}/releases"
   LURL="$( { curl -fsSL --max-time 20 "$LAPI/tags/desktop-edge"; curl -fsSL --max-time 20 "$LAPI?per_page=30"; } 2>/dev/null \
-    | grep -o "\"browser_download_url\": *\"https://[^\"]*/$LNAME\"" | head -1 | sed 's/.*"\(https:[^"]*\)"$/\1/')"
+    | grep -o "\"browser_download_url\": *\"https://[^\"]*/$LNAME\"" | head -1 | sed 's/.*"\(https:[^"]*\)"$/\1/' || true)" # not found: no reason to stop the install
   if [ -n "$LURL" ]; then
     LTMP="$(mktemp -d)"
     # Each tool's whole output is read first and matched after: under pipefail, `tool | grep -q` fails when grep stops
