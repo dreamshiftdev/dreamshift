@@ -1224,7 +1224,7 @@ div.out-row { cursor: default; }
 /* Replay strip: the agent's last steps, a picture of the page after each. */
 .bp-count { margin-left: 2px; }
 .btn.primary .bp-count { background: rgba(255, 255, 255, 0.25); color: inherit; }
-.bp-steps { display: flex; gap: 8px; padding: 8px 10px; overflow-x: auto; background: var(--surface); border-top: 2px solid #7c3aed; box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.12); scrollbar-width: thin; }
+.bp-steps { display: flex; gap: 8px; padding: 8px 10px; overflow-x: auto; background: var(--surface); border-top: 2px solid #7c3aed; box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.12); }
 .bp-step { flex: none; display: flex; flex-direction: column; gap: 2px; width: 112px; padding: 3px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
 .bp-step:hover { background: var(--bg); }
 .bp-step.on { box-shadow: 0 0 0 1.5px #7c3aed; }

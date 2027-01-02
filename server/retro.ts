@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { DATA_DIR, addEvent, createTask, getEvents, getTask, listTasks, updateTask, type Task } from './store.ts';
+import { DATA_DIR, addEvent, createTask, getEvents, getTask, listTasks, maybeEventSince, updateTask, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
 import { isMultiplayer, listPeople, getPerson } from './people.ts';
 import { insideHome, personHome } from './authz.ts';
@@ -256,7 +256,7 @@ export function setNightly(person: string | null, on: boolean): NightlyStatus {
 
 /** The interruptions of one person's own tasks since a time (the retro's first step). */
 export function retroEpisodes(person: string | null, since: number, until = Date.now()) {
-  const tasks = listTasks().filter((t) => !t.incognito && (person === null || t.owner === person));
+  const tasks = listTasks().filter((t) => !t.incognito && (person === null || t.owner === person) && maybeEventSince(t.id, since));
   return extract({ tasks, eventsOf: (id) => getEvents(id), person, since, until });
 }
 
@@ -282,7 +282,7 @@ export function nightWork(s: NightSignals, now = Date.now()): string | null {
 /** The signals for one person's nightly care since its last run (all local reads, no model call). */
 export function nightSignals(owner: string | null, lastRunAt: number | undefined, now = Date.now(), nightlyTask?: string): NightSignals {
   const since = lastRunAt ?? now - 864e5;
-  const tasks = listTasks().filter((t) => !t.incognito && (owner === null || t.owner === owner) && t.id !== nightlyTask);
+  const tasks = listTasks().filter((t) => !t.incognito && (owner === null || t.owner === owner) && t.id !== nightlyTask && maybeEventSince(t.id, since));
   const episodes = extract({ tasks, eventsOf: (id) => getEvents(id), person: owner, since, until: now }).episodes.length;
   const messages = dayMessages(tasks, (id) => getEvents(id), owner, since, { max: 1 }).messages;
   const openFailures = loadCare(owner).failures.filter((f) => !f.fixedAt && !f.cause).length;
