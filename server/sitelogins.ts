@@ -912,7 +912,12 @@ export function sweep(now = Date.now()) {
       }
     } else if (g.state === 'active' && (g.until ?? 0) <= now) (finish(g, 'ended', 'time'), (changed = true));
   }
-  if (changed) save();
+  // A failed write (the disk is full) must not throw out of the timer below: that ends the whole service.
+  try {
+    if (changed) save();
+  } catch (e) {
+    console.error(`[logins] save: ${(e as Error).message}`);
+  }
 }
 // Secrets go at their end even when nothing else happens.
 setInterval(() => sweep(), 30_000).unref();

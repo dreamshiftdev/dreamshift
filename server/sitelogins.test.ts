@@ -665,6 +665,24 @@ test('grant expiry: an approval ends after its minutes and its secrets are gone'
   assert.equal(sl.activeFor('t1', 'example.com'), undefined);
 });
 
+test('an approval that ends while the disk is full does not throw: in the 30 s timer that ends the service', async () => {
+  await setup();
+  const { id } = sl.requestLogin({ person: 'alice', taskId: 't1', taskTitle: 'x', reason: 'Check prod', site: 'example.com', host: 'admin.example.com', vaults: ['server-prod-freigabe'], item: { vault: 'server-prod-freigabe', id: ids.prod, title: 'Prod admin' } }).grant;
+  await phoneApprove(id);
+  assert.equal(sl.getLoginGrant(id)!.state, 'active');
+  const file = path.join(process.env.TASKDESK_DATA!, 'site-logins.json');
+  // A folder in the file's place: the write fails, as on a full disk.
+  fs.renameSync(file, `${file}.kept`);
+  fs.mkdirSync(file);
+  try {
+    assert.doesNotThrow(() => sl.sweep(sl.getLoginGrant(id)!.until! + 1));
+    assert.equal(sl.getLoginGrant(id)!.state, 'ended');
+  } finally {
+    fs.rmdirSync(file);
+    fs.renameSync(`${file}.kept`, file);
+  }
+});
+
 test('bundling: requests of one task within the window become one request; later ones a new one', async () => {
   await setup();
   const now = Date.now();
