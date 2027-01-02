@@ -21,19 +21,36 @@ const REGISTRY = 'agentclientprotocol/registry';
 const TARGETS = ['linux-x86_64', 'linux-aarch64'];
 const DAY = 86_400_000;
 
-/** -1, 0 or 1: numeric parts compared as numbers (3000.18.13 > 3000.18.2, 2026.12.23 > 2026.12.04). */
+/** One dot-separated part: numbers as integers, a number below a word, words in ASCII order. */
+function comparePart(x, y) {
+  const nx = /^\d+$/.test(x);
+  const ny = /^\d+$/.test(y);
+  if (nx !== ny) return nx ? -1 : 1;
+  const [p, q] = nx ? [BigInt(x), BigInt(y)] : [x, y];
+  return p < q ? -1 : p > q ? 1 : 0;
+}
+
+/** The numbers before the prerelease and the prerelease's parts (none for a final release); +build does not count. */
+function versionParts(v) {
+  const [, core, pre] = /^([^-]*)-?(.*)$/s.exec(String(v).split('+')[0]);
+  return { core: core.split('.'), pre: pre ? pre.split('.') : [] };
+}
+
+/** -1, 0 or 1: any count of numeric parts (3000.18.13 > 3000.18.2, 2026.12.23 > 2026.12.04, a missing one is 0), then
+ *  the prerelease by SemVer's rules (1.0.0-alpha < 1.0.0-alpha.1 < 1.0.0-rc.1 < 1.0.0). */
 export function compareVersions(a, b) {
-  const pa = String(a).split(/[.+-]/);
-  const pb = String(b).split(/[.+-]/);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const x = pa[i] ?? '0';
-    const y = pb[i] ?? '0';
-    const nx = /^\d+$/.test(x) ? Number(x) : NaN;
-    const ny = /^\d+$/.test(y) ? Number(y) : NaN;
-    const c = Number.isNaN(nx) || Number.isNaN(ny) ? x.localeCompare(y) : nx - ny;
-    if (c) return c < 0 ? -1 : 1;
+  const va = versionParts(a);
+  const vb = versionParts(b);
+  for (let i = 0; i < Math.max(va.core.length, vb.core.length); i++) {
+    const c = comparePart(va.core[i] ?? '0', vb.core[i] ?? '0');
+    if (c) return c;
   }
-  return 0;
+  if (!va.pre.length || !vb.pre.length) return Math.sign(vb.pre.length - va.pre.length);
+  for (let i = 0; i < Math.min(va.pre.length, vb.pre.length); i++) {
+    const c = comparePart(va.pre[i], vb.pre[i]);
+    if (c) return c;
+  }
+  return Math.sign(va.pre.length - vb.pre.length);
 }
 
 /** The newest listing that is 3 days old on `today` (history newest first: { date, entry }). */
