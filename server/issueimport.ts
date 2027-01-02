@@ -88,6 +88,7 @@ export function fromLinear(n: LinearNode, personOf: (email: string) => string | 
     ...(n.description ? { notes: n.description } : {}),
     // Not started and nobody on it: the backlog; started by someone not on this server: Todo, nobody yet.
     status: status === 'todo' && !assignee ? 'backlog' : status,
+    state: status,
     priority: Math.max(0, Math.min(4, Math.round(n.priority || 0))),
     labels,
     labelColors,
@@ -212,14 +213,15 @@ export function fromGithub(repo: string, g: GithubIssue, personOf: (login: strin
   const labels = g.labels.map((l) => clip(l.name, 30));
   const labelColors = Object.fromEntries(g.labels.filter((l) => l.color).map((l) => [clip(l.name, 30), l.color!]));
   const assignee = g.assignees.map(personOf).find((p) => p) ?? null;
-  const status: IssueStatus = g.state === 'closed' ? (g.reason === 'not_planned' || g.reason === 'duplicate' ? 'canceled' : 'done') : assignee ? 'todo' : 'backlog';
+  const status: IssueStatus = g.state === 'closed' ? (g.reason === 'not_planned' || g.reason === 'duplicate' ? 'canceled' : 'done') : 'todo';
   return {
     ext: { github: `${repo}#${g.number}`, url: g.url },
     key: `${repo}#${g.number}`,
     num: g.number,
     text: g.title,
     ...(g.body ? { notes: g.body } : {}),
-    status,
+    status: status === 'todo' && !assignee ? 'backlog' : status,
+    state: status,
     priority: priorityFromLabels(labels),
     labels,
     labelColors,
@@ -577,7 +579,6 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     if (completed && status !== 'canceled') status = 'done';
     const email = col.assignee?.[1];
     const assignee = personOf(listCell(cell(r, 'assignee'))) ?? (email === undefined ? null : personOf(listCell(r[email] ?? '')));
-    if (status === 'todo' && !assignee) status = 'backlog';
     const labels = [...new Set((col.labels ?? []).flatMap((i) => listCell(r[i] ?? '').split(/[,;|]/).map((l) => clip(l.trim().replace(TRELLO_COLOR, ''), 30)).filter(Boolean)))];
     const due = csvDate(cell(r, 'due'), dueDayFirst, tz);
     const created = csvDate(cell(r, 'created'), createdDayFirst, tz);
@@ -598,7 +599,8 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
       ...(key ? { num: Number(KEY_LIKE.exec(key)![2]) } : {}),
       text,
       ...(notes ? { notes } : {}),
-      status,
+      status: status === 'todo' && !assignee ? 'backlog' : status,
+      state: status,
       priority: csvPriority(cell(r, 'priority')),
       labels,
       group: { name: groupName, key: key ? KEY_LIKE.exec(key)![1].toUpperCase().slice(0, 6) : keyFrom(groupName), generatedKey: !key },

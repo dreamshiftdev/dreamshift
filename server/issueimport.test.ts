@@ -176,6 +176,17 @@ test('a run again follows only what changed there (followsOutside)', () => {
   assert.equal(issues.followsOutside('todo', 'done', 'done'), false);
 });
 
+test('a run again keeps a status set here when only the assignee changed there', () => {
+  const issue = (assignees: string[]) => ({ number: 12, title: 'Fix login', state: 'open' as const, labels: [], assignees, url: '', created: '2026-12-01T10:00:00Z' });
+  const run = (assignees: string[]) => issues.importIssues(null, [fromGithub('acme/assigned', issue(assignees), (l) => (l === 'octo' ? 'me' : null))]);
+  const mine = () => issues.listIssues(null).issues.find((i) => i.ext?.github === 'acme/assigned#12')!;
+  run([]);
+  issues.updateIssue({ person: null }, mine().id, { status: 'progress' });
+  run(['octo']);
+  assert.equal(mine().status, 'progress');
+  assert.equal(issues.followsOutside('backlog', 'todo', 'progress'), false, 'imported before the state there was kept: ours stays');
+});
+
 test('GitHub issues: status, priority from labels, colors, the number kept, people by login', () => {
   assert.deepEqual(['P1', 'priority: urgent', 'Low', 'bug'].map((l) => priorityFromLabels([l])), [2, 1, 4, 0]);
   const g = (o: object = {}) => ({ number: 42, title: 'Crash on start', body: 'Steps', state: 'open' as const, labels: [{ name: 'bug', color: 'd73a4a' }, { name: 'P0' }], assignees: ['octo'], url: 'https://github.com/acme/rocket/issues/42', created: '2026-12-01T10:00:00Z', ...o });
