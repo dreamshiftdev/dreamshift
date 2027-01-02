@@ -224,3 +224,23 @@ test('watcher drops a buffered half line when a transcript shrinks', () => {
   watch._check(file)
   assert.ok(limits.blockOf('a@example.com', Date.now()))
 })
+
+test('live usage ignores a full window whose reset time has already passed', () => {
+  clear()
+  const now = Date.now()
+  const iso = t => new Date(t).toISOString()
+  const stale = limits.parseLiveUsage({
+    five_hour: { utilization: 100, resets_at: iso(now - 60e3) },
+    seven_day: { utilization: 40, resets_at: iso(now + 50 * H) },
+  })
+  assert.equal(limits.liveBlock(stale, now), null, 'expired window is not a block')
+  assert.equal(limits.applyLive('a', stale, now), null, 'does not write an expired block')
+  assert.equal(limits.blockOf('a', now), null)
+  // Must not overwrite a fresh block from a limit message with the stale past reset.
+  limits.block('b', now + 3 * H, 'message', now)
+  assert.equal(limits.applyLive('b', stale, now + 30e3), null)
+  assert.equal(limits.blockOf('b', now + 30e3).until, now + 3 * H)
+  // When an older block is past FRESH_BLOCK_MS and only an expired window is at 100%, frees it.
+  assert.equal(limits.applyLive('b', stale, now + 5 * 60e3), 'freed')
+  assert.equal(limits.blockOf('b', now + 5 * 60e3), null)
+})

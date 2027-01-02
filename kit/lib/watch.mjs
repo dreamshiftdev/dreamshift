@@ -230,7 +230,10 @@ async function usageRound() {
     return log(`account usage: ${err.message}`)
   }
   for (const r of res) {
-    if (r.change === 'blocked') log(`account usage: ${r.email} blocked until ${localTime(liveBlock(r.parsed).until)} (${liveBlock(r.parsed).reason})`)
+    if (r.change === 'blocked') {
+      const lb = liveBlock(r.parsed)
+      if (lb) log(`account usage: ${r.email} blocked until ${localTime(lb.until)} (${lb.reason})`)
+    }
     if (r.change === 'freed') log(`account usage: ${r.email} is free again`)
   }
 }
