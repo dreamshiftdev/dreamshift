@@ -388,6 +388,13 @@ test('autocomplete: short forms complete, unclear input lists every reading', ()
   assert.deepEqual(labels('banana'), []);
 });
 
+test('a reminder later today comes before the same date next year', () => {
+  const times = (q: string) => suggestWhen(q, NOW).map(row => row.at);
+  assert.deepEqual(times('Nov 20 4:30'), [d(2026, 11, 20, 16, 30), d(2027, 11, 20, 4, 30)]);
+  assert.deepEqual(times('Nov 20 9'), [d(2026, 11, 20, 21), d(2027, 11, 20, 9)]);
+  assert.deepEqual(times('Nov 21 4'), [d(2026, 11, 21, 16), d(2026, 11, 21, 4)]);
+});
+
 test('every suggestion label names the time it sets', () => {
   // "this week" listed "This weekend" twice: the fuzzy row on Saturday, then the exact reading on Monday, whose label
   // was borrowed from the phrase "This weekend" although that phrase means another day.
