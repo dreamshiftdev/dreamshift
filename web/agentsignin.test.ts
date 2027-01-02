@@ -29,6 +29,7 @@ test('other links never open: terms, docs, a typed start address, another host, 
   const none = (agent: string, out: string) => assert.equal(agentSignIn(agent, out + '\r\n'), null, `${agent}: ${out}`);
   none('gemini', 'https://geminicli.com/docs/resources/tos-privacy/');
   none('qwen-code', 'https://qwenlm.github.io/qwen-code-docs/en/users/support/tos-privacy/');
+  none('qwen-code', '│ https://chat.qwen.ai/authorize?user_code=AAAA-B │');
   none('kiro', '✔ Enter your work email or start URL · https://demo.awsapps.com/start');
   none('kiro', 'https://evilawsapps.com/start/#/device?user_code=AAAA-BBBB');
   none('github-copilot-cli', 'https://github.com/features/copilot');

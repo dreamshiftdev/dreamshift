@@ -29,7 +29,8 @@ const AGENTS: Record<string, AgentSignIn> = {
   opencode: { page: at('opencode.ai', '/console/device') },
   'github-copilot-cli': { page: at('github.com', '/login/device'), stays: true },
   gemini: { page: at('accounts.google.com', '/o/oauth2/'), stays: true },
-  'qwen-code': { page: at('chat.qwen.ai', '/authorize'), stays: true },
+  // Drawn in a box that may cut the link on a narrow screen: only with its whole code.
+  'qwen-code': { page: (u) => at('chat.qwen.ai', '/authorize')(u) && /^[\w]{4}-[\w]{4}$/.test(u.searchParams.get('user_code') ?? ''), stays: true },
 };
 
 export const opensAtOnce = (agent: string | undefined): boolean => !!agent && !!AGENTS[agent]?.direct;

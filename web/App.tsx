@@ -4166,7 +4166,7 @@ export function App() {
       if (busy) return;
       busy = true;
       api.providerStatus(watched, true).then((p) => {
-        if (over || !p.ready) return;
+        if (over || !p.ready || p.sharedFrom) return;
         over = true;
         setTerm(null);
         endTermFromSettings();

@@ -259,8 +259,8 @@ export function AddAccount({ again, upgrade, openBrowser = true, dialog = false,
     else if (!tab && navigator.userAgent.includes('Electron')) window.open(flow.url, '_blank', 'noopener');
   }, [flow?.url, openBrowser]);
   useEffect(() => {
-    if (error && !opened.current) loginTab.current?.close();
-  }, [error]);
+    if ((error || state === 'failed' || state === 'cancelled') && !opened.current) loginTab.current?.close();
+  }, [error, state]);
   // Desktop app one-click callback (electron/main.cjs loopback-oauth): exchange the received URL via the server API.
   useEffect(() => {
     const app = desktopLoopback();
@@ -456,7 +456,7 @@ export function AddAccount({ again, upgrade, openBrowser = true, dialog = false,
       {error && <Notice tone="danger" inline>{error}</Notice>}
       <div className="dialog-bar">
         {flow && state === 'failed' && (
-          <Button size="sm" onClick={() => (setFlow(null), again && start({ account: again.id }))}>
+          <Button size="sm" onClick={() => (setFlow(null), again && (reserveTab(), start({ account: again.id })))}>
             {tr('Try again')}
           </Button>
         )}
