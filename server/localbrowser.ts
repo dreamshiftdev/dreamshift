@@ -25,7 +25,7 @@ import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 import type http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
-import { Marked, type Tokens } from 'marked';
+import { Marked, Tokenizer, type Tokens } from 'marked';
 import { markedLinkEnd } from '../web/urlfind-marked.ts';
 import { headingCss } from '../shared/contracts/headings.gen.ts';
 import { frontMatterAsCode } from '../shared/frontmatter.ts';
@@ -395,6 +395,22 @@ function page(title: string, body: string, shim: string): string {
 // Raw HTML in Markdown is shown as text: the page gets no markup (or scripts) the file did not mean as Markdown.
 const md2html = new Marked({ gfm: true, renderer: { html: ({ text }: { text: string }) => esc(text) } }, markedLinkEnd); // bare links end as in the chat
 
+/** For each `*` or `_` that may open bold or italics, marked reads on to its closing one, and without one to the end of
+ *  the paragraph (8,000 lines like `load(*args, **kwargs)` in one paragraph took 36 s). Past this many characters read
+ *  that way the file shows as text; an ordinary file stays under 2 million. */
+const MAX_MD_EMPHASIS_WORK = 40_000_000;
+let emphasisWork = 0;
+md2html.use({
+  tokenizer: {
+    emStrong(src, maskedSrc, prevChar) {
+      const token = Tokenizer.prototype.emStrong.call(this as Tokenizer, src, maskedSrc, prevChar);
+      if (src[0] === '*' || src[0] === '_') emphasisWork += (token?.raw ?? src).length;
+      if (emphasisWork > MAX_MD_EMPHASIS_WORK) throw new Error('too many open * or _');
+      return token;
+    },
+  },
+});
+
 /** How deep lists and quotes may nest, counted per line from its leading `>`s, list markers and indent (two columns a
  *  level, so it counts high rather than low). marked recurses once a level: thousands overflow the stack, and its time
  *  grows much faster than the text (1,000 nested items took 45 s); real files stay far below this. */
@@ -475,11 +491,13 @@ export function markdownPage(name: string, md: string, shim: string): string {
   if (markdownTooHeavy(md)) return textPage(name, md, shim);
   let tokens: ReturnType<typeof md2html.lexer>;
   let html: string;
+  emphasisWork = 0;
   try {
     tokens = md2html.lexer(frontMatterAsCode(md));
     html = md2html.parser(tokens);
   } catch {
-    // Whatever marked throws on (a RangeError from a nesting the guard missed): the text, never a dead request.
+    // Too much emphasis work, or whatever marked throws on (a RangeError from a nesting the guard missed): the text,
+    // never a dead request.
     return textPage(name, md, shim);
   }
   // The title is the page's first h1, read from the same tokens: a `# comment` in a code block is code, not a heading.

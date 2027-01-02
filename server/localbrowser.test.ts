@@ -364,6 +364,13 @@ test('Markdown marked cannot handle in time (deep nesting, a huge paragraph in a
   assert.equal((await get(pv.localBrowserUrlFor(task, 'site/notes.md'))).status, 200);
 });
 
+test('a long paragraph full of open * shows as text at once, so it never holds up the service', () => {
+  const lines = (n: number) => Array.from({ length: n }, (_, i) => `load_${i}(*args, **kwargs) returns row ${i}`);
+  assert.match(pv.markdownPage('functions.md', lines(2_000).join('\n'), ''), /<body><pre>load_0\(/);
+  // The same lines as a list are short paragraphs: still Markdown.
+  assert.match(pv.markdownPage('functions.md', `- ${lines(2_000).join('\n- ')}`, ''), /<li>load_1999\(/);
+});
+
 test('ordinary Markdown is not held back by the guard: nested lists, quotes, long lists, Windows line ends', () => {
   const doc = [
     '# Plan',
