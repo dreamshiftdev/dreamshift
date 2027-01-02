@@ -671,6 +671,8 @@ struct IssuesView: View {
     @State private var newGroup = false
     @State private var groupName = ""
     @State private var tagsOpen = false
+    /// Folded date headings of the simple list (Later, say), "|"-separated, on this device.
+    @AppStorage("issueFoldedDates") private var foldedDates = ""
     @State private var showDone = false
     @State private var showOlder = false
     private var searching: Bool { !SearchMatch.terms(query).isEmpty }
@@ -1123,15 +1125,27 @@ struct IssuesView: View {
         let done = all.filter { IssueRules.closed($0) && !justDone.contains($0.id) && IssueRules.recentDone($0, windowMs: doneWindow.ms) }.sorted(by: IssueRules.byDone)
         let others = IssueRules.othersShown(all, me: me)
         ForEach(secs, id: \.bucket) { sec in
+            // A tap on the head folds its rows; a search shows every match, whatever is folded.
+            let isFolded = !searching && foldedDates.split(separator: "|").contains { $0 == sec.bucket }
             Section {
-                ForEach(sec.items) { simpleRow($0, others: others) }
+                if !isFolded { ForEach(sec.items) { simpleRow($0, others: others) } }
             } header: {
-                HStack(spacing: 6) {
+                let head = HStack(spacing: 6) {
                     Text(tr(sec.bucket)).foregroundStyle(sec.bucket == "Overdue" ? Palette.danger : Palette.ink)
                     Count(sec.items.count)
+                    if !searching {
+                        Image(systemName: isFolded ? "chevron.right" : "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                    }
                 }
                 .font(.footnote.weight(.semibold))
                 .textCase(nil)
+                if searching {
+                    head
+                } else {
+                    Button { withAnimation(.snappy) { foldDate(sec.bucket) } } label: { head }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isFolded ? tr("{name}, {n}, folded", ["name": tr(sec.bucket), "n": sec.items.count]) : tr(sec.bucket))
+                }
             }
         }
         if !done.isEmpty {
@@ -1159,6 +1173,12 @@ struct IssuesView: View {
         if secs.isEmpty && (!searching || done.isEmpty) {
             nothingShown
         }
+    }
+
+    private func foldDate(_ bucket: String) {
+        var set = Set(foldedDates.split(separator: "|").map(String.init))
+        if set.remove(bucket) == nil { set.insert(bucket) }
+        foldedDates = set.sorted().joined(separator: "|")
     }
 
     /// One row of the simple list: a circle to tick, the title (struck through once done), the group (while all groups

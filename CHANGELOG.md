@@ -4,6 +4,7 @@ What changed for the person who uses Dreamshift (formerly Taskdesk; entries befo
 
 ## Unreleased
 
+- To-dos: click a date heading in the Simple list, such as Later, to fold its to-dos away; it stays folded on this device.
 - Your Chrome: the Dreamshift extension connects through the desktop app again. The app hid which extension was asking, so the server refused every connection and every Connect.
 - Server browser on a server without a graphics card: an animated page left open no longer takes many CPU cores; maps and other WebGL pages still work.
 - Scrollbars stay out of sight until the pointer is over the list or page they scroll, on the web and in the desktop app.
