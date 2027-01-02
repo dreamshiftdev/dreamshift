@@ -307,6 +307,7 @@ export const ES_PAGES: Record<string, string> = {
   "Small": "Pequeño",
   "Sorting new chats…": "Ordenando los nuevos chats…",
   "Source": "Código fuente",
+  "Source##catalog": "Origen",
   "Stop picking · esc": "Dejar de elegir · esc",
   "Stop picking": "Dejar de elegir",
   "Stop using this account at": "Dejar de usar esta cuenta al",

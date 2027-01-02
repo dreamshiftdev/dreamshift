@@ -350,7 +350,7 @@ export function ProviderWizard({ initialKind, initialAgent, existing, onClose, o
           <span className="mrow-fill" />
           {step === 'provider' && <span className="composer-hint"><span className="hint-item"><Kbd>/</Kbd> {tr('search')}</span><span className="hint-item"><Kbd>1</Kbd>–<Kbd>9</Kbd> {tr('pick')}</span></span>}
           <Button busy={busy} variant="primary" kbd="↵" disabled={busy || (step === 'provider' && !shown[active])} onClick={() => void forward()}>
-            {busy ? tr('Adding…') : entry && step !== 'provider' && nextStep(entry, step) === 'signin' && entry.kind !== 'claude' ? tr('Add, then sign in') : tr('Next')}
+            {busy ? tr('Adding…') : entry && step !== 'provider' && nextStep(entry, step) === 'signin' && entry.kind !== 'claude' ? tr('Add, then sign in') : tr('Next##step')}
           </Button>
         </div>
       )}

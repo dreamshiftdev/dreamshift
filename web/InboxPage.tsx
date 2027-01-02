@@ -2008,7 +2008,7 @@ export function InboxThreadPane(props: {
         <Button variant="ghost" size="sm" onClick={() => setSnoozing((x) => !x)} tip={tr("Remind me later… · H")} kbd="H">
           <I.clock /> <span className="ib-btn-label">{tr("Later")}</span></Button>
         <Button variant="ghost" size="sm" onClick={done} tip={tr("Archive · E")} kbd="E">
-          <I.archive /> <span className="ib-btn-label">{tr("Archive")}</span></Button>
+          <I.archive /> <span className="ib-btn-label">{tr("Archive##verb")}</span></Button>
       </header>
       {snoozing && (
         <SnoozeDialog

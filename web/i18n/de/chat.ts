@@ -136,6 +136,7 @@ export const DE_CHAT: Record<string, string> = {
   '{n} to-dos open': '{n} To-dos offen',
   'Your to-dos': 'Deine To-dos',
   '{n} open': '{n} offen',
+  'Open##step': 'Offen',
   'all done': 'alles erledigt',
   'Next steps': 'Nächste Schritte',
   'new chat': 'neuer Chat',

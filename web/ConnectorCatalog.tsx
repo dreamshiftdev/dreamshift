@@ -401,7 +401,7 @@ export function ConnectorCatalog({
             })}
             </span>
             <span className="cc-fmenus">
-              {filterMenu("source", tr("Source"))}
+              {filterMenu("source", tr("Source##catalog"))}
               {filterMenu("kind", tr("Sign-in"))}
             </span>
           </>
@@ -586,7 +586,7 @@ function CatalogSheet({
               <dd>{tr("Not stated")}</dd>
             </>
           )}
-          <dt>{tr("Source")}</dt>
+          <dt>{tr("Source##catalog")}</dt>
           <dd>{tr(src.label)}</dd>
           {where && (
             <>

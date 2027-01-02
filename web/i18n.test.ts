@@ -62,6 +62,13 @@ test('a context after ## picks the German but shows the plain English', () => {
   assert.equal(translate('de', 'Unknown##ctx'), 'Unknown');
 });
 
+test('a word with two meanings has its context where it is shown, and "3 meses" is not "3m"', () => {
+  const shown = new Set((keysUsed() as { file: string; key: string }[]).map((k) => `${k.file}: ${k.key}`));
+  const words = ['ProviderWizard.tsx: Next##step', 'InboxPage.tsx: Archive##verb', 'ConnectorCatalog.tsx: Source##catalog', 'Chat.tsx: Open##step', 'care.ts: Open##state'];
+  assert.deepEqual(words.filter((w) => !shown.has(`web/${w}`)), []);
+  assert.equal(translate('es', '{n}mo', { n: 3 }), '3 meses');
+});
+
 test('a key that starts with a Markdown ## heading keeps its headings', () => {
   const rules = '## Keep\n- A real person writes and waits for an answer\n\n## Archive\n- Newsletters, receipts, sign-in codes';
   assert.equal(translate('en', rules), rules);

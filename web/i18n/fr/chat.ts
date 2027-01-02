@@ -99,6 +99,7 @@ export const FR_CHAT: Record<string, string> = {
   "{n} to-dos open": "{n} tâches ouvertes",
   "Your to-dos": "Vos tâches",
   "{n} open": "{n} ouvertes",
+  "Open##step": "À faire",
   "all done": "tout terminé",
   "Next steps": "Prochaines étapes",
   "new chat": "nouvelle discussion",

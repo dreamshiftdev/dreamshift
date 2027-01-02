@@ -209,6 +209,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "Bot stuck": "Bot hängt",
   "Fixed · reported": "Behoben · gemeldet",
   "Fixed": "Behoben",
+  "Open##state": "Offen",
   "Repairing": "Wird repariert",
   "Repair waits": "Reparatur wartet",
   "Reported": "Gemeldet",

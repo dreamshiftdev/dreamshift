@@ -210,7 +210,7 @@ export const DE_MESSENGERS: Record<string, string> = {
   "An invite link for the phone app": "Ein Einladungslink für die Handy-App",
   "Leave a field, close dialogs": "Feld verlassen, Dialoge schließen",
   "Filter": "Filtern",
-  "Filter the keys": "Tasten filtern",
+  "Filter the keys": "Schlüssel filtern",
   "No key matches “{q}”.": "Keine Taste passt zu „{q}“.",
 
   // Usage bars and the ⇧A dialog (web/dialogs.tsx)

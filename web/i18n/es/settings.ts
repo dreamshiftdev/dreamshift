@@ -209,6 +209,7 @@ export const ES_SETTINGS: Record<string, string> = {
   "Bot stuck": "Bot bloqueado",
   "Fixed · reported": "Corregido · reportado",
   "Fixed": "Corregido",
+  "Open##state": "Abierto",
   "Repairing": "Reparando",
   "Repair waits": "La reparación espera",
   "Reported": "Reportado",

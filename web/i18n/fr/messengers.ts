@@ -205,7 +205,7 @@ export const FR_MESSENGERS: Record<string, string> = {
   "An invite link for the phone app": "Un lien d’invitation pour l’app téléphone",
   "Leave a field, close dialogs": "Quitter un champ, fermer les dialogues",
   "Filter": "Filtrer",
-  "Filter the keys": "Filtrer les touches",
+  "Filter the keys": "Filtrer les clés",
   "No key matches “{q}”.": "Aucune touche ne correspond à « {q} ».",
   "resets now": "se réinitialise maintenant",
   "resets in {time}": "se réinitialise dans {time}",

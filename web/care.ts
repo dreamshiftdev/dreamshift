@@ -64,7 +64,7 @@ export function failureState(f: CareFailure): { text: string; tone: "ok" | "now"
   if (f.repair?.state === "started") return { text: tr("Repairing"), tone: "now" };
   if (f.repair?.state === "queued") return { text: tr("Repair waits"), tone: "now" };
   if (f.report) return { text: tr("Reported"), tone: "muted" };
-  return { text: tr("Open"), tone: "warn" };
+  return { text: tr("Open##state"), tone: "warn" };
 }
 
 /** The update line: up to date, behind, failed or off (server or this computer). */
