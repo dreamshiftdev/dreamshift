@@ -5,7 +5,7 @@ import { PREVIEW_OK } from "./links.ts";
 import { clipDots } from "../shared/text/clip.ts";
 import { previewUrlHere, routeLink } from "./netlinks.ts";
 
-export type DevServer = { name: string; port: number | null; url: string | null; running: boolean; startedAt: number | null; configured: boolean };
+export type DevServer = { name: string; port: number | null; url: string | null; running: boolean; startedAt: number | null; configured: boolean; stoppedAutoPort?: number };
 export type DevServerList = { root: string | null; servers: DevServer[]; errors: string[] };
 export type DevServerStart = { ok: boolean; name: string; url: string | null; port: number | null; error?: string; log?: string };
 
@@ -13,8 +13,8 @@ const portOf = (u: URL) => (u.port ? Number(u.port) : u.protocol === 'https:' ? 
 const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
 
 /** The dev server a preview address belongs to: the same address (origin), else the same port on this server's own name
- *  or a local address. Only configured ones (a server whose config is gone cannot be started again). */
-export function devServerFor(pageUrl: string, servers: DevServer[]): DevServer | null {
+ *  or a local address. A failed local preview can also recover by its former autoPort. Only configured servers match. */
+export function devServerFor(pageUrl: string, servers: DevServer[], refusedUrl = ''): DevServer | null {
   // A dev server on the Dreamshift network shows through its share link (server/devservers.ts): the same share id, in
   // any of its forms (the deep link, `/s/<id>/`, `<id>.share.localhost`), is the same server.
   let host = '';
@@ -49,6 +49,16 @@ export function devServerFor(pageUrl: string, servers: DevServer[]): DevServer |
   }
   const port = portOf(page);
   const byPort = mine.filter((s) => s.port === port);
+  if (!byPort.length && refusedUrl && LOCAL.has(page.hostname) && shared.kind !== 'share') {
+    try {
+      if (new URL(refusedUrl).origin !== page.origin) return null;
+    } catch {
+      return null;
+    }
+    if (routeLink(refusedUrl, { mesh: false, hosts: [page.hostname] }).kind === 'share') return null;
+    const stopped = mine.filter((server) => !server.running && server.stoppedAutoPort === port);
+    return stopped.length === 1 ? stopped[0] : null;
+  }
   if (byPort.length !== 1) return null;
   const s = byPort[0];
   if (LOCAL.has(page.hostname)) return s;

@@ -372,7 +372,7 @@ async function logsOf(e: DevEntry, lines = 200): Promise<string> {
 
 // ---- the API's operations -------------------------------------------------------------------------------------------
 
-export type DevServerView = { name: string; port: number | null; url: string | null; running: boolean; startedAt: number | null; configured: boolean };
+export type DevServerView = { name: string; port: number | null; url: string | null; running: boolean; startedAt: number | null; configured: boolean; stoppedAutoPort?: number };
 
 /** A task's dev servers: every configured one with its state, plus ones still running whose config is gone. */
 export async function listDevServers(task: Task): Promise<{ root: string | null; servers: DevServerView[]; errors: string[] }> {
@@ -389,7 +389,8 @@ export async function listDevServers(task: Task): Promise<{ root: string | null;
     const on = ownOn || (probePort && !otherOnPort && (await portAnswers(c.port!, 200)));
     const port = (ownOn && e?.port) || c.port || null;
     const url = ownOn && e ? e.url : (c.url ? null : devShare(task, c.name, port ?? undefined)) ?? devUrl(c, port ?? undefined);
-    servers.push({ name: c.name, port, url, running: on, startedAt: ownOn && e ? e.startedAt : null, configured: true });
+    const stoppedAutoPort = !on && c.autoPort && c.port && e?.port !== c.port ? e?.port : undefined;
+    servers.push({ name: c.name, port, url, running: on, startedAt: ownOn && e ? e.startedAt : null, configured: true, ...(stoppedAutoPort ? { stoppedAutoPort } : {}) });
   }
   for (const e of mine) if (!servers.some((s) => s.name === e.name)) servers.push({ name: e.name, port: e.port ?? null, url: e.url, running: await running(e), startedAt: e.startedAt, configured: false });
   return { root: launch?.root ?? null, servers, errors: launch?.errors ?? [] };

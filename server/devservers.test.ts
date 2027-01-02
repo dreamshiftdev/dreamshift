@@ -11,6 +11,7 @@ import { removeServiceDirs, req, startService } from './testservice.ts';
 import { devScript, devUnit, devUrl, listDevServers, parseLaunch, portAnswers, readLaunch, safeRel, shq, startDevServer, stopDevServer } from './devservers.ts';
 import { until } from './testuntil.ts';
 import { randomPort } from './testport.ts';
+import { devServerFor, devStartTarget } from '../web/devservers.ts';
 
 test('parseLaunch reads the configurations', () => {
   const r = parseLaunch(JSON.stringify({
@@ -253,21 +254,63 @@ test('a fixed port another chat’s server still boots on is not given to a seco
   }
 });
 
-test('listDevServers does not report another chat’s running server as this chat’s own', { skip: process.platform === 'win32' }, async () => {
+test('listDevServers does not report another chat’s running server as this chat’s own', { skip: process.platform === 'win32' }, async (context) => {
   const port = randomPort();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devlist-'));
   fs.mkdirSync(path.join(root, '.taskdesk'));
-  fs.writeFileSync(path.join(root, 'srv.mjs'), "import http from 'node:http'; http.createServer((_, r) => r.end('ok')).listen(Number(process.env.PORT), '127.0.0.1');");
-  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: process.execPath, runtimeArgs: ['srv.mjs'], port, autoPort: true }] }));
+  fs.writeFileSync(path.join(root, 'srv.mjs'), `
+    import http from 'node:http';
+    http.createServer((req, res) => {
+      res.end(String(process.pid), () => { if (req.url === '/exit') process.exit(0); });
+    }).listen(Number(process.env.PORT), '127.0.0.1');
+  `);
+  const url = `http://127.0.0.1:${port}`;
+  fs.writeFileSync(path.join(root, '.taskdesk', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: process.execPath, runtimeArgs: ['srv.mjs'], port, url, autoPort: true }] }));
   const a = { id: 'list-owner-a', cwd: root } as Parameters<typeof listDevServers>[0];
   const b = { id: 'list-owner-b', cwd: root } as Parameters<typeof listDevServers>[0];
   try {
     assert.equal((await startDevServer(a, 'web')).ok, true);
     assert.equal((await listDevServers(a)).servers[0]?.running, true);
     assert.equal((await listDevServers(b)).servers[0]?.running, false);
-    assert.equal((await startDevServer(b, 'web')).ok, true);
+    const started = await startDevServer(b, 'web');
+    assert.ok(started.ok && started.port && started.url, started.error);
+    assert.notEqual(started.port, port);
+    const originalPid = await (await fetch(url)).text();
+    assert.equal(devServerFor(started.url, (await listDevServers(b)).servers)?.running, true);
+    await (await fetch(`${started.url}/exit`)).text();
+    await until('chat B’s server exits', async () => !(await listDevServers(b)).servers[0]?.running);
+    assert.equal(await portAnswers(started.port), false);
+
+    const connect = context.mock.method(net, 'connect');
+    const { servers } = await listDevServers(b);
+    assert.equal(connect.mock.callCount(), 0, 'listing does not probe chat A’s preferred port');
+    connect.mock.restore();
+    assert.deepEqual({ port: servers[0]?.port, url: servers[0]?.url, running: servers[0]?.running, startedAt: servers[0]?.startedAt },
+      { port, url, running: false, startedAt: null });
+    const match = devServerFor(started.url, servers, started.url);
+    assert.ok(match, 'chat B’s failed preview can still start its server');
+    assert.equal(match.name, 'web');
+
+    const blocker = net.createServer().listen(started.port, '127.0.0.1');
+    try {
+      await once(blocker, 'listening');
+      const restarted = await startDevServer(b, match.name);
+      assert.equal(restarted.ok, true, restarted.error);
+      const target = devStartTarget(restarted.url, started.url, 'http://localhost');
+      assert.ok(target, 'the preview moves to the new port');
+      assert.notEqual(await (await fetch(target)).text(), originalPid);
+      assert.equal(await (await fetch(url)).text(), originalPid, 'chat A’s process was not restarted');
+    } finally {
+      blocker.close();
+    }
     await stopDevServer(b, 'web');
     assert.equal((await listDevServers(b)).servers[0]?.running, false);
+    await (await fetch(`${url}/exit`)).text();
+    const stopped = await until('chat A’s server exits', async () => {
+      const { servers } = await listDevServers(a);
+      return !servers[0]?.running && servers;
+    });
+    assert.equal(devServerFor(url, stopped)?.name, 'web', 'the preferred-port preview still matches after exit');
   } finally {
     await stopDevServer(a, 'web');
     await stopDevServer(b, 'web');

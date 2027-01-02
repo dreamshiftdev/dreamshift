@@ -50,7 +50,7 @@ A bad entry is skipped; the list call names it in `errors`.
 
 ## API (owner only; the chat's agent too, through `api`)
 
-- `GET /api/tasks/<id>/devservers`: `{root, servers: [{name, port, url, running, startedAt, configured}], errors}`
+- `GET /api/tasks/<id>/devservers`: `{root, servers: [{name, port, url, running, startedAt, configured, stoppedAutoPort?}], errors}`
 - `POST /api/tasks/<id>/devservers/<name>/start` (or `restart`): `{ok, url, port, error?, log?}`
 - `POST /api/tasks/<id>/devservers/<name>/stop`
 - `GET /api/tasks/<id>/devservers/<name>/logs?lines=200`
@@ -61,6 +61,9 @@ When a local browser page does not load and it belongs to a configured server (s
 server or a local address; `web/devservers.ts`), the empty state's main button is **Start server**. A failed start shows
 the reason and the last log lines, with **Ask the agent to fix it**. While a page of a configured server is shown, the
 pane's header has **Restart server** (⌥⇧R, also in ⌘K).
+
+When a local connection is refused at the preview's own origin after its server exits on an alternate port, the pane
+can match that server by `stoppedAutoPort`. The former port is only for recovery, not a listening address.
 
 The phone apps' Local browser list (iPhone `PreviewsList` in `ios/Dreamshift/LocalBrowser.swift`, Android `PreviewsButton` in
 `ui/LocalBrowserScreen.kt`) has a **Dev servers** section below the pages, like the desktop app's list

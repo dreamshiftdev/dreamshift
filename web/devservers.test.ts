@@ -25,6 +25,23 @@ test('only configured servers, only one per port', () => {
   assert.equal(devServerFor('http://localhost:3000/', [s('a', 3000, null), s('b', 3000, null)]), null);
 });
 
+test('autoPort recovery matches only a failed local preview on an unambiguous former port', () => {
+  const stopped = { ...s('web', 3000, 'http://localhost:3000'), stoppedAutoPort: 3001 };
+  const preview = 'http://127.0.0.1:3001/app';
+  const refused = 'http://127.0.0.1:3001/another-page';
+  assert.equal(devServerFor(preview, [stopped], refused), stopped);
+  assert.equal(devServerFor(preview, [stopped]), null, 'a working page can reuse the port');
+  assert.equal(devServerFor(preview, [stopped], 'http://127.0.0.1:3002/'), null, 'the guest navigated away from the preview');
+  assert.equal(devServerFor(preview, [stopped], 'http://127.0.0.1:3001/s/0123456789abcdef/'), null);
+  for (const url of ['http://localhost:3002/', 'http://other.example.com:3001/', 'http://localhost:3001/s/0123456789abcdef/']) {
+    assert.equal(devServerFor(url, [stopped], url), null);
+  }
+  assert.equal(devServerFor(preview, [{ ...stopped, configured: false }], refused), null);
+  assert.equal(devServerFor(preview, [stopped, { ...stopped, name: 'api' }], refused), null);
+  const current = { ...s('api', 3001, 'http://localhost:3001'), running: true };
+  assert.equal(devServerFor(preview, [stopped, current], refused), current);
+});
+
 test('bad page urls and other schemes give nothing', () => {
   assert.equal(devServerFor('not a url', [s('web', 3000, null)]), null);
   assert.equal(devServerFor('file:///tmp/x.html', [s('web', 3000, null)]), null);

@@ -343,6 +343,8 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
   // The page did not load (its server is down, a wrong port, or an upstream HTTP error): say so instead of a blank pane.
   const [failed, setFailed] = useState("");
   const [failedDetail, setFailedDetail] = useState("");
+  const [refusedUrl, setRefusedUrl] = useState("");
+  const [recoveryOrigin, setRecoveryOrigin] = useState("");
   const failedRef = useRef("");
   const afterStartRef = useRef(false);
   // Electron throws when reload() runs before the webview emitted dom-ready. Each new webview (a new address) starts
@@ -694,6 +696,8 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
     setFailed("");
     setFailedDetail("");
     afterStartRef.current = false;
+    setRefusedUrl("");
+    setRecoveryOrigin("");
     setHere("");
     pending.current = false;
     if (framed) {
@@ -796,11 +800,16 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
           .catch(() => {});
       }
     };
+    const onStartNavigation = (event: Event) => {
+      const navigation = event as Event & { isMainFrame: boolean; isInPlace: boolean };
+      if (navigation.isMainFrame && !navigation.isInPlace) setRefusedUrl("");
+    };
     // -3 is an aborted load (a redirect or a new navigation), not a failure.
     const onFail = (e: Event) => {
-      const f = e as Event & { errorCode?: number; errorDescription?: string; isMainFrame?: boolean };
+      const f = e as Event & { errorCode?: number; errorDescription?: string; isMainFrame?: boolean; validatedURL?: string };
       if (f.isMainFrame === false || f.errorCode === -3) return;
       const next = f.errorDescription || "the page did not load";
+      setRefusedUrl(f.isMainFrame && next.endsWith("ERR_CONNECTION_REFUSED") ? f.validatedURL ?? "" : "");
       failedRef.current = next;
       setFailed(next);
       setFailedDetail("");
@@ -832,6 +841,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
     wv.addEventListener("dom-ready", onReady);
     wv.addEventListener("page-title-updated", onTitle);
     wv.addEventListener("did-start-loading", onStart);
+    wv.addEventListener("did-start-navigation", onStartNavigation);
     wv.addEventListener("did-stop-loading", onStop);
     wv.addEventListener("did-fail-load", onFail);
     wv.addEventListener("did-navigate", onNavigate);
@@ -844,6 +854,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
       wv.removeEventListener("did-navigate-in-page", sync);
       wv.removeEventListener("page-title-updated", onTitle);
       wv.removeEventListener("did-start-loading", onStart);
+      wv.removeEventListener("did-start-navigation", onStartNavigation);
       wv.removeEventListener("did-stop-loading", onStop);
       wv.removeEventListener("did-fail-load", onFail);
       wv.removeEventListener("render-process-gone", onGone);
@@ -884,7 +895,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
   reloadRef.current = reload;
   // The dev server this page belongs to (the task's .taskdesk/launch.json, server/devservers.ts): Dreamshift starts and
   // restarts it in one click. Looked up again when the page fails or when entering the chat, so a running server counts.
-  const [dev, setDev] = useState<DevServer | null>(null);
+  const [matchedDev, setMatchedDev] = useState<DevServer | null>(null);
   const [devList, setDevList] = useState<DevServer[]>([]);
   const [devBusy, setDevBusy] = useState<"" | "start" | "restart">("");
   const [devErr, setDevErr] = useState<{ error: string; log: string } | null>(null);
@@ -905,10 +916,12 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
   }, [framed]);
+  const recoveryUrl = !framed && failed.endsWith("ERR_CONNECTION_REFUSED") ? refusedUrl : "";
+  const dev = matchedDev ?? (recoveryUrl ? devServerFor(recoveryOrigin || preview.url, devList, recoveryUrl) : null);
   useEffect(() => {
     const isShare = canonicalLink(given.url).startsWith("taskdesk://netshare/") || preview.url.includes(".share.");
     if ((framed && !isShare) || !shown || !taskId || (!/^https?:\/\//.test(preview.url) && !isShare)) {
-      setDev(null);
+      setMatchedDev(null);
       setDevList([]);
       return;
     }
@@ -917,18 +930,18 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
       (l) => {
         if (gone) return;
         setDevList(l.servers);
-        setDev(devServerFor(preview.url, l.servers));
+        setMatchedDev(devServerFor(preview.url, l.servers));
       },
       () => {
         if (gone) return;
         setDevList([]);
-        setDev(null);
+        setMatchedDev(null);
       },
     );
     return () => {
       gone = true;
     };
-  }, [taskId, preview.url, framed, shown, failed !== "", !!hidden]);
+  }, [taskId, preview.url, framed, shown, failed !== "", !!hidden, recoveryUrl]);
   // A configured dev server that is already running (or just started on TCP) but whose page still fails HTTP: surface
   // the real upstream error and recent server logs instead of silently looping back to "Start server".
   useEffect(() => {
@@ -961,13 +974,16 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
         afterStartRef.current = true;
         failedRef.current = "";
         setFailed("");
-        setDev({ ...picked, running: true, url: r.url ?? picked.url, port: r.port ?? picked.port });
+        setMatchedDev({ ...picked, running: true, url: r.url ?? picked.url, port: r.port ?? picked.port });
         const movedTo = devStartTarget(r.url, preview.url, location.origin);
         if (movedTo) {
           if (framed) {
             startFrameLoad();
             setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: movedTo }));
-          } else void ref.current?.loadURL(movedTo).catch(() => {});
+          } else {
+            setRecoveryOrigin(movedTo);
+            void ref.current?.loadURL(movedTo).catch(() => {});
+          }
         } else reload();
       } else setDevErr({ error: r.error ?? tr("The server did not start."), log: logTail(r.log) });
     } catch (e) {
@@ -1379,7 +1395,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, onLoadin
                         if (target) {
                           failedRef.current = "";
                           setFailed("");
-                          setDev(activeFallback);
+                          setMatchedDev(activeFallback);
                           if (framed) {
                             startFrameLoad();
                             setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: target }));
