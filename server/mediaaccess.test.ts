@@ -124,3 +124,85 @@ test('after a handover, a path the old owner\'s agent named before stays theirs:
   store.addEvent(t.id, { kind: 'assistant', text: `Now: ${f}` } as never);
   assert.equal(mayView(ann, { file: f }), true);
 });
+
+test('a look reads a chat once: one that left memory unchanged is not read again, a change in it still counts', () => {
+  const t = bobTask();
+  const other = bobTask();
+  const [f, later] = ['once.png', 'once-later.png'].map(file);
+  store.addEvent(t.id, { kind: 'assistant', text: `See ${f}.` } as never);
+  store.addEvent(other.id, { kind: 'assistant', text: 'No picture.' } as never);
+  assert.equal(mayView(ann, { file: f }), true);
+  assert.equal(mayView(ann, { file: later }), false); // every chat is looked at
+  store.sweepEvents(0);
+  assert.equal(mayView(ann, { file: f }), true);
+  assert.equal(mayView(ann, { file: later }), false);
+  for (const id of [t.id, other.id]) assert.equal(store.eventsLoaded(id), false, 'the chat stays out of memory');
+  // A new event, then a patch, in the chat that left memory.
+  const said = store.addEvent(t.id, { kind: 'assistant', text: `And ${later}.` } as never);
+  store.sweepEvents(0);
+  assert.equal(mayView(ann, { file: later }), true);
+  store.patchEvent(t.id, said.id, { text: 'Nothing.' });
+  store.sweepEvents(0);
+  assert.equal(mayView(ann, { file: later }), false);
+});
+
+test('the first look starts with the newest chats of the file\'s owner, not with the chats made last', () => {
+  // A Bot's chat: made long ago, worked in now.
+  const bot = bobTask();
+  const f = file('newest.png');
+  store.addEvent(bot.id, { kind: 'assistant', text: `See ${f}.` } as never);
+  const idle = bobTask();
+  store.addEvent(idle.id, { kind: 'assistant', text: 'Idle.' } as never);
+  store.getTask(bot.id)!.updatedAt = Date.now() + 60_000;
+  store.sweepEvents(0);
+  assert.equal(mayView(ann, { file: f }), true);
+  assert.equal(store.eventsLoaded(idle.id), false, 'the idle chat is not read');
+});
+
+test('a chat that could not be read is read again at the next look', () => {
+  const t = bobTask();
+  const f = file('unread.png');
+  store.addEvent(t.id, { kind: 'assistant', text: `See ${f}.` } as never);
+  store.sweepEvents(0);
+  const log = path.join(data, 'events', `${t.id}.jsonl`);
+  fs.renameSync(log, `${log}.away`);
+  fs.mkdirSync(log); // EISDIR: a read error, not an empty chat
+  assert.equal(mayView(ann, { file: f }), false);
+  fs.rmdirSync(log);
+  fs.renameSync(`${log}.away`, log);
+  assert.equal(mayView(ann, { file: f }), true);
+});
+
+test('a deleted chat shares nothing any more, also when a new chat gets its id', () => {
+  const t = bobTask();
+  const f = file('deleted.png');
+  // As after a restart: the chat is on disk and nothing in it changed in this process.
+  fs.writeFileSync(path.join(data, 'events', `${t.id}.jsonl`), `${JSON.stringify({ id: 'e1', at: Date.now(), kind: 'assistant', text: `See ${f}.` })}\n`);
+  assert.equal(mayView(ann, { file: f }), true);
+  store.deleteTask(t.id);
+  store.createTask({ id: t.id, prompt: 'p', cwd: path.join(people, 'td-bob'), model: 'opus', owner: 'bob' } as never);
+  assert.equal(mayView(ann, { file: f }), false);
+});
+
+test('an event whose write waits for a retry shares its picture, also once the chat was read again', (ctx) => {
+  const t = bobTask();
+  const f = file('waiting.png');
+  store.addEvent(t.id, { kind: 'assistant', text: 'Start.' } as never);
+  store.sweepEvents(0);
+  const log = path.join(data, 'events', `${t.id}.jsonl`);
+  const [read, append] = [fs.readFileSync, fs.appendFileSync];
+  const fail = (real: (...a: never[]) => unknown) => (...a: unknown[]) => {
+    if (a[0] === log) throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' });
+    return real(...(a as never[]));
+  };
+  const r = ctx.mock.method(fs, 'readFileSync', fail(read as never) as never);
+  const w = ctx.mock.method(fs, 'appendFileSync', fail(append as never) as never);
+  store.addEvent(t.id, { kind: 'assistant', text: `See ${f}.` } as never);
+  r.mock.restore();
+  assert.equal(mayView(ann, { file: f }), true, 'while the line waits');
+  w.mock.restore();
+  store.flushTasks();
+  store.sweepEvents(0);
+  assert.equal(mayView(ann, { file: f }), true, 'once it is on disk');
+  assert.equal(store.getEvents(t.id).length, 2);
+});

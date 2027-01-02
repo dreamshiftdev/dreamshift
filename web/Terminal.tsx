@@ -5,6 +5,7 @@ import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { wsUrl } from './api.ts';
+import type { SignInPage } from './agentsignin.ts';
 import { terminalLinks, signInFrom, type SignIn } from './termlinks.ts';
 import { tourSignIn } from './tourSignIn.ts';
 import { isPasteKey } from './termkeys.ts';
@@ -21,7 +22,9 @@ import { Button, Shimmer } from './ui.tsx';
 const openUrl = (url: string) => window.open(url, '_blank', 'noopener');
 
 /** id "": the service is still starting it (the pane shows at once). token: which start this pane waits for. */
-export type TermSpec = { id: string; label: string; autoClose?: boolean; token?: string };
+/** `page`: the agent's sign-in page, opened from the output (web/agentsignin.ts); `watch`: the provider whose sign-in ends
+ *  this terminal (App.tsx), for an agent whose command never exits. */
+export type TermSpec = { id: string; label: string; autoClose?: boolean; token?: string; page?: SignInPage; watch?: string };
 
 /** `docked`: a tab of the right panel (a task's shell, T), else the sheet along the bottom of the chat (sign-ins).
  *  `hidden`: another tab shows; the session and its output stay. */
@@ -33,6 +36,11 @@ export function TerminalPane({ spec, onClose, docked = false, hidden = false }: 
   // A sign-in link (and a device code) in the output: shown above it as a button and a copy line (web/termlinks.ts).
   const [signIn, setSignIn] = useState<(SignIn & { verify?: boolean }) | null>(null);
   const [copied, setCopied] = useState(false);
+  const page = spec.page;
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  // Gone before the page opened (closed, or the start failed): its blank tab goes too.
+  useEffect(() => () => page?.close(), [page]);
 
   useEffect(() => {
     if (!spec.id) return;
@@ -69,6 +77,8 @@ export function TerminalPane({ spec, onClose, docked = false, hidden = false }: 
         done(found.length ? found : undefined);
       },
     });
+    // This terminal's page: the old socket may close after the next terminal took over.
+    const mine = pageRef.current;
     let out = '';
     const ws = new WebSocket(wsUrl(`/pty/${spec.id}`));
     const sendSize = () => {
@@ -88,12 +98,18 @@ export function TerminalPane({ spec, onClose, docked = false, hidden = false }: 
       if (msg.data) {
         term.write(msg.data);
         out = (out + msg.data).slice(-20_000);
+        mine?.see(out);
         const found = signInFrom(out);
         const verify = !!tourSignIn(out, 'antigravity')?.verify;
         setSignIn((was) => (found && (found.url !== was?.url || found.code !== was?.code || verify !== !!was?.verify) ? { ...found, ...(verify ? { verify: true } : {}) } : was));
       }
-      if (msg.type === 'exit') setExit(msg.code);
+      if (msg.type === 'exit') {
+        setExit(msg.code);
+        mine?.close();
+      }
     };
+    // Ended or cut off without a sign-in page: its blank tab goes (an opened page stays).
+    ws.onclose = () => mine?.close();
     const sub = term.onData((d) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: 'input', data: d })));
     const el = ref.current!;
     const ro = new ResizeObserver(sendSize);

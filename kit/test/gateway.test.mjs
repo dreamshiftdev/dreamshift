@@ -784,6 +784,25 @@ test('gateway login: a service that takes a client metadata document (CIMD) name
   assert.ok(!calls.includes('/register'), 'no client registration')
 })
 
+test('gateway login: a connector whose URL or auth server changed registers a fresh client instead of reusing the old one', async () => {
+  fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
+  const redirect = 'https://x.example.com/cb'
+  fs.writeFileSync(path.join(process.env.TASKDESK_KIT_HOME, 'connectors.json'), JSON.stringify({ connectors: { moved: { type: 'http', url: 'https://new.example.com/mcp' } } }))
+  const f = async (u) => {
+    const p = new URL(u).pathname
+    if (p.startsWith('/.well-known/oauth-authorization-server')) return Response.json({ issuer: 'https://new.example.com', authorization_endpoint: 'https://new.example.com/authorize', token_endpoint: 'https://new.example.com/token', registration_endpoint: 'https://new.example.com/register' })
+    if (p === '/register') return Response.json({ client_id: 'new-client', client_secret: 'new-secret' }, { status: 201 })
+    return new Response('', { status: 404 })
+  }
+  gw.saveLogin('moved', { serverUrl: 'https://old.example.com/mcp', tokenEndpoint: 'https://new.example.com/token', redirectUri: redirect, clientId: 'old-client', clientSecret: 'old-secret' })
+  const a = await gw.startLogin('moved', { redirect, f })
+  assert.equal(new URL(a.url).searchParams.get('client_id'), 'new-client')
+  assert.equal(JSON.parse(fs.readFileSync(gw.PENDING, 'utf8'))[a.state].clientSecret, 'new-secret')
+  gw.saveLogin('moved', { serverUrl: 'https://new.example.com/mcp', tokenEndpoint: 'https://old.example.com/token', redirectUri: redirect, clientId: 'old-client', clientSecret: 'old-secret' })
+  const b = await gw.startLogin('moved', { redirect, f })
+  assert.equal(new URL(b.url).searchParams.get('client_id'), 'new-client')
+})
+
 import { spawn as require_spawn } from 'node:child_process'
 
 // Protected connectors (lib/protected.mjs): only initialize and tools/list without an approval; with one, a server

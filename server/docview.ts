@@ -1098,7 +1098,7 @@ const IMG_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/
 type Rels = ReturnType<typeof rels>;
 type Box = { x: number; y: number; w: number; h: number };
 type ShapeBox = Box & { rotation: number };
-type Ph = { box?: ShapeBox; anchor?: string; list?: XmlNode };
+type Ph = { type?: string; box?: ShapeBox; anchor?: string; list?: XmlNode };
 /** What a list style (a shape's `lstStyle`, the master's `txStyles`) gives one paragraph level: its size, alignment and
  *  colour. */
 type LevelStyle = { size?: number; algn?: string; color?: string };
@@ -1306,7 +1306,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
     for (const sp of findAll(find(tree, 'spTree'), 'sp')) {
       const ph = find(child(sp, 'nvSpPr'), 'ph');
       if (!ph) continue;
-      const info: Ph = { box: xfrmOf(sp), anchor: find(child(sp, 'txBody'), 'bodyPr')?.attrs.anchor, list: child(child(sp, 'txBody'), 'lstStyle') };
+      const info: Ph = { type: ph.attrs.type, box: xfrmOf(sp), anchor: find(child(sp, 'txBody'), 'bodyPr')?.attrs.anchor, list: child(child(sp, 'txBody'), 'lstStyle') };
       if (ph.attrs.idx) byIdx.set(ph.attrs.idx, info);
       byType.set(ph.attrs.type ?? 'body', info);
     }
@@ -1314,16 +1314,17 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   };
   const lay = phs(layout?.tree);
   const mas = phs(master?.tree);
-  const lookup = (ph: XmlNode): { box?: ShapeBox; anchor?: string; lists: XmlNode[] } => {
-    const type = ph.attrs.type ?? 'body';
+  const lookup = (ph: XmlNode): { type: string; box?: ShapeBox; anchor?: string; lists: XmlNode[] } => {
+    const byIdx = ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx) : undefined;
+    const type = ph.attrs.type ?? byIdx?.type ?? (ph.attrs.idx ? mas.byIdx.get(ph.attrs.idx)?.type : undefined) ?? 'body';
     const alt = type === 'ctrTitle' ? 'title' : type === 'subTitle' ? 'body' : type;
     // What its own placeholder on the layout leaves open comes from the master, never from another one of the layout: text
     // under a subtitle would take the subtitle's colour, size and place.
-    const own = (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx) : undefined) ?? lay.byType.get(type) ?? lay.byType.get(alt);
+    const own = byIdx ?? lay.byType.get(type) ?? lay.byType.get(alt);
     const from = [own, mas.byType.get(type), alt === type ? undefined : mas.byType.get(alt)];
     const box = from.find((x) => x?.box)?.box;
     const anchor = from.find((x) => x?.anchor)?.anchor;
-    return { box, anchor, lists: from.map((x) => x?.list).filter((l): l is XmlNode => !!l) };
+    return { type, box, anchor, lists: from.map((x) => x?.list).filter((l): l is XmlNode => !!l) };
   };
   const fs = (hundredths: number) => `${((hundredths / 100) * 12700 * 100) / cx}cqw`;
   const pct = (b: Box) => `left:${(b.x / cx) * 100}%;top:${(b.y / cy) * 100}%;width:${(b.w / cx) * 100}%;height:${(b.h / cy) * 100}%`;
@@ -1406,7 +1407,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const ph = find(child(n, 'nvSpPr'), 'ph');
         // A layout's or master's placeholders are empty frames on the slide itself; only their other shapes show.
         if (!isSlide && ph) continue;
-        const info = ph ? lookup(ph) : { lists: [] };
+        const info = ph ? lookup(ph) : { type: '', lists: [] };
         const box = xfrmOf(n) ?? info.box;
         const body = child(n, 'txBody');
         const spPr = child(n, 'spPr');
@@ -1417,14 +1418,14 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const styleFill = fillRef && Number(fillRef.attrs.idx) % 1000 ? color({ name: 'solidFill', attrs: {}, text: '', children: fillRef.children }) : undefined;
         const fill = color(spPr) ?? styleFill;
         if (!box || (!body && !fill)) continue;
-        const kind = ph ? (/title/i.test(ph.attrs.type ?? '') ? 'title' : 'body') : 'other';
+        const kind = ph ? (/title/i.test(info.type) ? 'title' : 'body') : 'other';
         const anchor = find(body, 'bodyPr')?.attrs.anchor ?? info.anchor ?? (kind === 'title' ? 'ctr' : 't');
         const at = levels(body, kind, info.lists);
         // A shape's own text colour from its style (e.g. white on a filled shape).
         const fontRef = child(child(n, 'style'), 'fontRef');
         const refColor = fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined;
         const fontColor = refColor ?? at(0).color;
-        const text = paras(body, partRels, kind, at, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(ph.attrs.type ?? ''), fontColor, !!refColor);
+        const text = paras(body, partRels, kind, at, !!ph && kind === 'body' && !/^(?:dt|ftr|sldNum)$/.test(info.type), fontColor, !!refColor);
         if (!text.replace(/<[^>]+>|&#8203;/g, '').trim() && !fill) continue;
         // A text box made with one click and typing never breaks its lines: one longer than the box runs past it, on both
         // sides when it is centred and on the left when it is aligned right.

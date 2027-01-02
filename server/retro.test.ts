@@ -187,3 +187,23 @@ test('a night whose only news is nightly care\'s own morning card, open or answe
   store.addEvent(id, { kind: 'user', text: 'Apply all (Recommended)', by: 'person', mode: 'continue' });
   assert.equal(nightWork(nightSignals(null, lastRun, Date.now(), id)), null, 'the answer to it');
 });
+
+test('nightly care reads only the chats written since its last run, not every chat the person has', () => {
+  const since = Date.now() - 3600_000;
+  const say = (title: string) => {
+    const t = store.createTask({ prompt: title, cwd: dir, model: 'opus', title });
+    store.addEvent(t.id, { kind: 'user', text: title, by: 'person', mode: 'continue' });
+    store.addEvent(t.id, { kind: 'ask', question: 'Merge?', options: [], links: [], commands: [] });
+    store.addEvent(t.id, { kind: 'user', text: 'Merge it.', by: 'person', mode: 'continue' });
+    return t.id;
+  };
+  const old = say('Long ago');
+  const today = say('Today');
+  store.sweepEvents(0);
+  const log = path.join(dir, 'data', 'events', `${old}.jsonl`);
+  fs.utimesSync(log, new Date(since - 864e5), new Date(since - 864e5));
+  assert.ok(retroEpisodes(null, since).episodes.some((e) => e.task === today));
+  assert.equal(store.eventsLoaded(old), false, 'the episodes');
+  assert.ok(nightSignals(null, since).messages > 0);
+  assert.equal(store.eventsLoaded(old), false, 'the signals');
+});

@@ -9,7 +9,8 @@
 #
 # Usage: scripts/server/apt-update.sh [apt-get options]   (runs `apt-get <options> update -qq`)
 # Env: APT_UPDATE_TRIES (default 4), APT_UPDATE_WAIT seconds between tries (default 30); for tests APT_GET (the
-# command) and APT_LISTS_DIR (default /var/lib/apt/lists).
+# command) and APT_LISTS_DIR (default /var/lib/apt/lists). APT_STALE_FLAG: a file made when it goes on with the lists
+# from before, for a caller that must know (scan.sh).
 set -uo pipefail
 
 APT_GET="${APT_GET:-apt-get}"
@@ -46,6 +47,7 @@ done
 cat "$err" >&2
 if grep -qE "$MIRROR" "$err" && compgen -G "$LISTS/*_Packages*" >/dev/null; then
   printf '  ! apt-get update still fails at a mirror: going on with the package lists from before (the next update fetches new ones)\n' >&2
+  [ -z "${APT_STALE_FLAG:-}" ] || : >"$APT_STALE_FLAG"
   exit 0
 fi
 exit "$rc"

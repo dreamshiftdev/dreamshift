@@ -44,6 +44,8 @@ One finding is one package at one version in one place (the host, one image, the
 
 `exposed` is a fact, not a guess: a host package owns a program that listens on a port the internet reaches, or a container publishes a port on a public address (Docker's published ports bypass ufw). Most findings on a typical server are `watch` or `info`: libraries in images whose containers only listen on 127.0.0.1, tools that never listen. That is the point of the levels: only `act` is worth anyone's time now.
 
+A host finding also says who delivers its fix: `system` (the system package the program belongs to) or `dreamshift` (a program Dreamshift installs itself, pinned in this repository). Neither means you installed it, or its copies come from different places. `held` marks a package an admin put on hold: its update never comes by itself. A port that one of Dreamshift's own services holds is marked `own`; a program that only has the same name is not.
+
 Ignore entries: `/etc/taskdesk/security-ignore` (one line `<target regex> <package regex>  # why`, for an admin) and the bot's own entries (30 days, with a reason). A KEV finding is never ignored.
 
 ## Updates

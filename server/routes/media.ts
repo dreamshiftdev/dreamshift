@@ -9,7 +9,7 @@ import { openSafe, type Opened } from '../safefile.ts';
 import { safeFileName } from '../filenames.ts';
 import type { Router } from './router.ts';
 import { allowedHost, json, readCapped, route } from './router.ts';
-import { DATA_DIR, eventPatches, getTask, listTasks, rawEvents, type ChatEvent } from '../store.ts';
+import { DATA_DIR, eventPatches, eventsLoaded, eventsRev, getTask, listTasks, onChange, rawEvents, type ChatEvent, type Task } from '../store.ts';
 import { can, personHome } from '../authz.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { voiceAudio, voiceOf, voiceTask } from '../voice.ts';
@@ -233,8 +233,15 @@ export function fileOwner(file: string): string | undefined {
 
 type Mention = { by: string | null; at: number };
 /** Per task: every media path its events name, with who named it and when. Built once, then only new events; again
- *  from the start after an event changed in place. */
-const mentions = new Map<string, { n: number; patches: number; owners: string; refs: Map<string, Mention[]> }>();
+ *  from the start after an event changed in place. `rev`: the chat's eventsRev it is complete for. While that holds, the
+ *  chat itself is not read: a look goes over every chat the person may read, and big Bot chats together are larger than
+ *  the events cache, so each picture read them all from disk again and held the service for seconds. */
+const mentions = new Map<string, { n: number; patches: number; owners: string; rev?: number; refs: Map<string, Mention[]> }>();
+// A chat made later with a deleted chat's id starts with no paths.
+onChange((msg) => {
+  const m = msg as { type: string; id?: string };
+  if (m.type === 'task-deleted' && m.id) mentions.delete(m.id);
+});
 const MEDIA_EXT = /\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?!\w|\.\w)/gi;
 
 /** Every non-overlapping `/….<ext>` span in a JSON-stringified text, in linear time (no regex backtracking on `/`). */
@@ -296,14 +303,16 @@ function* pathsIn(text: string): Generator<string> {
 }
 
 function indexOf(taskId: string): Map<string, Mention[]> {
-  const evs = rawEvents(taskId);
   const task = getTask(taskId);
   // Whose agent wrote an event: the owner at its time. After a handover (handover.ts `pastOwners`) what the old
   // owner's agent wrote stays theirs, so a path it named never counts as named by the new owner.
   const ownerAt = (at: number) => task?.pastOwners?.find((o) => at <= o.until)?.person ?? task?.owner;
   const owners = JSON.stringify([task?.owner, task?.pastOwners]);
   const patches = eventPatches(taskId);
+  const rev = eventsRev(taskId);
   let c = mentions.get(taskId);
+  if (c && c.rev === rev && c.owners === owners) return c.refs;
+  const evs = rawEvents(taskId);
   if (!c || c.patches !== patches || c.owners !== owners || c.n > evs.length) c = { n: 0, patches, owners, refs: new Map() };
   for (const said of evs.slice(c.n).flatMap((ev) => mentionsOf(ev, ownerAt(ev.at)))) {
     for (const key of 'files' in said ? said.files : pathsIn(said.text)) {
@@ -323,6 +332,8 @@ function indexOf(taskId: string): Map<string, Mention[]> {
     }
   }
   c.n = evs.length;
+  // A failed read gives an empty list and leaves the chat unloaded: the next look reads it again.
+  c.rev = eventsLoaded(taskId) ? rev : undefined;
   mentions.set(taskId, c);
   return c.refs;
 }
@@ -359,5 +370,11 @@ export function mayView(ctx: Ctx, what: { file: string } | { voice: string }): b
   const owner = fileOwner(what.file);
   if (owner === person) return true;
   const ok = (refs: Map<string, Mention[]>) => (refs.get(what.file) ?? []).some((m) => (owner ? m.by === owner : m.at < OWNERS_SINCE));
-  return listTasks().some((t) => can(ctx, t, 'read') && ok(indexOf(t.id)));
+  // The chats of the file's owner first, the newest before the older ones: the card that shows a picture is nearly always
+  // there, so the first look after a start reads few chats, not every one up to it.
+  const mine = (t: Task) => (owner && t.owner === owner ? 1 : 0);
+  return listTasks()
+    .filter((t) => can(ctx, t, 'read'))
+    .sort((a, b) => mine(b) - mine(a) || b.updatedAt - a.updatedAt)
+    .some((t) => ok(indexOf(t.id)));
 }

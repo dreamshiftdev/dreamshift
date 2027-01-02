@@ -6,9 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildReport, containerPublic, kevSet, liveIgnores, parseApt, parseContainers, parseHost, parseIgnoreFile, parseListeners } from './server/scan.mjs';
+import { buildReport, containerPublic, kevSet, hostFiles, liveIgnores, parseApt, parseContainers, parseHost, parseIgnoreFile, parseListeners, parseOwners } from './server/scan.mjs';
 import { decide } from './server/broker.mjs';
-import { parseUfw } from './server/secure.mjs';
+import { ownPort, parseUfw } from './server/secure.mjs';
 import { normalize } from './server/securitysettings.mjs';
 
 const UFW = parseUfw(`Status: active
@@ -56,6 +56,18 @@ test('containers: system Docker publishing on a public address is reachable; roo
   const open = new Set(['tcp/5160']);
   assert.deepEqual(c.map((x) => containerPublic(x, open)), [true, false, false, true]);
   assert.equal(containerPublic(c[3], new Set()), false, 'ufw blocks it');
+});
+
+test('containers: ports bound only to the Dreamshift network are not public', () => {
+  const c = parseContainers(
+    [
+      'root\ta\timg:1\tid\t100.64.0.12:8080->80/tcp',
+      'root\tb\timg:2\tid\t[fd7a:115c:a1e0::1]:8080->80/tcp',
+      'root\tc\timg:3\tid\t100.64.0.12:8080->80/tcp, 0.0.0.0:8443->443/tcp',
+    ].join('\n'),
+  );
+  assert.deepEqual(c.map((x) => x.published), [[], [], [{ port: 8443, proto: 'tcp' }]]);
+  assert.deepEqual(c.map((x) => containerPublic(x, new Set())), [false, false, true]);
 });
 
 test('a host package is reachable only when its program listens on a port the internet reaches', () => {
@@ -234,4 +246,47 @@ test('shadow scans write the simulated pins under their own state directory', ()
   const shadow = sh.split('# --- Ubuntu:')[1].split('else')[0];
   assert.match(shadow, /--pins "\$STATE_DIR\/shadow-pins"/);
   assert.doesNotMatch(shadow, /apply_settings|apt-update\.sh|auto-reboot\.sh/);
+});
+
+test('a host finding names who delivers its fix: a system package, Dreamshift, or nobody known', () => {
+  const data = {
+    Results: [
+      { Target: 'host (ubuntu 24.04)', Class: 'os-pkgs', Vulnerabilities: [vuln('openssl', '3', 'CVE-1', 'HIGH', '4')] },
+      { Target: 'usr/sbin/tailscaled', Class: 'lang-pkgs', Vulnerabilities: [vuln('stdlib', '1', 'CVE-2', 'HIGH', '2')] },
+      { Target: 'usr/local/bin/headscale', Class: 'lang-pkgs', Vulnerabilities: [vuln('stdlib', '1', 'CVE-2', 'HIGH', '2')] },
+      { Target: 'opt/mine/app', Class: 'lang-pkgs', Vulnerabilities: [vuln('stdlib', '1', 'CVE-2', 'HIGH', '2')] },
+      { Target: 'Node.js', Class: 'lang-pkgs', Vulnerabilities: [{ ...vuln('tar', '6', 'CVE-3', 'HIGH', '7'), PkgPath: 'usr/lib/node_modules/npm/node_modules/tar/package.json' }, { ...vuln('tar', '6', 'CVE-3', 'HIGH', '7'), PkgPath: 'opt/mine/tar/package.json' }] },
+    ],
+  };
+  assert.deepEqual(hostFiles(data), ['opt/mine/app', 'opt/mine/tar/package.json', 'usr/lib/node_modules/npm/node_modules/tar/package.json', 'usr/local/bin/headscale', 'usr/sbin/tailscaled']);
+  const owners = parseOwners('usr/sbin/tailscaled\ttailscale\nusr/lib/node_modules/npm/node_modules/tar/package.json\tnodejs\n');
+  const r = buildReport(base({ owners, trivy: [{ kind: 'host', data }] }));
+  const by = Object.fromEntries(r.findings.map((f) => [f.target, f.system ?? f.dreamshift ?? null]));
+  assert.deepEqual(r.findings.filter((f) => f.place).map((f) => f.target), ['Node.js'], 'copies under one target say where they lie');
+  const held = buildReport(base({ owners, held: new Set(['tailscale']), trivy: [{ kind: 'host', data }] }));
+  assert.deepEqual(held.findings.filter((f) => f.held).map((f) => f.target), ['usr/sbin/tailscaled']);
+  assert.deepEqual(by, { 'host (ubuntu 24.04)': 'openssl', 'usr/sbin/tailscaled': 'tailscale', 'usr/local/bin/headscale': true, 'opt/mine/app': null, 'Node.js': null });
+});
+
+test('a port is Dreamshift\'s own only with the program that belongs there', () => {
+  assert.ok(ownPort({ proto: 'tcp', port: 443, unit: 'taskdesk-headscale.service' }));
+  assert.ok(!ownPort({ proto: 'tcp', port: 443, what: 'headscale' }), 'a name alone proves nothing');
+  assert.ok(ownPort({ proto: 'tcp', port: 9444, unit: 'taskdesk.service' }, { signinPort: 9444 }));
+  assert.ok(!ownPort({ proto: 'tcp', port: 8444, unit: 'taskdesk.service' }), 'sign-in is off');
+  const listeners = parseListeners('tcp\t443\t*\theadscale\t/usr/local/bin/headscale\t-\ttaskdesk-headscale.service\ntcp\t8444\t*\tnode\t/usr/bin/node\tnodejs\t-\n');
+  const r = buildReport(base({ listeners, signinPort: 8444 }));
+  assert.deepEqual(r.ports.map((p) => [p.port, !!p.own]).sort(), [[443, true], [8444, false]]);
+});
+
+test('a published port range: one entry, reachable when the firewall opens any port of it', () => {
+  const [c] = parseContainers('td-alice\tcalls\tvoice:1\t-\t0.0.0.0:10100-10199->10100-10199/udp, 0.0.0.0:7000->7000/tcp\n');
+  assert.deepEqual(c.published, [{ port: 10100, to: 10199, proto: 'udp' }, { port: 7000, proto: 'tcp' }]);
+  assert.ok(containerPublic(c, new Set(['udp/10150'])));
+  assert.ok(!containerPublic(c, new Set(['udp/10200'])));
+});
+
+test('a system package keeps every fixed version, so an update can be held against the newest', () => {
+  const fixes = ['1.2', '1.3', '1.4', '1.5', '1.6', '1.7'];
+  const data = { Results: [{ Target: 'host (ubuntu 24.04)', Class: 'os-pkgs', Vulnerabilities: fixes.map((f, i) => vuln('thing', '1', `CVE-${i}`, 'HIGH', f)) }] };
+  assert.deepEqual(buildReport(base({ trivy: [{ kind: 'host', data }] })).findings[0].fixed, fixes);
 });

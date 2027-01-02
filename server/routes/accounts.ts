@@ -523,7 +523,9 @@ export function register(router: Router) {
       if (DEMO) return json(res, 400, { error: 'Account sign-in is not available in demo mode.' });
       const body = await readBody(req);
       try {
-        return json(res, 200, { terminalId: openAccountTerminal(ctx, {
+        // `localLoopback`: the browser is on this computer, where Claude Code opens its own one-click page (its own
+        // localhost listener); the app then does not open the printed link, which ends in a code to paste.
+        return json(res, 200, { localLoopback: isLocalDirect(req), terminalId: openAccountTerminal(ctx, {
           cwd: os.homedir(),
           command: accountLoginCommand(String(body.email ?? ''), body.method),
           onExit: (code) => { if (code === 0) { invalidateClaudeLogin(); completedLogin(getProvider('claude'), ctx.person, 'terminal'); } },
@@ -926,6 +928,8 @@ export function register(router: Router) {
             ...(account ? { account } : {}),
             onExit: (code, output) => {
               if (code === 0) completedLogin(p, ctx.person, 'terminal', p.kind === 'antigravity' && antigravityVerifiedOutput(output) ? Date.now() : 0);
+              // An agent's own chat left with ^C may have signed in before: the next check asks the agent again.
+              else if (p.kind === 'acp' && p.agent) (forgetProbe(p.agent, ctx.person), invalidateProviderStatus(p.id));
             },
           });
           // The phone apps follow it on GET …/login/<terminalId>; long past any sign-in, it is forgotten.

@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeFileAtomic } from '../../kit/lib/writeatomic.cjs';
-import { audit, listenerName, parseSs, parseUfw } from './secure.mjs';
+import { audit, isLoopback, isPrivateNet, listenerName, ownPort, parseSs, parseUfw } from './secure.mjs';
 
 export const SCAN_VERSION = 1;
 const SEV = { CRITICAL: 3, HIGH: 2, MEDIUM: 1, LOW: 0, UNKNOWN: 0 };
@@ -62,20 +62,20 @@ export function kevSet(json) {
   return out;
 }
 
-/** listeners.tsv: proto, port, addr, program, exe, package (one line per listening socket with its program). Pure. */
+/** listeners.tsv: proto, port, addr, program, exe, package, systemd unit (one line per listening socket with its program). Pure. */
 export function parseListeners(text) {
   const out = [];
   for (const line of String(text || '').split('\n')) {
-    const [proto, port, addr, what, exe, pkg] = line.split('\t');
+    const [proto, port, addr, what, exe, pkg, unit] = line.split('\t');
     if ((proto !== 'tcp' && proto !== 'udp') || !/^\d+$/.test(port || '')) continue;
-    out.push({ proto, port: Number(port), addr: addr || '*', what: listenerName(what || '', proto, Number(port)), exe: exe && exe !== '-' ? exe : '', pkg: pkg && pkg !== '-' ? pkg : '' });
+    out.push({ proto, port: Number(port), addr: addr || '*', what: listenerName(what || '', proto, Number(port)), exe: exe && exe !== '-' ? exe : '', pkg: pkg && pkg !== '-' ? pkg : '', ...(unit && unit !== '-' ? { unit } : {}) });
   }
   return out;
 }
 
 /**
  * containers.tsv: owner, name, image, image id, ports (docker ps). `published`: the ports published on an address other
- * than loopback ("0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 127.0.0.1:5432->5432/tcp" → 8080/tcp). Pure.
+ * than loopback or the Dreamshift network ("0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 127.0.0.1:5432->5432/tcp" → 8080/tcp), a range with its end as `to`. Pure.
  */
 export function parseContainers(text) {
   const out = [];
@@ -84,10 +84,10 @@ export function parseContainers(text) {
     if (!image) continue;
     const p = ports && ports !== '-' ? ports : '';
     const published = [];
-    for (const m of p.matchAll(/(\[[^\]]*\]|[0-9.]+|::):(\d+)(?:-\d+)?->\d+(?:-\d+)?\/(tcp|udp)/g)) {
+    for (const m of p.matchAll(/(\[[^\]]*\]|[0-9.]+|::):(\d+)(?:-(\d+))?->\d+(?:-\d+)?\/(tcp|udp)/g)) {
       const addr = m[1].replace(/^\[|\]$/g, '');
-      if (/^127\./.test(addr) || addr === '::1') continue;
-      if (!published.some((x) => x.port === Number(m[2]) && x.proto === m[3])) published.push({ port: Number(m[2]), proto: m[3] });
+      if (isLoopback(addr) || isPrivateNet(addr)) continue;
+      if (!published.some((x) => x.port === Number(m[2]) && x.proto === m[4])) published.push({ port: Number(m[2]), ...(m[3] && m[3] !== m[2] ? { to: Number(m[3]) } : {}), proto: m[4] });
     }
     out.push({ owner: owner || 'root', name: name || '', image, id: id || '', ports: p.slice(0, 300), published });
   }
@@ -101,8 +101,12 @@ export function parseContainers(text) {
  */
 export function containerPublic(c, openPorts) {
   if (!c.published?.length) return false;
+  return c.published.some((p) => publishedOpen(c, p, openPorts));
+}
+function publishedOpen(c, p, openPorts) {
   if (c.owner === 'root') return true;
-  return c.published.some((p) => openPorts.has(`${p.proto}/${p.port}`));
+  for (let port = p.port; port <= (p.to ?? p.port); port++) if (openPorts.has(`${p.proto}/${port}`)) return true;
+  return false;
 }
 
 /** /etc/taskdesk/security-ignore: `<target regex> <package regex>  # why`. Bad lines are skipped. Pure. */
@@ -124,12 +128,59 @@ export function liveIgnores(list, now) {
   return (Array.isArray(list) ? list : []).filter((x) => x && typeof x.id === 'string' && typeof x.reason === 'string' && Number(x.until) > now);
 }
 
+/**
+ * Who a fix of a host finding comes from: `system` the system package the program belongs to, or `dreamshift` when
+ * Dreamshift installs every copy of it. `held`: an admin put that package on hold, no update comes. Neither: the person installed it, or its copies come from different places. Pure.
+ */
+function provider(g, owners, held) {
+  const system = (pkg) => ({ system: pkg.slice(0, 120), ...(held?.has(pkg) ? { held: true } : {}) });
+  if (g.os) return system(g.pkg);
+  const files = [...g.files];
+  if (files.every(ownProgram)) return { dreamshift: true };
+  const pkgs = new Set(files.map((f) => owners?.get(f) ?? ''));
+  const [pkg] = pkgs;
+  return pkgs.size === 1 && pkg ? system(pkg) : {};
+}
+
+/** owners.tsv: path of a scanned program, the system package it belongs to (`dpkg -S`). Pure. */
+export function parseOwners(text) {
+  const out = new Map();
+  for (const line of String(text || '').split('\n')) {
+    const [file, pkg] = line.split('\t');
+    if (file && pkg) out.set(bare(file), pkg.trim());
+  }
+  return out;
+}
+/**
+ * Where a host finding's copies lie, when its target does not say it: Trivy reports every npm or Python package under
+ * one target ("Node.js"), so two programs' copies would look like the same problem. Pure.
+ */
+function place(g) {
+  const files = [...g.files].sort();
+  return g.os || (files.length === 1 && files[0] === bare(g.target)) ? {} : { place: fid(...files) };
+}
+const bare = (p) => String(p).replace(/^\/+/, '');
+
+/** Programs Dreamshift installs itself, each pinned in this repository: a fix for them comes with a Dreamshift update. */
+const OWN_PROGRAMS = /^(usr\/local\/bin\/(headscale|wireproxy|op|bw)|usr\/local\/lib\/(taskdesk-security\/trivy|taskdesk-agents\/.+))$/;
+export const ownProgram = (file) => OWN_PROGRAMS.test(bare(file));
+
+/** Every program path in a Trivy host report, for scan.sh to ask dpkg about. Pure. */
+export function hostFiles(data) {
+  const out = new Set();
+  for (const r of data?.Results ?? []) {
+    if (r.Class === 'os-pkgs') continue;
+    for (const v of r.Vulnerabilities ?? []) out.add(bare(v.PkgPath || r.Target || ''));
+  }
+  return [...out].filter((f) => f.includes('/') && !/[\t\n]/.test(f)).sort();
+}
+
 const fid = (...parts) => crypto.createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 16);
 
 /**
  * The scan's raw parts → the report. Pure: everything it needs comes in `input`.
  * input: {now, trivy: [{kind: 'host'|'image', image?, data}], kev: Set, host, apt, listeners, ufw, containers,
- *         ignoreRules, ignores, errors, trivyVersion, dbAt, kevAt}
+ *         ignoreRules, ignores, errors, trivyVersion, dbAt, kevAt, owners: Map, held: Set, aptStale, signinPort, pagesPort}
  */
 export function buildReport(input) {
   const now = input.now ?? Date.now();
@@ -189,10 +240,11 @@ export function buildReport(input) {
         const key = [src.kind, src.image ?? '', target, pkg, installed].join('\u0000');
         let g = groups.get(key);
         if (!g) {
-          g = { kind: src.kind, image: src.image, target, pkg, installed, cves: new Set(), kev: new Set(), sev: 'UNKNOWN', fixed: new Set(), titles: [] };
+          g = { kind: src.kind, image: src.image, target, pkg, installed, cves: new Set(), kev: new Set(), sev: 'UNKNOWN', fixed: new Set(), titles: [], os: r.Class === 'os-pkgs', files: new Set() };
           groups.set(key, g);
         }
         g.cves.add(cve);
+        g.files.add(bare(v.PkgPath || target));
         if (kev.has(cve)) g.kev.add(cve);
         if (sevRank(sev) > sevRank(g.sev)) g.sev = sev;
         if (fix) for (const f of fix.split(',')) if (f.trim()) g.fixed.add(f.trim());
@@ -237,9 +289,11 @@ export function buildReport(input) {
       // images: every name it runs under (the scanned one first), for the apps, the agent and the broker's stop-container.
       ...(g.image ? { image: g.image, images: [...new Set([g.image, ...running.map((c) => c.image)])], owners: [...new Set(running.map((c) => c.owner))] } : {}),
       target: g.target.slice(0, 300),
+      ...(g.kind === 'host' ? { ...provider(g, input.owners, input.held), ...place(g) } : {}),
       pkg: g.pkg.slice(0, 120),
       installed: g.installed.slice(0, 80),
-      fixed: [...g.fixed].sort().slice(0, 5),
+      // A system package's fixed versions all count (securitytriage.ts): the newest must not fall off the end.
+      fixed: [...g.fixed].sort().slice(0, g.os ? 50 : 5),
       severity: g.sev,
       cves: [...g.cves].sort().slice(0, MAX_CVES),
       cveCount: g.cves.size,
@@ -285,6 +339,11 @@ export function buildReport(input) {
     if (f.kev.length) counts.kev++;
     if (f.exposed) counts.exposed++;
   }
+  // Dreamshift's own port only when every socket the internet reaches on it is.
+  const ownSockets = (p) => {
+    const on = listeners.filter((l) => l.proto === p.proto && l.port === p.port && audit([l], ufw)[0]?.exposure !== 'private');
+    return on.length > 0 && on.every((l) => ownPort(l, input));
+  };
   // What the gate compares: the act and watch findings (their ids), the open ports and the reboot state.
   const fingerprint = fid(
     ...findings.filter((f) => f.level !== 'info').map((f) => `${f.id}:${f.level}`).sort(),
@@ -305,11 +364,12 @@ export function buildReport(input) {
       newestKernel: host.newest,
       rebootRequired: host.rebootRequired,
       rebootPkgs: host.rebootPkgs,
+      ...(input.aptStale ? { aptStale: true } : {}),
       aptSecurity: (input.apt?.security ?? []).slice(0, 200).map(({ pkg, to, from }) => ({ pkg, to, ...(from ? { from } : {}) })),
       aptOther: (input.apt?.other ?? []).slice(0, 200).map(({ pkg, to, from, suites }) => ({ pkg, to, ...(from ? { from } : {}), suite: suites[0] })),
     },
-    ports,
-    containers: containers.slice(0, 100).map(({ owner, name, image, public: pub }) => ({ owner, name, image, public: pub })),
+    ports: ports.map((p) => (ownSockets(p) ? { ...p, own: true } : p)),
+    containers: containers.slice(0, 100).map(({ owner, name, image, public: pub, published }) => ({ owner, name, image, public: pub, ...(pub ? { published: published.filter((p) => publishedOpen({ owner }, p, openPorts)).slice(0, 20) } : {}) })),
     counts,
     fingerprint,
     findings: listed,
@@ -364,6 +424,8 @@ export function readRaw(raw, args = {}) {
       return undefined;
     }
   })();
+  const own = readText(path.join(raw, 'own-ports.txt'));
+  const portOf = (name) => Number(new RegExp(`^${name}=(\\d+)$`, 'm').exec(own)?.[1]) || undefined;
   return {
     trivy,
     kev: kevSet(kevJson),
@@ -375,6 +437,11 @@ export function readRaw(raw, args = {}) {
     containers: parseContainers(readText(path.join(raw, 'containers.tsv'))),
     ignoreRules: parseIgnoreFile(args.ignore ? readText(args.ignore) : ''),
     ignores: args['ignores-json'] ? readJson(args['ignores-json']) : [],
+    owners: parseOwners(readText(path.join(raw, 'owners.tsv'))),
+    held: new Set(readText(path.join(raw, 'held.txt')).split('\n').map((l) => l.trim().replace(/:.*$/, '')).filter(Boolean)),
+    aptStale: fs.existsSync(path.join(raw, 'apt-stale')),
+    signinPort: portOf('signin'),
+    pagesPort: portOf('pages'),
     trivyVersion: readText(path.join(raw, 'trivy-version.txt')).trim(),
     dbAt: Number(readText(path.join(raw, 'db-at.txt')).trim()) || undefined,
     errors,
@@ -383,6 +450,10 @@ export function readRaw(raw, args = {}) {
 
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
+  if (cmd === 'host-files') {
+    for (const f of hostFiles(readJson(rest[0]))) console.log(f);
+    return;
+  }
   const args = argsOf(rest);
   if (cmd !== 'report' || !args.raw || !args.out) {
     console.error('usage: scan.mjs report --raw DIR --out FILE [--kev FILE] [--ignore FILE] [--ignores-json FILE]');

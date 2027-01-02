@@ -110,7 +110,10 @@ function openRouterKey(person: string | null | undefined): string | null {
   }
 }
 const SERVER_OPENROUTER = () => !caps.keychain && VOICE_STT !== 'off' && !!process.env.TASKDESK_SECRET_OPENROUTER_KEY?.trim();
-const CLOUD_LLM = process.env.TASKDESK_CLEANUP_MODEL || 'gpt-4.1-mini';
+const CLOUD_LLM = process.env.TASKDESK_CLEANUP_MODEL || 'gpt-6-luna';
+/** The output limit of a cloud model call. GPT-5.1 and later refuse `max_tokens`; without reasoning they take
+ *  `temperature` and answer as fast as the small models before them. */
+export const cloudLimit = (model: string, max: number) => (/^gpt-(5\.|[6-9])/.test(model) ? { max_completion_tokens: max, reasoning_effort: 'none' } : { max_tokens: max });
 const cloudFirst = () => (!!CLOUD_KEY() || SERVER_OPENROUTER()) && !caps.keychain; // server mode (no Keychain): the CPU is slow
 
 /** This machine's own whisper.cpp works: whisper-server and its model are here and TASKDESK_DICTATION is not 0. */
@@ -361,7 +364,7 @@ export async function merge(first: string, second: string): Promise<string> {
       await chat(
         openaiUrl('/chat/completions'),
         { authorization: `Bearer ${CLOUD_KEY()}` },
-        { model: CLOUD_LLM, temperature: 0, max_tokens: Math.min(2048, Math.round(Math.max(a.length, b.length) / 2) + 96), messages: [{ role: 'system', content: MERGE_PROMPT }, { role: 'user', content: `<t1>${a}</t1>\n<t2>${b}</t2>` }], ...JSON_TEXT },
+        { model: CLOUD_LLM, temperature: 0, ...cloudLimit(CLOUD_LLM, Math.min(2048, Math.round(Math.max(a.length, b.length) / 2) + 96)), messages: [{ role: 'system', content: MERGE_PROMPT }, { role: 'user', content: `<t1>${a}</t1>\n<t2>${b}</t2>` }], ...JSON_TEXT },
       ),
     ).replace(/<\/?t\d>/g, '');
     const out = faithful(`${a}\n${b}`, reply, VOCAB); // an intro cut; words neither transcript has: null
@@ -886,7 +889,7 @@ export async function cleanup(raw: string, person?: string | null, draft?: BoxDr
     await ensureLlm();
     out = await chat(`http://127.0.0.1:${LLM_PORT}/v1/chat/completions`, {}, { messages, temperature: 0, max_tokens, cache_prompt: true, ...JSON_TEXT });
   } else if (CLOUD_KEY()) {
-    out = await chat(openaiUrl('/chat/completions'), { authorization: `Bearer ${CLOUD_KEY()}` }, { model: CLOUD_LLM, messages, temperature: 0, max_tokens, ...JSON_TEXT });
+    out = await chat(openaiUrl('/chat/completions'), { authorization: `Bearer ${CLOUD_KEY()}` }, { model: CLOUD_LLM, messages, temperature: 0, ...cloudLimit(CLOUD_LLM, max_tokens), ...JSON_TEXT });
   } else throw new Error('cleanup-not-installed');
   return done(keepCleaned(text, textOf(out), names));
 }

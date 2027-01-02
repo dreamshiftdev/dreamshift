@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CatalogEntry } from './api.ts';
-import { MAIN_KINDS, addBody, backAction, configProblems, entryKey, existingOf, fieldProblem, fieldsOf, initialValues, linkHost, linkProvider, mergeProvider, methodsFor, moreCount, nextStep, prevStep, reuses, stepsOf, updateBody, visibleEntries } from './providerwizard.ts';
+import { MAIN_KINDS, addBody, backAction, configProblems, entryKey, existingOf, fieldProblem, fieldsOf, initialValues, linkHost, linkProvider, mergeProvider, methodsFor, moreCount, nextStep, onlySignedOut, prevStep, reuses, stepsOf, updateBody, visibleEntries } from './providerwizard.ts';
 
 const e = (kind: CatalogEntry['kind'], label: string, more: Partial<CatalogEntry> = {}): CatalogEntry => ({ kind, label, hint: '', multi: false, ...more });
 const CATALOG: CatalogEntry[] = [
@@ -157,4 +157,9 @@ test('mergeProvider replaces by id without duplicates and updateBody preserves e
   assert.deepEqual(mergeProvider([b], a), [b, a]);
   assert.deepEqual(updateBody(CATALOG[2], 'alex@example.com', {}), { email: 'alex@example.com' });
   assert.deepEqual(updateBody(CATALOG[2], '   ', {}), {});
+});
+
+test('onlySignedOut: a plain signed-out line needs no status row above the sign-in, any other reason does', () => {
+  for (const st of ['Not signed in: run claude in a terminal and sign in, or add an account (⇧A)', 'Not signed in: start copilot and type /login', 'Not checked yet: sign in to Kiro first', 'Key missing: OPENROUTER_API_KEY', 'Login expired: run claude in a terminal and sign in, or add an account (⇧A)', 'No Claude account: add one']) assert.equal(onlySignedOut(st), true, st);
+  for (const st of ['Kiro does not start: no answer', 'Key does not work (401)', 'Another account needs the newest server update', 'Not running at http://127.0.0.1:11434', 'Codex is not installed', '', undefined]) assert.equal(onlySignedOut(st), false, String(st));
 });

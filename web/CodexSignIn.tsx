@@ -14,6 +14,7 @@ import { Embedded } from './surface.tsx';
 import { CopySignInLink } from './CopySignInLink.tsx';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
+import { reserveLoginTab } from './tourSignIn.ts';
 
 type LoopbackOAuthApi = {
   loopbackOAuthStart?: (provider: string, port?: number) => Promise<{ redirect: string } | null>;
@@ -126,6 +127,10 @@ export function useCodexSignIn(onConnected: (provider: ProviderStatus) => void, 
       setOneClick(false);
       setShowPaste(false);
       setBusy(true);
+      // ChatGPT's page opens by itself only where it also finishes by itself (this computer, the desktop app); elsewhere the
+      // person first reads that a link has to be copied back. In a browser the tab must come from this click.
+      const tab = ['localhost', '127.0.0.1'].includes(window.location.hostname) ? reserveLoginTab() : null;
+      let opened = false;
       if (prev && prevP && prevP.id !== p.id && (prev.state === 'starting' || prev.state === 'url')) {
         void api.codexLoginCancel(prevP.id, prev.id).catch(() => {});
       }
@@ -174,9 +179,15 @@ export function useCodexSignIn(onConnected: (provider: ProviderStatus) => void, 
         }
         setOneClick(isOneClick);
         setFlow(started);
+        if (isOneClick && started.url) {
+          opened = true;
+          if (tab && !tab.closed) tab.location.href = started.url;
+          else if (!tab && navigator.userAgent.includes('Electron')) window.open(started.url, '_blank', 'noopener');
+        }
       } catch (e) {
         if (!closedRef.current && seqRef.current === seq) setError((e as Error).message);
       } finally {
+        if (!opened) tab?.close();
         if (!closedRef.current && seqRef.current === seq) setBusy(false);
       }
     },

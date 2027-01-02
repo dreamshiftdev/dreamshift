@@ -188,7 +188,7 @@ function checkKinds(verbose) {
 /** Dreamshift's own folder for the driver on Linux (in the app's share folder, `shareDir`, which moves from the name
  *  taskdesk to dreamshift by itself): one folder per version, `current` names the one in use relative to it. */
 function linuxRoot(home = os.homedir(), fsx = fs) {
-  return path.posix.join(dreamshiftPaths.shareDir(home, fsx), 'cua-driver');
+  return path.posix.join(dreamshiftPaths.shareDir(home, fsx).replaceAll(path.sep, '/'), 'cua-driver');
 }
 
 /**

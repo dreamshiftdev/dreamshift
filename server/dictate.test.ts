@@ -506,3 +506,9 @@ test('cleanup and merge: JSON answers, an intro outside the JSON is dropped', as
   assert.equal(await merge(a, b), clean);
   assert.equal((body.response_format as { type: string }).type, 'json_schema');
 });
+
+test('cloud clean-up: GPT-5.1 and later get max_completion_tokens without reasoning, others max_tokens', async () => {
+  const { cloudLimit } = await import('./dictate.ts');
+  assert.deepEqual(cloudLimit('gpt-6-luna', 100), { max_completion_tokens: 100, reasoning_effort: 'none' });
+  assert.deepEqual(cloudLimit('llama-3.1-8b-instant', 100), { max_tokens: 100 });
+});

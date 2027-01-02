@@ -14,6 +14,8 @@ import { type PointerEvent, type ReactNode, useCallback, useEffect, useId, useRe
 import { record, samePick, undoable } from './undo.ts';
 import { useAfterUndo } from './useAfterUndo.ts';
 import { ROUTE_MODE_INFO } from './modelpicker.ts';
+import { agentTerm } from './agentsignin.ts';
+import type { TermSpec } from './Terminal.tsx';
 import { api, logoKey, signsIn, urlEditable, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ProviderAccountGrant, type RouteMode, type SessionSource, type SwitchMode, type TeamAccount, type Use } from './api.ts';
 import { Skeleton } from './components/ui/skeleton.tsx';
 import { OrderChoice, TopLabel, useSubscriptionOrder } from './SubscriptionOrder.tsx';
@@ -189,7 +191,7 @@ function VendorSectionSkeleton({ rows = 2 }: { rows?: number }) {
 
 /** `onSignIn`: opens a provider's own sign-in (Codex: ChatGPT, Antigravity: Google) in the app's terminal; it runs as
  * the person on a shared server. */
-export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void; onSaved: (message: string) => void; onSignIn?: (label: string, call: () => Promise<{ terminalId: string }>) => void }) {
+export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void; onSaved: (message: string) => void; onSignIn?: (label: string, call: () => Promise<{ terminalId: string }>, agent?: Pick<TermSpec, 'page' | 'watch'>) => void }) {
   const tr = useT();
   const cached = useModels();
   const [accounts, setAccounts] = useState<TeamAccount[] | null>(null);
@@ -733,7 +735,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     );
   };
 
-  const signIn = (p: ProviderStatus) => p.kind === 'antigravity' ? googleLogin.start(p) : p.kind === 'codex' ? codexLogin.start(p) : onSignIn?.(p.signIn ? tr('{name}: sign in with {with}', { name: p.name, with: p.signIn }) : tr('{name}: sign in', { name: p.name }), () => api.providerLogin(p.id));
+  const signIn = (p: ProviderStatus) => p.kind === 'antigravity' ? googleLogin.start(p) : p.kind === 'codex' ? codexLogin.start(p) : onSignIn?.(p.signIn ? tr('{name}: sign in with {with}', { name: p.name, with: p.signIn }) : tr('{name}: sign in', { name: p.name }), () => api.providerLogin(p.id), agentTerm(p, true));
 
   const eligible = (g: ProviderAccountGrant) => g.owner === me || g.sharedWith.includes('*') || g.sharedWith.includes(me ?? '');
   const preferAccount = (p: ProviderStatus, grant: ProviderAccountGrant) => {

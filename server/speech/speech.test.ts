@@ -215,14 +215,28 @@ test('clean-up choices: every subscription offers its fast and strong model', as
   const tiers = async (p: { kind: string }) => (p.kind === 'codex' ? { strong: 'gpt-big', fast: 'gpt-mini' } : { strong: '', fast: '' });
   const yes = () => true;
   const noNames = async () => ({});
-  const out = await cleanupChoices(null, [prov('claude', 'claude'), prov('cx', 'codex'), prov('codex-2', 'codex'), prov('ag', 'antigravity'), prov('kiro', 'acp')], tiers, yes, noNames);
+  const out = await cleanupChoices(null, [prov('claude', 'claude'), prov('codex', 'codex'), prov('codex-2', 'codex'), prov('ag', 'antigravity'), prov('kiro', 'acp')], tiers, yes, noNames);
   assert.deepEqual(
     out.map((c) => [c.provider, c.models]),
     [
       ['claude', ['haiku', 'sonnet']],
-      ['cx', ['gpt-mini', 'gpt-big']],
+      ['codex', ['gpt-mini', 'gpt-big']],
     ],
   );
+});
+
+test('clean-up: a subscription whose first account was removed still counts, once', async () => {
+  const { autoCleanupModels, cleanupChoices, mainCleanupModel } = await import('./llm.ts');
+  const prov = (id: string, kind: string) => ({ id, name: id, kind, models: [] }) as never;
+  const tiers = async (p: { kind: string }) => (p.kind === 'codex' ? { strong: 'gpt-big', fast: 'gpt-mini' } : { strong: 'gemini-pro', fast: 'gemini-flash' });
+  const claude = prov('claude', 'claude');
+  const [cx2, cx4, ag2] = [prov('codex-2', 'codex'), prov('codex-4', 'codex'), prov('antigravity-2', 'antigravity')];
+  const out = await cleanupChoices(null, [claude, cx2, cx4, ag2], tiers, () => true, async () => ({}));
+  assert.deepEqual(out.map((c) => c.provider), ['claude', 'codex-2', 'antigravity-2']);
+  // Automatic names the subscription too, also when a further account comes first in the order.
+  const auto = await autoCleanupModels(null, [claude, cx2, cx4, ag2], undefined, tiers, () => true, () => [claude, cx4, cx2, ag2]);
+  assert.deepEqual(auto.map((c) => c.provider).sort(), ['antigravity-2', 'claude', 'codex-2']);
+  assert.deepEqual(await mainCleanupModel(null, [cx2, cx4], undefined, tiers), { provider: 'codex-2', model: 'gpt-mini' });
 });
 
 test('clean-up choices: only ready providers, in vendor order, with display names', async () => {

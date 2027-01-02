@@ -9885,10 +9885,40 @@ export async function nameJobs(taskId?: string): Promise<void> {
   }
 }
 
+/** The account each person's last quick call ran on, so the next one does not check the sign-ins again. */
+const quickAccounts = new Map<string, { id: string; at: number }>();
+const QUICK_ACCOUNT_MS = 30 * 60_000;
+
+/** The account a quick call on `p` runs on: the one the person uses for new chats, else `p` itself, then the others in
+ *  their order; the first that is signed in and has room. `p` when none is (its error then says why). Like pickAccount,
+ *  but with a sign-in check: a quick call has no second try on another account. */
+async function quickAccount(p: Provider, person: string | null): Promise<Provider> {
+  const accounts = orderedAccountsOf(baseIdOf(p.id), person);
+  if (accounts.length < 2) return p;
+  const pref = getSettings(person).preferredAccount;
+  const first = pref?.agent === baseIdOf(p.id) ? pref.account : p.id;
+  accounts.sort((a, b) => Number(b.id === first) - Number(a.id === first));
+  const open = accounts.filter((a) => {
+    const source = accountSource(a, person);
+    return !providerLimits.limited(source, a.id) && !probeExhausted.limited(source, a.id) && looksReady(a, person);
+  });
+  const key = `${person ?? ''}\0${first}`;
+  const last = quickAccounts.get(key);
+  const kept = last && Date.now() - last.at < QUICK_ACCOUNT_MS ? open.find((a) => a.id === last.id) : undefined;
+  if (kept) return kept;
+  for (const a of open) {
+    const st = await orElse(providerStatus(a, person, { cached: true }), 10_000, null);
+    if (!st?.ready || !roomSeen(a, person, st)) continue;
+    quickAccounts.set(key, { id: a.id, at: Date.now() });
+    return a;
+  }
+  return p;
+}
+
 /** One quick answer from a given provider and model without a task (the dictation clean-up on a Codex or Antigravity
  *  subscription): a throwaway task in the home folder, owned by `person`, read-only, one turn. */
 export async function askProviderOnce(provider: string, model: string, system: string, prompt: string, person: string | null | undefined): Promise<string> {
-  const p = getProvider(provider);
+  const p = await quickAccount(getProvider(provider), person ?? null);
   const owner = isMultiplayer() && person ? getPerson(person) : null;
   const cwd = owner ? personHome(owner) : os.homedir();
   const now = Date.now();
@@ -9897,6 +9927,10 @@ export async function askProviderOnce(provider: string, model: string, system: s
   const timer = setTimeout(() => ac.abort(), 20_000);
   try {
     return await oneShot(scratch, { system, prompt, small: true, maxTurns: 1, abort: ac, ...(model ? { model } : {}) });
+  } catch (e) {
+    // Signed out or out of room since: the next call checks the accounts again.
+    for (const [k, v] of quickAccounts) if (v.id === p.id) quickAccounts.delete(k);
+    throw e;
   } finally {
     clearTimeout(timer);
   }

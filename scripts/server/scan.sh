@@ -118,9 +118,10 @@ if [ "$MODE" = shadow ]; then
   "$NODE" "$HERE/cooldown.mjs" apply --days 3 --state "$STATE_DIR/first-seen.json" --pins "$STATE_DIR/shadow-pins" --out "$UPDATES" >/dev/null \
     || err "the shadow update plan could not be worked out"
 else
-  "$HERE/apt-update.sh" >/dev/null 2>&1 || err "apt-get update failed: pending updates may be out of date"
+  APT_STALE_FLAG="$R/apt-stale" "$HERE/apt-update.sh" >/dev/null 2>&1 || { : >"$R/apt-stale"; err "apt-get update failed: pending updates may be out of date"; }
   apply_settings
 fi
+apt-mark showhold >"$R/held.txt" 2>/dev/null || true
 apt list --upgradable 2>/dev/null | tail -n +2 >"$R/apt-upgradable.txt"
 {
   echo "running=$(uname -r)"
@@ -134,6 +135,9 @@ apt list --upgradable 2>/dev/null | tail -n +2 >"$R/apt-upgradable.txt"
   echo "booted_at=$(uptime -s 2>/dev/null)"
 } >"$R/host.txt"
 
+# The system package a file belongs to. dpkg names a diverted file's diversion first: that line is no package.
+pkg_of() { dpkg -S "$1" 2>/dev/null | sed -n '/^diversion by /d; s/^\([a-z0-9][a-z0-9+.-]*\)[:,].*/\1/p' | head -1; }
+
 # --- What listens, and who it is ---------------------------------------------------------------------------------
 ufw status >"$R/ufw.txt" 2>&1 || true
 : >"$R/listeners.tsv"
@@ -145,7 +149,7 @@ ss -H -tulnp 2>/dev/null | while read -r proto _ _ _ local _ rest; do
   [[ $port =~ ^[0-9]+$ ]] || continue
   what="$(sed -n 's/.*users:(("\([^"]*\)".*/\1/p' <<<"$rest")"
   pid="$(sed -n 's/.*pid=\([0-9]*\).*/\1/p' <<<"$rest")"
-  exe="-"; pkg="-"
+  exe="-"; pkg="-"; unit="-"
   if [ -n "$pid" ]; then
     exe="$(readlink "/proc/$pid/exe" 2>/dev/null | sed 's/ (deleted)$//')"
     # A socket systemd holds for a program it starts on demand (sshd on Ubuntu 24.04) names systemd: the program is it.
@@ -153,10 +157,12 @@ ss -H -tulnp 2>/dev/null | while read -r proto _ _ _ local _ rest; do
       exe="$(PATH=/usr/sbin:/usr/bin:/sbin:/bin command -v "$what" 2>/dev/null)"
     fi
     [ -n "$exe" ] || exe="-"
-    [ "$exe" != - ] && pkg="$(dpkg -S "$exe" 2>/dev/null | head -1 | cut -d: -f1)"
+    [ "$exe" != - ] && pkg="$(pkg_of "$exe")"
     [ -n "$pkg" ] || pkg="-"
+    # The systemd unit that started it: unlike its name, a program cannot choose that itself.
+    unit="$(sed -n 's|^0::/system\.slice/\([^/]*\.service\)$|\1|p' "/proc/$pid/cgroup" 2>/dev/null)"
   fi
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$proto" "$port" "${addr:-*}" "${what:--}" "$exe" "$pkg"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$proto" "$port" "${addr:-*}" "${what:--}" "$exe" "$pkg" "${unit:--}"
 done >"$R/listeners.tsv"
 
 # --- Trivy ---------------------------------------------------------------------------------------------------------
@@ -169,6 +175,16 @@ fi
 "$TRIVY" rootfs / --scanners vuln --severity HIGH,CRITICAL --skip-db-update --timeout 30m \
   --skip-dirs /proc,/sys,/dev,/run,/home,/srv,/root,/var/lib/taskdesk-accounts,/tmp,/mnt,/media,/snap,/var/lib/docker,/var/lib/containerd,/var/cache,/var/backups,/var/lib/taskdesk-security \
   -f json -o "$R/trivy-host.json" >/dev/null 2>>"$R/trivy.log" || err "the host scan failed (trivy.log)"
+
+# Which system package each program with a finding belongs to, and the ports Dreamshift itself was set up with.
+"$NODE" "$HERE/scan.mjs" host-files "$R/trivy-host.json" 2>/dev/null | while IFS= read -r file; do
+  pkg="$(pkg_of "/$file")"
+  [ -n "$pkg" ] && printf '%s\t%s\n' "$file" "$pkg"
+done >"$R/owners.tsv" || true
+{
+  sed -n 's/^TASKDESK_SIGNIN_PORT="\{0,1\}\([0-9]*\)"\{0,1\}$/signin=\1/p' /etc/taskdesk/env 2>/dev/null | tail -1
+  sed -n 's/^TASKDESK_PAGES_PORT="\{0,1\}\([0-9]*\)"\{0,1\}$/pages=\1/p' /etc/taskdesk/pages.conf 2>/dev/null | tail -1
+} >"$R/own-ports.txt" || true
 
 # Running containers: system Docker and every person's rootless Docker; one scan per image.
 : >"$R/containers.tsv"

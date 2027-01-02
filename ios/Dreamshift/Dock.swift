@@ -216,8 +216,8 @@ struct DockAskCard: View {
         VStack(alignment: .leading, spacing: 10) {
             tag
             if !paged {
-                Text(Markdown.inline(event.question ?? "")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
-                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Markdown(text: event.question ?? "", card: true).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader)
             }
             if let c = event.context, !c.isEmpty {
                 Markdown(text: c, card: true).font(.subheadline).foregroundStyle(Palette.inkMuted)
@@ -869,8 +869,8 @@ struct SuggestBar: View {
 
     @ViewBuilder private var proposalBody: some View {
         CardTag(icon: icon, text: tagText, tone: warns ? .warn : .info)
-        Text(Markdown.inline(event.question ?? "")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
-            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+        Markdown(text: event.question ?? "", card: true).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
+            .accessibilityAddTraits(.isHeader)
         // Server Security's three choices (server/securityguard.ts proposeGuardMode) say what each one does, in full; a
         // bug offer, a handover and a warning say what it means in their first paragraph.
         // A teammate's held message: all of what they sent.

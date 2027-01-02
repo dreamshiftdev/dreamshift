@@ -4140,12 +4140,12 @@ export function App() {
   }, [setSettings]);
   /** A terminal opens at once ("Starting…") and connects when the service has started it; a failure closes it with a note. */
   const startTerm = useCallback(
-    async (label: string, call: () => Promise<{ terminalId: string }>, autoClose?: boolean) => {
+    async (label: string, call: () => Promise<{ terminalId: string }>, autoClose?: boolean, agent?: Pick<TermSpec, "page" | "watch">) => {
       const token = `starting-${Date.now()}-${Math.random()}`;
-      setTerm({ id: "", label, token, autoClose });
+      setTerm({ id: "", label, token, autoClose, ...agent });
       try {
         const { terminalId } = await call();
-        setTerm((t) => (t?.token === token ? { id: terminalId, label, autoClose } : t));
+        setTerm((t) => (t?.token === token ? { id: terminalId, label, autoClose, ...agent } : t));
       } catch (e) {
         setTerm((t) => (t?.token === token ? null : t));
         // The page the terminal was started from comes back first: a failed sign-in must not leave the person on a
@@ -4156,6 +4156,25 @@ export function App() {
     },
     [flash, endTermFromSettings],
   );
+  // An agent whose sign-in command is its own chat never exits (agentsignin.ts): a fresh check every 9 s closes its
+  // terminal once it is signed in, as the add-provider wizard does.
+  const watched = term?.id ? term.watch : undefined;
+  useEffect(() => {
+    if (!watched) return;
+    let busy = false, over = false;
+    const t = setInterval(() => {
+      if (busy) return;
+      busy = true;
+      api.providerStatus(watched, true).then((p) => {
+        if (over || !p.ready || p.sharedFrom) return;
+        over = true;
+        setTerm(null);
+        endTermFromSettings();
+        flash(tr("{name} connected.", { name: p.name }));
+      }, () => {}).finally(() => (busy = false));
+    }, 9000);
+    return () => { over = true; clearInterval(t); };
+  }, [watched, endTermFromSettings, flash, tr]);
   /** A sign-in terminal started from a full-screen Settings page: the page would cover the sheet that prints the
    *  one-time code (and keep Tab inside itself), so it closes at once and comes back when the terminal ends, like the
    *  account dialog. Beside the chat the sheet shows in the chat column: the page
@@ -7496,11 +7515,11 @@ export function App() {
             leaveForTask();
             setTerm({ id, label, autoClose: true });
           }}
-          onStartTerminal={(label, call) => {
+          onStartTerminal={(label, call, agent) => {
             // The dialog closes at once; the terminal shows "Starting…" until the service has it.
             reopenSettings.current = "accounts";
             leaveForTask();
-            void startTerm(label, call, true);
+            void startTerm(label, call, true, agent);
           }}
           onSwitched={(m) => {
             flash(m);
@@ -7625,10 +7644,10 @@ export function App() {
   }, [settings]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeSettings = () => setSettings(null);
   // A provider's sign-in from the Models page: the terminal takes the window, and when it ends the page comes back.
-  const modelsSignIn = (label: string, call: () => Promise<{ terminalId: string }>) => {
+  const modelsSignIn = (label: string, call: () => Promise<{ terminalId: string }>, agent?: Pick<TermSpec, "page" | "watch">) => {
     reopenSettings.current = "accounts";
     leaveForTask();
-    void startTerm(label, call, true);
+    void startTerm(label, call, true, agent);
   };
   // Pages inside a section open from a row under its title (never tabs over the title): Load in Environments, Keys
   // in Passwords and keys, the phone app in Environments. Each page has a back link to its section (`parent`).
@@ -9657,6 +9676,8 @@ export function App() {
           <TerminalPane
             spec={term}
             onClose={() => {
+              // Closed by hand while the agent still runs: the page that comes back joins this fresh check.
+              if (term.watch) void api.providerStatus(term.watch, true).catch(() => {});
               setTerm(null);
               // A key or sign-in started from Settings: its page comes back (manual Close, and the auto-close after a
               // successful exit).

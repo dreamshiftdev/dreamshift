@@ -35,12 +35,12 @@ esac
     { mode: 0o755 },
   )
   const r = spawnSync('bash', [SCRIPT, '-o', 'DPkg::Lock::Timeout=5'], {
-    env: { PATH: process.env.PATH, APT_GET: fake, APT_LISTS_DIR: listsDir, APT_UPDATE_TRIES: String(tries), APT_UPDATE_WAIT: '0' },
+    env: { PATH: process.env.PATH, APT_GET: fake, APT_LISTS_DIR: listsDir, APT_UPDATE_TRIES: String(tries), APT_UPDATE_WAIT: '0', APT_STALE_FLAG: path.join(dir, 'stale') },
     encoding: 'utf8',
   })
   const calls = Number(fs.readFileSync(path.join(dir, 'n'), 'utf8'))
   const args = fs.readFileSync(path.join(dir, 'args'), 'utf8').trim().split('\n')
-  return { status: r.status, stderr: r.stderr, calls, args }
+  return { status: r.status, stderr: r.stderr, calls, args, stale: fs.existsSync(path.join(dir, 'stale')) }
 }
 
 test('a clean update runs once and passes its options before update -qq', () => {
@@ -62,6 +62,8 @@ test('a mirror that stays out of sync: goes on with the package lists from befor
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.calls, 4)
   assert.match(r.stderr, /going on with the package lists from before/)
+  assert.ok(r.stale, 'the caller can tell')
+  assert.ok(!run('sync,ok').stale)
 })
 
 test('without package lists from before it still fails (a fresh machine has nothing to fall back to)', () => {

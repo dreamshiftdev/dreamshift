@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Dreamshift
 
@@ -27,6 +28,14 @@ final class ChatTypeTests: XCTestCase {
         XCTAssertEqual(levels("- a\n  - b\n    - c\n    - d\n  - e\n- f"), [0, 1, 2, 2, 1, 0])
         XCTAssertEqual(levels("1. a\n   - b\n   - c\n2. d\n   - e"), [0, 1, 1, 0, 1])
         XCTAssertEqual(levels("- a\n    - b\n        - c\n        - d\n    - e\n- f"), [0, 1, 2, 2, 1, 0])
+    }
+
+    /// A card's question is drawn by the `Markdown` view; one line of it is as tall as the plain text it replaced.
+    @MainActor func testCardQuestionHeight() {
+        func height(_ v: some View) -> CGFloat {
+            UIHostingController(rootView: v.font(.body.weight(.semibold))).sizeThatFits(in: CGSize(width: 320, height: 2000)).height
+        }
+        XCTAssertEqual(height(Markdown(text: "Which region?", card: true)), height(Text("Which region?")), accuracy: 0.5)
     }
 
     func testOrchestratorLabelsAreShort() {

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ProviderStatus } from './api.ts';
 import { TourSignIn } from './TourSignIn.tsx';
+import { reserveLoginTab } from './tourSignIn.ts';
 import { Button, Dialog, Notice } from './ui.tsx';
 import { Embedded } from './surface.tsx';
 import { useT } from './i18n.ts';
 
 export function useAntigravitySignIn(onConnected: (provider: ProviderStatus) => void) {
   const tr = useT();
-  const [flow, setFlow] = useState<{ provider: ProviderStatus; id: string; error?: string } | null>(null);
+  const [flow, setFlow] = useState<{ provider: ProviderStatus; id: string; tab?: Window | null; error?: string } | null>(null);
   const cancel = useRef<(() => void) | null>(null);
   const request = useRef(0);
   const stop = useCallback(() => {
@@ -36,11 +37,15 @@ export function useAntigravitySignIn(onConnected: (provider: ProviderStatus) => 
   const start = async (provider: ProviderStatus) => {
     stop();
     const current = request.current;
-    setFlow({ provider, id: '' });
+    // In the click: Google's page opens in this tab once the link is there (TourSignIn closes one it never used).
+    const tab = reserveLoginTab();
+    setFlow({ provider, id: '', tab });
     try {
       const { terminalId } = await api.providerLogin(provider.id, 'google');
-      if (current === request.current) setFlow({ provider, id: terminalId });
+      if (current === request.current) setFlow({ provider, id: terminalId, tab });
+      else tab?.close();
     } catch (e) {
+      tab?.close();
       if (current === request.current) setFlow({ provider, id: '', error: (e as Error).message });
     }
   };
@@ -68,8 +73,8 @@ export function useAntigravitySignIn(onConnected: (provider: ProviderStatus) => 
         {flow.error ? <>
           <Notice tone="danger" inline>{flow.error}</Notice>
           <Button onClick={() => void start(flow.provider)}>{tr('Try again')}</Button>
-        </> : <TourSignIn provider="antigravity" providerId={flow.provider.id} spec={{ id: flow.id, label: flow.provider.name }} tab={null}
-          terminal={false} openAutomatically={false} cancel={cancel} onRetry={() => void start(flow.provider)}
+        </> : <TourSignIn provider="antigravity" providerId={flow.provider.id} spec={{ id: flow.id, label: flow.provider.name }} tab={flow.tab ?? null}
+          terminal={false} cancel={cancel} onRetry={() => void start(flow.provider)}
           onConnected={() => void verify(flow.provider)} />}
         <div className="dialog-bar"><Button autoFocus variant="ghost" onClick={close}>{tr('Cancel')}</Button></div>
       </Dialog>
