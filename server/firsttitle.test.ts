@@ -13,6 +13,12 @@ test('promptTitle: the cut at 80 never splits an emoji (a lone surrogate failed 
   assert.equal(promptTitle(`${'a'.repeat(77)}😀${'b'.repeat(10)}`), `${'a'.repeat(77)}😀…`);
 });
 
+test('promptTitle: a message that starts with a code block is named after its text, not the fence', () => {
+  assert.equal(promptTitle('```\nTypeError: x is undefined\n```\nWhy does this fail?'), 'TypeError: x is undefined');
+  assert.equal(promptTitle('```ts\nconst a = 1;\n```'), 'const a = 1;');
+  assert.equal(promptTitle('```npm test``` fails'), '```npm test``` fails');
+});
+
 test('promptTitle: strips [image #n] chips and attached-files blocks', () => {
   assert.equal(promptTitle('[image #1] [image #2] Zwei Bugs in Dreamshift'), 'Zwei Bugs in Dreamshift');
   assert.equal(promptTitle('[image #1] [image #2]Please make medium default'), 'Please make medium default');

@@ -4,7 +4,7 @@
 // next step gave stays. Pure, tested in firsttitle.test.ts.
 
 import { clip, clipDots } from '../shared/text/clip.ts';
-import { fullStops } from '../web/textin.ts';
+import { fullStops, isFence } from '../web/textin.ts';
 
 const IMAGE_REF = /\[image[ \u00A0]#\d+\]/gi;
 const ATTACHED_MARKERS = ['\n\nAttached files (open them with the Read tool):', '\n\nElements picked in the local browser', '\n\nElements picked in the preview'];
@@ -22,13 +22,14 @@ export function cleanPromptText(prompt: string): string {
   return text.replace(IMAGE_REF, ' ');
 }
 
-/** The title a task gets from its text before the model's: the first non-empty line without image chips, at most 80 characters. */
+/** The title a task gets from its text before the model's: the first non-empty line without image chips (of a pasted code
+ *  block its first line, not the fence), at most 80 characters. */
 export function promptTitle(prompt: string): string {
   const first =
     cleanPromptText(prompt)
       .split('\n')
       .map((l) => l.replace(/[ \t]+/g, ' ').trim())
-      .find(Boolean) ?? '';
+      .find((l) => l && !isFence(l)) ?? '';
   return clipDots(first, 80) || 'New chat';
 }
 

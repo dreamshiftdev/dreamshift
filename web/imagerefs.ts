@@ -4,6 +4,7 @@
 import { pickedHeadAt, splitPicks } from './picker.ts';
 import { splitQuote } from './quote.ts';
 import { holdsParagraph } from './draftmerge.ts';
+import { isFence } from './textin.ts';
 
 // In the reply box the label's space is a no-break space, so the box never wraps a label over two lines (its chip could
 // not be drawn there); a sent message has a plain space again (plainRefs). Every pattern takes both.
@@ -13,14 +14,14 @@ const REF = /\[image[ \u00A0]#(\d+)\]/g;
 /** The text with every label's no-break space made a plain one again, for sending. */
 export const plainRefs = (text: string) => text.replace(/\[image\u00A0#(\d+)\]/g, '[image #$1]');
 
-/** First non-empty line of a prompt with inline `[image #n]` labels removed, for optimistic titles and labels. */
+/** First non-empty line of a prompt with inline `[image #n]` labels removed (never a code block's fence), for optimistic titles and labels. */
 export function promptFirstLine(text: string): string {
   return (
     text
       .replace(REF, ' ')
       .split('\n')
       .map((l) => l.replace(/[ \t]+/g, ' ').trim())
-      .find(Boolean) ?? ''
+      .find((l) => l && !isFence(l)) ?? ''
   );
 }
 
