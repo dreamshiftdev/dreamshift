@@ -344,6 +344,7 @@ struct NewTaskView: View {
                     store.newTaskDraft = nil
                 } else if let w = WaitingDraft.take(&store.waitingDrafts, project: project?.id) {
                     prompt = w.open(into: files, api: store.api)
+                    incognito = w.incognito
                     kept = (w.id, w.text)
                     draftProject = w.projectId
                     if pickedProjectId == nil { pickedProjectId = w.projectId }
@@ -568,8 +569,7 @@ struct NewTaskView: View {
                 st.newChatMade(tr("Started the new chat {title}", ["title": UndoText.quote(created.title.isEmpty ? text : created.title)]), id) {
                     guard !full.isEmpty else { return }
                     // With the place it started on, like the web's Undo (DraftPlace.undo); the folder goes, as there.
-                    st.waitingDrafts.insert(WaitingDraft(text: full, id: String(format: "%08x", UInt32.random(in: .min ... .max)), projectId: projectId,
-                                                         place: DraftPlace.undo(place, incognito: incognito)), at: 0)
+                    st.waitingDrafts.insert(.undo(text: full, projectId: projectId, place: place, incognito: incognito), at: 0)
                     st.reopenNewChat += 1
                 }
                 if projectId != nil { store.projectsDue() }

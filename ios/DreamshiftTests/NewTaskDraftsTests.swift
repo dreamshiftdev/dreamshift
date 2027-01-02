@@ -4,6 +4,12 @@ import XCTest
 /// New tasks that did not start wait in a list (NewTaskDrafts.swift, like web/newdraft.test.ts): a second failure never
 /// replaces the first, and each empty New task takes one back, the project's own first.
 final class NewTaskDraftsTests: XCTestCase {
+    func testUndoKeepsIncognitoWithoutRestoringThePlace() {
+        let draft = WaitingDraft.undo(text: "Run tests", projectId: nil, place: "build-box", incognito: true)
+        XCTAssertTrue(draft.incognito)
+        XCTAssertNil(draft.place)
+    }
+
     func testFailedStartsWaitAndComeBackOneByOne() {
         var list = [WaitingDraft(text: "Check the totals", id: "a1", projectId: "reports", error: "Offline"),
                     WaitingDraft(text: "Write the release notes", id: "b2", projectId: nil, error: "Offline")]

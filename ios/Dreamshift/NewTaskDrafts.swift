@@ -13,6 +13,13 @@ struct WaitingDraft: Equatable {
     /// The folder and the place (computer) picked for it, as the web's draft keeps them; nil: the defaults.
     var folder: String? = nil
     var place: String? = nil
+    var incognito = false
+
+    static func undo(text: String, projectId: String?, place: String, incognito: Bool) -> WaitingDraft {
+        let id = String(format: "%08x", UInt32.random(in: .min ... .max))
+        return WaitingDraft(text: text, id: id, projectId: projectId,
+                            place: DraftPlace.undo(place, incognito: incognito), incognito: incognito)
+    }
 
     /// What an empty New task opens with: the first draft of that project (any draft without one), taken off the list.
     static func take(_ list: inout [WaitingDraft], project: String?) -> WaitingDraft? {
