@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { APP_ID, BUNDLE_NAME, helperId, helperName, helperPlistEdits, infoPlistEdits, localizedNames, outName, hostArch, ARCHS, LOGINS_BUNDLE, LOGINS_ID, loginsInfoPlist } from './desktop-mac.mjs';
+import { APP_ID, BUNDLE_NAME, helperId, helperName, helperPlistEdits, infoPlistEdits, localizedNames, outName, hostArch, ARCHS, LOGINS_BUNDLE, LOGINS_ID, loginsInfoPlist, placeBundle } from './desktop-mac.mjs';
 
 test('helperName and helperId: Electron Helper apps become Taskdesk Helper apps', () => {
   assert.equal(helperName('Electron Helper.app'), 'Taskdesk Helper.app');
@@ -51,6 +52,22 @@ test('helperPlistEdits: each helper is named after its bundle', () => {
   assert.equal(e.CFBundleName, 'Taskdesk Helper (GPU)');
   assert.equal(e.CFBundleIdentifier, 'dev.taskdesk.app.helper.GPU');
   assert.equal(e.CFBundleShortVersionString, '1.2.3');
+});
+
+test('placeBundle: the app takes the build time, not the 1980-01-01 of Electron\'s release zip (#6283)', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-bundle-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const electron = path.join(dir, 'Electron.app');
+  fs.mkdirSync(path.join(electron, 'Contents'), { recursive: true });
+  const zipEpoch = new Date('1980-01-01T00:00:00Z');
+  fs.utimesSync(electron, zipEpoch, zipEpoch);
+  const built = new Date('2026-12-21T09:00:00Z');
+  placeBundle(electron, path.join(dir, 'Taskdesk.app'), built);
+  const app = fs.statSync(path.join(dir, 'Taskdesk.app'));
+  assert.equal(app.mtime.toISOString(), built.toISOString());
+  if (process.platform === 'darwin') assert.ok(app.birthtime > zipEpoch, 'Date Created too');
+  assert.ok(fs.existsSync(path.join(dir, 'Taskdesk.app', 'Contents')));
+  assert.ok(!fs.existsSync(electron));
 });
 
 test('outName: the app sits at depth 2 of the output, not under a folder named mac (scripts/mac-sign.mjs finds it)', () => {

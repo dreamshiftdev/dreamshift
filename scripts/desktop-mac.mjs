@@ -149,6 +149,16 @@ function plist(file, edits) {
   for (const [key, type, value] of edits) run('plutil', ['-replace', key, `-${type}`, value, file]);
 }
 
+/** Puts Electron's app in place as `app` with the build time as its date. Electron's release zip dates every entry
+ *  1980-01-01, and every later step writes only inside Contents/, so a plain rename would carry that date into the DMG
+ *  and the update zip (Finder: Jan 1, 1980). A fresh folder gives Date Created, utimes Date Modified. */
+export function placeBundle(electronApp, app, now = new Date()) {
+  fs.mkdirSync(app);
+  for (const entry of fs.readdirSync(electronApp)) fs.renameSync(path.join(electronApp, entry), path.join(app, entry));
+  fs.rmdirSync(electronApp);
+  fs.utimesSync(app, now, now);
+}
+
 /** Electron's own build for darwin-<arch>, checked against the checksums.json of the electron package. */
 async function electronFor(electronDir, arch, dest) {
   const { version } = JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8'));
@@ -238,7 +248,7 @@ export async function buildMac({ root, electronDir, outRoot, version, arch = hos
     const first = await electronFor(electronDir, arch, path.join(work, arch));
     fs.rmSync(out, { recursive: true, force: true });
     fs.mkdirSync(out, { recursive: true });
-    fs.renameSync(first, app);
+    placeBundle(first, app);
 
     // 2. Named Taskdesk: the executable, the helper apps and their executables, the Info.plists.
     const C = path.join(app, 'Contents');
