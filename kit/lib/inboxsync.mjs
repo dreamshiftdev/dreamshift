@@ -918,10 +918,16 @@ export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = 
     }
   }
   const known = new Set(src.known ?? [])
-  const hits = slackHits(matches, me, from, known)
-  // The person's own reply in a DM's sub-thread also refreshes the DM itself (it reads its sub-threads, below), so the
-  // DM shows the answer and counts as answered.
-  for (const h of [...hits]) if (h.user === me && (h.channel.is_im || h.channel.is_mpim) && known.has(h.channel.id) && slackKey(h) !== h.channel.id) hits.push({ ...h, permalink: undefined })
+  const hits = []
+  for (const h of slackHits(matches, me, from, known)) {
+    const key = slackKey(h)
+    // The person's own reply in a DM's sub-thread refreshes the DM itself (it reads its sub-threads, below), so the
+    // DM shows the answer and counts as answered; it keeps the sub-thread too only when the Inbox already has it.
+    if (h.user === me && (h.channel.is_im || h.channel.is_mpim) && known.has(h.channel.id) && key !== h.channel.id) {
+      if (known.has(key)) hits.push(h)
+      hits.push({ ...h, permalink: undefined })
+    } else hits.push(h)
+  }
   let cursor = since
   for (const h of hits) if (Number(h.ts) > Number(cursor)) cursor = h.ts
   const all = slackConversations(hits).sort((a, b) => Number(b.latest) - Number(a.latest))

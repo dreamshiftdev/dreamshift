@@ -364,6 +364,30 @@ test('syncSlack: an evening mention west of UTC is found (Slack reads after: in 
   assert.equal(r.cursor, mention.ts)
 })
 
+test('syncSlack: an own reply in a DM sub-thread refreshes the DM without creating a duplicate sub-thread', async () => {
+  const root = { ts: '1796690000.1', user: 'U1', text: 'can you check?', reply_count: 1 }
+  const reply = { ts: '1796690050.1', user: 'ME', channel: { id: 'D1', is_im: true }, text: 'on it', thread_ts: root.ts, permalink: `https://x.slack.com/archives/D1/p17966900501?thread_ts=${root.ts}&cid=D1` }
+  const fetcher = async url => {
+    const m = new URL(url).pathname.slice('/api/'.length)
+    const answers = {
+      'auth.test': { user_id: 'ME', team_id: 'T-dm-sub', url: 'https://x.slack.com/' },
+      'search.messages': { messages: { matches: [reply], paging: { pages: 1 } } },
+      'conversations.history': { messages: [root] },
+      'conversations.replies': { messages: [root, reply] },
+      'users.info': { user: { real_name: 'Jane Weber' } },
+    }
+    return new Response(JSON.stringify({ ok: true, ...answers[m] }), { status: 200 })
+  }
+  const c = { env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } }
+  const r = await s.syncSlack({ cursor: '1796690000.1', known: ['D1'] }, c, { fetcher, now: 1796690100_000 })
+  assert.deepEqual(r.threads.map(t => t.ext), ['D1'])
+  assert.deepEqual(r.threads[0].messages.map(m => [m.id, m.fromMe, m.reply ?? null]), [[root.ts, false, null], [reply.ts, true, root.ts]])
+  assert.equal(r.cursor, reply.ts)
+  // When the sub-thread itself is already a known conversation, both still refresh.
+  const both = await s.syncSlack({ cursor: '1796690000.1', known: ['D1', `D1:${root.ts}`] }, c, { fetcher, now: 1796690100_000 })
+  assert.deepEqual(both.threads.map(t => t.ext).sort(), ['D1', `D1:${root.ts}`])
+})
+
 test('slackText, slackHits, slackConversations', () => {
   assert.equal(s.slackPlain('Plan *Friday* _x_ snake_case ~old~ 2*3*4'), 'Plan Friday x snake_case old 2*3*4')
   assert.equal(s.slackText('hi <@U2> see <https://example.com|this> in <#C1|general> &amp; more', { U2: 'Tim' }), 'hi @Tim see this (https://example.com) in #general & more')
