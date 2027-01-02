@@ -785,6 +785,11 @@ class Store(app: Application) : AndroidViewModel(app) {
         val old = pairing.value
         if (oldId != id) {
             notificationTap.value = null
+            if (oldId == SavedServers.DEMO) {
+                waitingDrafts.value = emptyList()
+                if (shared.value === took) shared.value = null
+                took = null
+            }
             // Every saved server keeps pushing to this phone (docs/multi-server-push.md): nothing to stop here.
             Passwords.reset()
             if (keepOld && oldId != null && oldId != SavedServers.DEMO) ServerFiles.stash(ctx, oldId) else ServerFiles.clearLive(ctx)
