@@ -26,13 +26,15 @@ export function listTodos(person: string | null, o: { cards?: boolean } = {}): {
   return { todos: myTodos(person, o), groups: listIssues(person).groups };
 }
 
+const actorOf = (who: string | null | Actor): Actor => (who && typeof who === 'object' ? who : { person: who });
+
 /** A new to-do: an issue the person does themselves (Todo), unless the call says otherwise. */
-export function addTodo(person: string | null, body: Record<string, unknown>): Issue {
-  return addIssue({ person }, { assignee: 'me', ...body });
+export function addTodo(person: string | null | Actor, body: Record<string, unknown>): Issue {
+  return addIssue(actorOf(person), { assignee: 'me', ...body });
 }
 
-export function updateTodo(person: string | null, id: string, body: Record<string, unknown>): Issue {
-  return updateIssue({ person }, id, body);
+export function updateTodo(person: string | null | Actor, id: string, body: Record<string, unknown>): Issue {
+  return updateIssue(actorOf(person), id, body);
 }
 
 /** One to-do (any issue the person sees), or undefined. */

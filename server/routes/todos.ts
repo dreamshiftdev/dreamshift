@@ -11,8 +11,7 @@
 import { byAgent } from '../ctx.ts';
 import type { Router } from './router.ts';
 import { json, jsonCached, readBody, route } from './router.ts';
-import { getSettings } from '../settings.ts';
-import { AgentTodosRefused } from '../issues.ts';
+import { agentTodoRefusal, agentTodosOff, AgentTodosRefused, findIssue, meOf } from '../issues.ts';
 import { addGroup, addTodo, listTodos, removeGroup, removeTodo, updateGroup, updateTodo } from '../todos.ts';
 
 export function register(router: Router) {
@@ -21,13 +20,16 @@ export function register(router: Router) {
     if (parts[0] !== 'api' || parts[1] !== 'todos') return false;
     const person = ctx.person;
     const actor = { person, agent: byAgent(ctx) };
-    // The person turned off agent edits of their to-dos (settings.ts `agentTodos`): an agent may still read them.
-    if (method !== 'GET' && actor.agent && getSettings(person).agentTodos === 'off') return json(res, 403, { error: 'This person turned off agent edits of their to-dos (Settings › To-dos › AI agents).' });
     try {
       if (parts.length === 2) {
         // With an ETag (router.ts jsonCached): the phones read it with every list poll and mostly get a 304.
         if (method === 'GET') return jsonCached(req, res, listTodos(person, { cards: url.searchParams.get('cards') === '1' }));
-        if (method === 'POST') return json(res, 200, addTodo(person, await readBody(req)));
+        if (method === 'POST') {
+          const body = await readBody(req);
+          const refused = actor.agent ? agentTodoRefusal(meOf(person), undefined, body, agentTodosOff) : null;
+          if (refused) return json(res, 403, { error: refused });
+          return json(res, 200, addTodo(actor, body));
+        }
       }
       if (parts[2] === 'groups') {
         if (parts.length === 3 && method === 'POST') return json(res, 200, addGroup(person, (await readBody(req)).name));
@@ -37,8 +39,11 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
       } else if (parts.length === 3) {
-        if (method === 'POST' || method === 'PATCH') return json(res, 200, updateTodo(person, parts[2], await readBody(req)));
-        if (method === 'DELETE') {
+        if (method === 'POST' || method === 'PATCH' || method === 'DELETE') {
+          const body = method === 'DELETE' ? undefined : await readBody(req);
+          const refused = actor.agent ? agentTodoRefusal(meOf(person), findIssue(person, parts[2]), body, agentTodosOff) : null;
+          if (refused) return json(res, 403, { error: refused });
+          if (body) return json(res, 200, updateTodo(actor, parts[2], body));
           removeTodo(person, parts[2]);
           return json(res, 200, { ok: true });
         }

@@ -783,6 +783,40 @@ test('agentTodos: off also covers the groups and labels of the person\'s to-dos,
   }
 });
 
+test('agentTodos: /api/todos enforces the target person\'s setting and records agent activity', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { saveSettings } = await import('./settings.ts');
+  saveSettings({ agentTodos: 'off' }, 'ann');
+  const bobTask = store.createTask({ prompt: 'todos route', cwd: dir, model: 'm', owner: 'bob' } as Parameters<typeof store.createTask>[0]);
+  const bobCtx = { person: 'bob', actor: { kind: 'agent' as const, taskId: bobTask.id, person: 'bob' }, via: bobTask.id };
+  const annTask = store.createTask({ prompt: 'ann own', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const annCtx = { person: 'ann', actor: { kind: 'agent' as const, taskId: annTask.id, person: 'ann' }, via: annTask.id };
+  const shared = issues.addGroup('ann', { name: 'Shared errands', shared: true });
+  const annTodo = issues.addIssue(ann, { title: 'Pay rent', group: shared.id });
+  const backlog = issues.addIssue(ann, { title: 'Clean logs', group: shared.id, assignee: null });
+  try {
+    assert.equal((await callApi(annCtx, 'POST', '/api/todos', { text: 'Buy milk' })).status, 403);
+    assert.equal((await callApi(bobCtx, 'POST', '/api/todos', { text: 'Call Ann', assignee: 'Ann' })).status, 403);
+    assert.equal((await callApi(bobCtx, 'POST', `/api/todos/${annTodo.id}`, { done: true })).status, 403);
+    assert.equal((await callApi(bobCtx, 'PATCH', `/api/todos/${annTodo.id}`, { text: 'Edited' })).status, 403);
+    assert.equal((await callApi(bobCtx, 'DELETE', `/api/todos/${annTodo.id}`)).status, 403);
+    assert.equal((await callApi(bobCtx, 'POST', `/api/todos/${backlog.id}`, { assignee: 'ann' })).status, 403);
+    const kept = issues.findIssue('ann', annTodo.id)!;
+    assert.equal(kept.status, 'todo');
+    assert.equal(kept.text, 'Pay rent');
+
+    const added = await callApi(bobCtx, 'POST', '/api/todos', { text: 'Check CI' });
+    assert.equal(added.status, 200);
+    const created = added.body as { id: string; activity?: { by: string }[] };
+    assert.equal(created.activity?.[0]?.by, 'agent');
+    const updated = await callApi(bobCtx, 'POST', `/api/todos/${created.id}`, { done: true });
+    assert.equal(updated.status, 200);
+    assert.equal((updated.body as { activity?: { by: string }[] }).activity?.at(-1)?.by, 'agent');
+  } finally {
+    saveSettings({ agentTodos: 'ask' }, 'ann');
+  }
+});
+
 test('personByRef: a person by id, else by name or git email, any case, spaces at the ends ignored', () => {
   const person = (id: string, name: string, email: string) => ({ id, name, git: { name, email } }) as Parameters<typeof issues.personByRef>[0][number];
   const people = [person('ann', 'Ann Lee', 'ann@example.com'), person('bob', ' Bob Marsh', 'bob@example.com')];
