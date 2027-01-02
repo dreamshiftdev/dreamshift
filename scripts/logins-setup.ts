@@ -187,6 +187,13 @@ function op(args: string[]): Promise<string> {
 
 const status = await api('GET', '/api/site-logins');
 if (!status.available) fail('This Dreamshift has no website logins (server mode only).');
+// A Dreamshift vault (manager "taskdesk") owns its slug, the same rule as the server's isOwnVault. Check every wanted
+// vault before any prompt, op call or setup request, for every tier and manager. The later vaultClash check covers
+// only two connected vaults in the item path and lets a vault keep its own name, so this one cannot replace it.
+for (const w of wants) {
+  const own = (status.vaults as { slug: string; name: string; manager: string }[] | undefined)?.find((v) => v.slug === slugOf(w.vault) && v.manager === 'taskdesk');
+  if (own) fail(`"${w.vault}": a Dreamshift vault already has that name ("${own.name}"). Rename the vault in ${labelOf(w.manager)}, then run this again. Nothing was made.`);
+}
 const person: string = status.person ?? '';
 let phoneKey: string | null = null;
 // On-request vaults need the iPhone key; item vaults work on this Mac alone (no iPhone at all). A paired iPhone gets
