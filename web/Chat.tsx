@@ -47,6 +47,7 @@ import { HeadMenu } from "./HeadMenu.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { Input } from "./components/ui/input.tsx";
+import { Skeleton } from "./components/ui/skeleton.tsx";
 import { record } from "./undo.ts";
 import { isServerMode, useServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
@@ -339,10 +340,35 @@ function UserMsg({ text, author, label, voice, onVoiceRetry, onVoiceCancel, chil
   );
 }
 
-/** A message's image tile: tries again when it fails to load (mediaretry.ts). */
+/** Whether the image `src` is still on its way: its place shimmers until it loaded or failed once (a later retry of a
+ *  broken one swaps the picture in without shimmering again). */
+function useImgLoading(src: string): { loading: boolean; settled: () => void } {
+  const [done, setDone] = useState<string | null>(null);
+  return { loading: done !== src, settled: () => setDone(src) };
+}
+
+/** A message's image tile: shimmers while it loads, tries again when it fails to load (mediaretry.ts). */
 function MediaImg({ src, alt }: { src: string; alt: string }) {
   const shown = useRetrySrc(src);
-  return <img src={shown.src} alt={alt} onLoad={mediaLoaded} onError={shown.onError} draggable={false} />;
+  const { loading, settled } = useImgLoading(src);
+  return (
+    <>
+      <img
+        src={shown.src}
+        alt={alt}
+        onLoad={() => {
+          settled();
+          mediaLoaded();
+        }}
+        onError={() => {
+          settled();
+          shown.onError();
+        }}
+        draggable={false}
+      />
+      {loading && <Skeleton shape="block" className="media-loading" />}
+    </>
+  );
 }
 
 /** A preview image downscaled in high quality to the size it shows at (Chrome's own downscale of a big screenshot
@@ -351,6 +377,7 @@ function SharpImg({ src: file, alt, onOpen }: { src: string; alt: string; onOpen
   const tr = useT();
   // A failed load (the service restarting) tries again (mediaretry.ts); a new try is a new src, so it sharpens again.
   const { src, onError } = useRetrySrc(file);
+  const { loading, settled } = useImgLoading(file);
   const ref = useRef<HTMLImageElement>(null);
   const [shown, setShown] = useState(src);
   const done = useRef(0);
@@ -395,7 +422,21 @@ function SharpImg({ src: file, alt, onOpen }: { src: string; alt: string; onOpen
   }, [src]);
   return (
     <button type="button" className="media-thumb" onClick={(e) => onOpen((e.currentTarget.querySelector("img") ?? e.currentTarget).getBoundingClientRect())} data-tip={tr("Open full size")} aria-label={tr("Open {name} full size", { name: alt })}>
-      <img ref={ref} src={shown} alt={alt} onLoad={mediaLoaded} onError={shown === src ? onError : undefined} draggable={false} />
+      <img
+        ref={ref}
+        src={shown}
+        alt={alt}
+        onLoad={() => {
+          settled();
+          mediaLoaded();
+        }}
+        onError={() => {
+          settled();
+          if (shown === src) onError();
+        }}
+        draggable={false}
+      />
+      {loading && <Skeleton shape="block" className="media-loading" />}
       <span className="media-expand" aria-hidden="true">
         <I.expand />
       </span>

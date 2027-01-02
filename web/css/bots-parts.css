@@ -365,8 +365,6 @@
   overflow-y: auto;
   overflow-x: hidden;
   padding: 6px 12px 20px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-soft) transparent;
   transition: opacity 280ms var(--ease), transform 280ms var(--ease), filter 280ms var(--ease);
 }
 .bento-layer.bento-detail { background: var(--sidebar); z-index: 2; }
