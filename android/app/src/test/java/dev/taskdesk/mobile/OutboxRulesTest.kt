@@ -18,8 +18,8 @@ import org.junit.Test
 /** Every case of web/outbox.cases.json, the cases the web (outbox.test.ts) and the iPhone run too. */
 class OutboxRulesTest {
     private fun str(o: JsonObject, k: String) = o[k]?.jsonPrimitive?.contentOrNull
-    private fun msg(o: JsonObject) = OutboxRules.Msg(str(o, "text")!!, str(o, "person"), o["after"]!!.jsonPrimitive.double)
-    private fun event(o: JsonObject) = OutboxRules.Event(str(o, "kind")!!, str(o, "by"), str(o, "text"), o["at"]!!.jsonPrimitive.double, str(o, "person"))
+    private fun msg(o: JsonObject) = OutboxRules.Msg(str(o, "text")!!, str(o, "person"), o["after"]!!.jsonPrimitive.double, o["used"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty())
+    private fun event(o: JsonObject) = OutboxRules.Event(str(o, "kind")!!, str(o, "by"), str(o, "text"), o["at"]!!.jsonPrimitive.double, str(o, "person"), str(o, "id"))
 
     @Test
     fun cases() {
@@ -33,7 +33,7 @@ class OutboxRulesTest {
         for (c in settle) assertEquals(
             str(c, "name"),
             c["want"]!!.jsonArray.map { it.jsonPrimitive.int },
-            OutboxRules.stillKept(c["msgs"]!!.jsonArray.map { msg(it.jsonObject) }, c["events"]!!.jsonArray.map { event(it.jsonObject) }),
+            OutboxRules.stillKept(c["msgs"]!!.jsonArray.map { msg(it.jsonObject) }, c["events"]!!.jsonArray.map { event(it.jsonObject) }).left,
         )
         for (c in resend) {
             val m = c["msg"]!!.jsonObject

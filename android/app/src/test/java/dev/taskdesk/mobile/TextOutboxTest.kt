@@ -32,6 +32,8 @@ class TextOutboxTest {
         val ev = listOf(ChatEvent(id = "e1", at = 20.0, kind = "user", text = "ok", by = "person"))
         assertEquals(listOf("b", "c"), TextOutbox.settled(list, "t", ev).map { it.id })
         assertEquals(list, TextOutbox.settled(list, "t", emptyList()))
+        // The same chat read again: the copy that settled "a" does not settle "c" too.
+        assertEquals(listOf("b", "c"), TextOutbox.settled(TextOutbox.settled(list, "t", ev), "t", ev).map { it.id })
     }
 
     @Test

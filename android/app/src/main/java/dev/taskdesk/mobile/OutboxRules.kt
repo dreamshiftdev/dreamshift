@@ -8,7 +8,7 @@ package dev.taskdesk.mobile
  *
  * - A kept message settles (leaves the outbox) when the task's chat shows its copy: a message of mine with the same
  *   text that is newer than the newest event the chat had when I sent it (`after`, the service's clock). Each copy
- *   settles one message, oldest first.
+ *   settles one message, oldest first; the ones left keep its id (`used`), so the same copy read again settles no other.
  * - It goes out again by itself only when it is "Not sent", the connection is back, the chat was loaded after that
  *   (so a copy that did arrive settles it first, and it is never sent twice), no try of it ran since the
  *   connection came back (an automatic try, or the send itself failing on this connection: it waits for the next
@@ -20,11 +20,15 @@ object OutboxRules {
     const val AUTO_RESEND_MS = 24L * 60 * 60 * 1000
 
     /** What the rule reads of a kept message. `person`: its author in a team task, null with one person on the
-     *  service; `after`: the time of the newest event the chat had when it was sent (the service's clock), -1: none. */
-    data class Msg(val text: String, val person: String?, val after: Double)
+     *  service; `after`: the time of the newest event the chat had when it was sent (the service's clock), -1: none;
+     *  `used`: the ids of the events that settled another message of mine, never its copy. */
+    data class Msg(val text: String, val person: String?, val after: Double, val used: List<String> = emptyList())
 
     /** The part of a chat event the rule reads. */
-    data class Event(val kind: String, val by: String?, val text: String?, val at: Double, val person: String?)
+    data class Event(val kind: String, val by: String?, val text: String?, val at: Double, val person: String?, val id: String? = null)
+
+    /** What a read of the chat leaves (`stillKept`). */
+    data class Left(val left: List<Int>, val used: List<String>)
 
     enum class State(val id: String) { SENDING("sending"), FAILED("failed"), SENT("sent"); companion object { fun of(id: String) = entries.first { it.id == id } } }
 
@@ -40,21 +44,23 @@ object OutboxRules {
     fun isEcho(m: Msg, e: Event): Boolean {
         if (e.kind != "user" || e.by != "person" || e.at <= m.after) return false
         if (m.person != null && e.person != m.person) return false
+        if (e.id != null && e.id in m.used) return false
         val t = m.text.trim()
         if (t.isEmpty()) return false
         val text = e.text.orEmpty()
         return text.trim() == t || ADDED.any { text.startsWith(t + it) }
     }
 
-    /** The kept messages the chat does not show yet (their indexes, in order): each copy settles one, oldest first. */
-    fun stillKept(msgs: List<Msg>, events: List<Event>): List<Int> {
+    /** The kept messages the chat does not show yet (`left`: their indexes, in order): each copy settles one, oldest
+     *  first. `used`: the ids of those copies, for the `used` of the messages left. */
+    fun stillKept(msgs: List<Msg>, events: List<Event>): Left {
         val used = HashSet<Int>()
         val left = ArrayList<Int>()
         msgs.forEachIndexed { i, m ->
             val at = events.indices.firstOrNull { j -> j !in used && isEcho(m, events[j]) }
             if (at != null) used += at else left += i
         }
-        return left
+        return Left(left, used.mapNotNull { events[it].id })
     }
 
     /** Send this kept message again now, by itself. `at`: when it was first sent (this phone's clock). */

@@ -19,6 +19,8 @@ export type PendingMsg = {
   /** A message kept across a reload (the outbox, optimistic.ts): the event ids of then are gone, only the time of the
    *  newest event the chat had when it was sent is known (the service's clock); its copy is newer. */
   after?: number;
+  /** the events that settled another message of mine since (kept with it across a reload): never its copy */
+  used?: string[];
 };
 
 /** A sent message the service answered for but whose event did not come stays at most this long (a full load of the
@@ -31,8 +33,8 @@ export const SYNC_GRACE_MS = 2_000;
 
 
 /** The service's copy of a local message: a new event (not there when it was sent) from the person with the same text. */
-export function isEcho(e: ChatEvent, l: Pick<PendingMsg, "ev" | "seen"> & { state?: SendState }): boolean {
-  if (l.seen.has(e.id) || e.kind !== "user" || e.by !== "person") return false;
+export function isEcho(e: ChatEvent, l: Pick<PendingMsg, "ev" | "seen" | "used"> & { state?: SendState }): boolean {
+  if (l.seen.has(e.id) || l.used?.includes(e.id) || e.kind !== "user" || e.by !== "person") return false;
   // In a team task the service's copy names its author: another person's text or voice message is never the copy
   // of mine, also not of a dictated message sent as text before its transcript was ready.
   if (l.ev.person !== undefined && e.person !== l.ev.person) return false;
@@ -83,7 +85,7 @@ export function settle(msgs: PendingMsg[], evs: ChatEvent[], now: number, synced
     const kept = !m.seen.size && m.after !== undefined && !m.ev.voice;
     const after = sentAfter(evs, m.seen);
     const echo = kept
-      ? evs.find((e) => !consumed.has(e.id) && isOutboxEcho({ text: m.ev.text, person: m.ev.person ?? null, after: m.after! }, e))
+      ? evs.find((e) => !consumed.has(e.id) && isOutboxEcho({ text: m.ev.text, person: m.ev.person ?? null, after: m.after!, used: m.used }, e))
       : evs.find((e) => !consumed.has(e.id) && e.at >= after && isEcho(e, m));
     if (echo) {
       consumed.add(echo.id);
@@ -93,6 +95,6 @@ export function settle(msgs: PendingMsg[], evs: ChatEvent[], now: number, synced
     if (synced !== null && synced - m.at >= SYNC_GRACE_MS) return false;
     return !(online && now - m.at > SENT_KEEP_MS);
   });
-  // Once the matched bubble is gone, a reconnect may still show its echo to the remaining sends.
-  return consumed.size ? remaining.map((m) => ({ ...m, seen: new Set([...m.seen, ...consumed]) })) : remaining;
+  // Once the matched bubble is gone, a reconnect or a reload may still show its echo to the remaining sends.
+  return consumed.size ? remaining.map((m) => ({ ...m, used: [...(m.used ?? []), ...consumed] })) : remaining;
 }

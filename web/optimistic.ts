@@ -213,7 +213,7 @@ type LocalChat = { msgs: LocalMsg[]; patches: Record<string, LocalPatch> };
 // ---- The outbox (docs/mesh.md "The outbox", outbox.ts): messages without an answer stay on this device ----
 
 /** One kept message in local storage: enough to show it again and to send the same request with the same key. */
-export type StoredMsg = { taskId: string; ev: Extract<ChatEvent, { kind: "user" }>; key: string; req: KeptRequest; firstAt: number; after: number; overtaken?: true };
+export type StoredMsg = { taskId: string; ev: Extract<ChatEvent, { kind: "user" }>; key: string; req: KeptRequest; firstAt: number; after: number; used?: string[]; overtaken?: true };
 const OUTBOX_KEY = "outbox:v1";
 const OUTBOX_DAYS = 7;
 function readOutbox(): StoredMsg[] {
@@ -254,6 +254,7 @@ export function restoreOutbox(list: StoredMsg[]): Record<string, LocalChat> {
       key: m.key,
       firstAt: m.firstAt,
       req: m.req,
+      ...(m.used ? { used: m.used } : {}),
       ...(m.overtaken ? { overtaken: true as const } : {}),
     });
   }
@@ -269,7 +270,7 @@ export function outboxOf(local: Record<string, LocalChat>): StoredMsg[] {
       const req = m.req ?? keptRequest(m.key);
       if (!req) continue;
       const { local: _l, sendState: _s, ...ev } = m.ev as typeof m.ev & { sendState?: unknown };
-      out.push({ taskId, ev, key: m.key, req, firstAt: m.firstAt, after: m.after ?? -1, ...(m.overtaken ? { overtaken: true as const } : {}) });
+      out.push({ taskId, ev, key: m.key, req, firstAt: m.firstAt, after: m.after ?? -1, ...(m.used ? { used: m.used } : {}), ...(m.overtaken ? { overtaken: true as const } : {}) });
     }
   return out;
 }
@@ -381,15 +382,15 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
     writeOutbox(outboxOf(local), owned.current!);
   }, [local]);
   // Another window of the app settled or took back (Edit, Delete) a kept message this window has too: it goes here
-  // as well, so this window neither writes it back nor sends it.
+  // as well, so this window neither writes it back nor sends it. The ones left take over the copies it knows (`used`).
   useEffect(() => {
     const changed = (e: StorageEvent) => {
       if (e.key !== OUTBOX_KEY && e.key !== null) return;
       const keys = (v: string | null) => {
         try {
-          return new Set((JSON.parse(v ?? "[]") as StoredMsg[]).map((m) => m.key));
+          return new Map((JSON.parse(v ?? "[]") as StoredMsg[]).map((m) => [m.key, m.used ?? []]));
         } catch {
-          return new Set<string>();
+          return new Map<string, string[]>();
         }
       };
       const before = keys(e.oldValue);
@@ -399,7 +400,7 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
       setLocal((all) => {
         const next: Record<string, LocalChat> = {};
         for (const [id, l] of Object.entries(all)) {
-          const n = { ...l, msgs: l.msgs.filter((m) => !gone(m)) };
+          const n = { ...l, msgs: l.msgs.filter((m) => !gone(m)).map((m) => (now.get(m.key)?.length ? { ...m, used: [...new Set([...(m.used ?? []), ...now.get(m.key)!])] } : m)) };
           if (!empty(n)) next[id] = n;
         }
         return next;
@@ -582,7 +583,7 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
       const loadedSince = (synced[taskId] ?? 0) >= onlineSince;
       // A copy in the chat settles a message here too, not only in `tidy` (whose update may not have landed yet).
       const kept = failed.filter((m) => m.after !== undefined);
-      const left = new Set(stillKept(kept.map((m) => ({ text: m.ev.text, person: m.ev.person ?? null, after: m.after! })), chatOf(taskId) ?? []).map((i) => kept[i]));
+      const left = new Set(stillKept(kept.map((m) => ({ text: m.ev.text, person: m.ev.person ?? null, after: m.after!, used: m.used })), chatOf(taskId) ?? []).map((i) => kept[i]));
       // One whose copy came did go through (only its answer was lost): an older one waits for Retry.
       const order = l.msgs.map((m) => (kept.includes(m) && !left.has(m) ? { ...orderMsg(m), state: "sent" as const } : orderMsg(m)));
       const due = failed.filter(
