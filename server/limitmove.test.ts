@@ -156,12 +156,16 @@ const placeOf = (id: string) => {
   return { provider, model, limitFrom };
 };
 
-/** A stand-in for a local model server (Ollama, LM Studio) with one model. `hold`: it answers only after that. */
-async function localServer(t: TestContext, hold?: Promise<void>) {
+/** A stand-in for a local model server (Ollama, LM Studio) with one model. `hold`: it answers only after that (`after`: only requests after one to this path wait). */
+async function localServer(t: TestContext, hold?: Promise<void>, after?: string) {
   let asked = false;
+  let holding = !after;
   const server = http.createServer(async (req, res) => {
-    asked = true;
-    await hold;
+    if (holding) {
+      asked = true;
+      await hold;
+    }
+    if (req.url === after) holding = true;
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify(req.url === '/api/version' ? { version: '0.14.0' } : { models: [{ name: 'local-model', model: 'local-model' }], data: [{ id: 'local-model' }] }));
   });
@@ -231,6 +235,20 @@ test('a task that changed while the provider was asked does not move (#4046)', a
       assert.deepEqual(placeOf(id), before);
     });
   }
+});
+
+test('a chat archived while its removed provider is replaced stays archived', async (t) => {
+  let answer!: () => void;
+  const { baseUrl, asked } = await localServer(t, new Promise<void>((r) => (answer = r)), '/api/version'); // ready; its model list then waits
+  const { id } = belowLocal(t, ollama(baseUrl, []));
+  store.updateTask(id, { provider: 'ollama-2', pending: 'limit', limitFrom: null });
+  const resumed = resumeOnFallback();
+  await until('the server is asked for its models', asked);
+  store.updateTask(id, { status: 'archived', pending: null });
+  answer();
+  assert.equal(await resumed, 0);
+  assert.equal(store.getTask(id)!.status, 'archived');
+  assert.equal(store.getTask(id)!.provider, 'ollama-2');
 });
 
 test('two checks at once move a task once (#4046)', async (t) => {

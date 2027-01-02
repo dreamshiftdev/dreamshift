@@ -703,6 +703,33 @@ describe('Stop while Dreamshift looks for another subscription', () => {
       fs.writeFileSync(path.join(data, 'providers.json'), prevProviders);
     }
   });
+
+  test('after a turn found its provider removed: a chat archived meanwhile stays archived', async () => {
+    const prevSecrets = process.env.TASKDESK_SECRETS_DIR;
+    const prevProviders = fs.readFileSync(path.join(data, 'providers.json'), 'utf8');
+    process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'empty-secrets');
+    fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'codex-plan', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] }]));
+    const hold = path.join(log, 'hold-login'), started = path.join(log, 'login-started');
+    fs.rmSync(started, { force: true });
+    fs.writeFileSync(hold, '');
+    try {
+      const { id } = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+      const search = send(id, 'go on', 'continue', 'person', undefined, SAM);
+      await until('the search started', () => !isRunning(id) && fs.existsSync(started));
+      stop(id);
+      store.updateTask(id, { status: 'archived', pending: null });
+      fs.rmSync(hold, { force: true });
+      await search;
+      const got = { ...taskState(id), running: isRunning(id), provider: store.getTask(id)?.provider };
+      stop(id);
+      await until('no turn runs', () => !isRunning(id));
+      assert.deepEqual(got, { status: 'archived', pending: null, running: false, provider: 'codex' });
+    } finally {
+      fs.rmSync(hold, { force: true });
+      process.env.TASKDESK_SECRETS_DIR = prevSecrets;
+      fs.writeFileSync(path.join(data, 'providers.json'), prevProviders);
+    }
+  });
 });
 
 // #8168: Stop while Dreamshift still prepares the turn (before the engine starts) keeps the turn's message queued.

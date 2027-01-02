@@ -6688,8 +6688,9 @@ async function settleTurn(taskId: string, run: Run) {
   // picks another model, unless a close replacement exists (replaceRemoved).
   if (outcome.error && removedProvider(outcome.error)) {
     setTries(taskId, 'crash', null);
-    if (await replaceRemoved(taskId)) {
-      if (turnSuperseded(taskId, run)) return;
+    const replaced = await replaceRemoved(taskId);
+    if (turnSuperseded(taskId, run)) return;
+    if (replaced) {
       const text = 'Your provider was removed, so Dreamshift moved this chat to the closest one. Continue where you stopped.';
       addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue', resume: true });
       run.keepFresh = true;
@@ -9040,10 +9041,12 @@ async function replaceRemoved(taskId: string): Promise<boolean> {
     const s = await providerStatus(p, person);
     return s.ready;
   });
-  const cur = getTask(taskId);
-  if (!id || !cur || cur.provider !== removedId || running.has(taskId)) return false;
+  if (!id) return false;
   const to = getProvider(id);
-  const model = to.models.includes(cur.model) ? cur.model : await modelOn(to, cur);
+  const model = to.models.includes(task.model) ? task.model : await modelOn(to, task);
+  // Meanwhile a turn may have started, or the task was archived or moved.
+  const cur = getTask(taskId);
+  if (!cur || cur.status === 'archived' || cur.provider !== removedId || running.has(taskId)) return false;
   updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitRemoved: null, limitFrom: null, ...(cur.pending === 'limit' ? { pending: null } : {}) });
   activity(taskId, 'provider', `Moved from ${removedId} to ${to.name}${model ? ` (${model})` : ''}: ${removedId} was removed`);
   return true;
