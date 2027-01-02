@@ -3,7 +3,7 @@
 //
 // What the service does itself, at once (it may):
 //   1. takes them out of people.json: no phone token or Dreamshift network device signs in as them any
-//      more, and their open app windows close (people.ts dropPerson, index.ts);
+//      more, their open app windows close and their server browser ends (people.ts dropPerson, index.ts, browser.ts);
 //   2. stops their working tasks and pauses their scheduled jobs (a task of a person who is not in people.json cannot
 //      run anyway; paused, the jobs stay as they were and show why nothing ran); their chats leave them as in a
 //      handover (handover.ts ownerLeaves: sessions, waits, wake-ups, a reminder's follow-up, what they approved) and

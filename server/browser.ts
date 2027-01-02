@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { CdpCaller, CdpMux, PipeTransport, SocketTransport, webUrl, type MuxClient } from './cdpmux.ts';
 import { blockedSite, cookiesForSite, normSite, siteOf, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
-import { adminOnServer, isMultiplayer, listPeople, onPersonAdded, type Person, type PersonId } from './people.ts';
+import { adminOnServer, isMultiplayer, listPeople, onPersonAdded, onPersonRemoved, type Person, type PersonId } from './people.ts';
 import { byAgent, type Ctx } from './ctx.ts';
 import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
@@ -143,6 +143,17 @@ export type BrowserOpts = {
   xvfb?: string | null;
 };
 export type BrowserState = 'starting' | 'running' | 'stopped' | 'failed';
+
+/** The browser host closes this profile's Chrome properly (nothing happens when it runs none). Never throws. */
+function stopInHost(host: string, name: string): Promise<void> {
+  return new Promise((resolve) => {
+    const sock = net.connect(host);
+    sock.on('connect', () => sock.write(JSON.stringify({ op: 'stop', name }) + '\n'));
+    sock.on('data', () => sock.end());
+    sock.on('close', () => resolve());
+    sock.on('error', () => resolve());
+  });
+}
 
 /** One Chrome with one profile, over the pipe, restarted when it exits. */
 export class ServerBrowser {
@@ -451,21 +462,17 @@ export class ServerBrowser {
 
   /** Chrome again with fresh flags (a new route): it stops and starts again; its tabs come back (browsertabs.ts). */
   async restartChrome(): Promise<void> {
-    const host = this.opts.host;
-    if (host) {
-      // The host stops its Chrome; our connection to it closes and start() comes back with the new flags.
-      await new Promise<void>((resolve) => {
-        const sock = net.connect(host);
-        sock.on('connect', () => sock.write(JSON.stringify({ op: 'stop', name: this.opts.name }) + '\n'));
-        sock.on('data', () => sock.end());
-        sock.on('close', () => resolve());
-        sock.on('error', () => resolve());
-      });
-      return;
-    }
+    // The host stops its Chrome; our connection to it closes and start() comes back with the new flags.
+    if (this.opts.host) return stopInHost(this.opts.host, this.opts.name);
     await this.stop();
     this.stopping = false;
     await this.start();
+  }
+
+  /** Ends Chrome for good (its person was removed), also one the browser host would keep. */
+  async end(): Promise<void> {
+    await this.stop();
+    if (this.opts.host) await stopInHost(this.opts.host, this.opts.name);
   }
 
   stderr() {
@@ -2941,12 +2948,18 @@ export async function startBrowsers() {
   // A person added while the service runs (Settings › Team) gets their browser now, not at the next start; one added
   // while these first profiles start waits for them.
   onPersonAdded(() => void startNewProfiles());
+  onPersonRemoved(endProfile);
   await profileStarts;
+  // The host still runs the Chrome of someone taken out of people.json while the service was off (remove-person.sh by
+  // hand): it ends now. Not while nobody is in the file: then it could not be read, and everyone's would end.
+  const endKept = async (name: string) => {
+    if (host && isMultiplayer() && listPeople().length) await stopInHost(host, name);
+  };
   // Sensitive sites: profiles on disk whose Chrome does not run here (e.g. "default" after the move to multiplayer)
   // are wiped once on disk; running ones are checked every few minutes (wiped after 30 minutes without a tab).
   try {
     for (const d of fs.readdirSync(path.join(BROWSER_DIR, 'profiles'))) {
-      if (!profiles.has(d) && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(d)) void wipeSensitive(d, 'start');
+      if (!profiles.has(d) && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(d)) void endKept(d).then(() => wipeSensitive(d, 'start'));
     }
   } catch {}
   setInterval(() => {
@@ -2964,7 +2977,7 @@ export async function startBrowsers() {
 
 /** What startBrowsers found once (the Chrome, its sandbox, the browser host), for every profile started later. */
 let launch: { bin: string; sandbox: boolean; host: string | null } | null = null;
-/** The profile starts, one after the other: a person added during one waits for it instead of starting twice. */
+/** The profile starts and ends, one after the other: a person added or removed during one waits for it. */
 let profileStarts: Promise<void> = Promise.resolve();
 
 /** Starts a person added while the service runs (people.ts onPersonAdded): every active profile without a Chrome. */
@@ -2972,6 +2985,25 @@ export function startNewProfiles(): Promise<void> {
   if (!launch) return profileStarts;
   profileStarts = profileStarts.catch(() => {}).then(startProfiles).catch((e) => console.error(`[browser] ${(e as Error).message}`));
   return profileStarts;
+}
+
+/** Ends the browser of a person removed while the service runs (people.ts onPersonRemoved): their Chrome and its agent
+ *  endpoint. What it saved stays on disk, like their home. */
+function endProfile(name: string): void {
+  profileStarts = profileStarts
+    .catch(() => {})
+    .then(async () => {
+      const p = profiles.get(name);
+      if (!p) return;
+      profiles.delete(name);
+      for (const s of p.endpoint?.servers ?? []) s.close();
+      await p.browser.end();
+      sweepers.delete(name);
+      console.log(`[browser ${name}] ended: this person was removed from the server`);
+      // The timer no longer sees this profile: its sensitive sites go now.
+      await wipeSensitive(name, 'start');
+    })
+    .catch((e) => console.error(`[browser ${name}] ${(e as Error).message}`));
 }
 
 /** Starts Chrome and its agent endpoint for each active profile that has none yet. */

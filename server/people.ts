@@ -282,7 +282,8 @@ export function onPersonAdded(fn: (p: Person) => void): void {
   addedHooks.push(fn);
 }
 
-/** Called with the id of a person just taken out of people.json (index.ts closes their open app windows). */
+/** Called with the id of a person just taken out of people.json (index.ts closes their open app windows, browser.ts ends
+ *  their server browser). */
 const removedHooks: ((id: PersonId) => void)[] = [];
 export function onPersonRemoved(fn: (id: PersonId) => void): void {
   removedHooks.push(fn);
