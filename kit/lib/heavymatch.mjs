@@ -25,7 +25,8 @@ export function isHeavy(command) {
 // `git commit` and `git push` run the repo's pre-commit / pre-push hook, and those often run the type check and the
 // tests (husky). The commit message or branch name says nothing about that, so the hook file decides: a commit or push
 // counts as heavy when its hook runs a heavy command. `--no-verify` (and `commit -n`) skip the hooks.
-const GIT_HOOKED = /(?:^|[\s;&|(])git((?:\s+-C\s+\S+|\s+-c\s+\S+)*)\s+(commit|push)\b([^;&|\n]*)/g;
+const GIT_HOOKED = /(?:^|[\s;&|(])git((?:\s+-[Cc]\s+\S+)*)\s+(commit|push)\b([^;&|\n]*)/dg;
+const SHELL_QUOTES = /'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"/g;
 
 // The service never runs git in a person's repo for this (on a shared server the repo is theirs, and its config can
 // make git run commands: core.fsmonitor and the like). It reads the repo itself: the `.git` folder or gitfile above
@@ -115,15 +116,24 @@ function hookText(dir, hook, readerFor) {
 /** Does this command run a git commit or push whose hook runs a heavy command (in `cwd`, or after its own `cd`)? */
 export function heavyGitHook(command, cwd, readerFor) {
   if (!cwd) return false;
-  const cmd = command.replace(/(['"]).*?\1/gs, ' ');
+  // Keep quoted text out of command matching while preserving the word and its offsets for path lookup.
+  const cmd = command.replace(SHELL_QUOTES, (quoted) => '_'.repeat(quoted.length));
+  const resolveDir = (dir, [start, end], offset = 0) => {
+    if (!dir) return null;
+    const value = command.slice(start + offset, end + offset)
+      .replace(SHELL_QUOTES, (_quoted, single, double) => single ?? double.replace(/\\(?:([$`"\\])|\n)/g, '$1'));
+    // `~` and `$VAR` are skipped: whose home it is, the service does not know (heavy slots run on a shared server).
+    return /^[~$]/.test(value) ? null : path.resolve(dir, value);
+  };
   for (const m of cmd.matchAll(GIT_HOOKED)) {
     const [, opts, verb, rest] = m;
     if (/(?:^|\s)--no-verify\b/.test(rest) || (verb === 'commit' && /(?:^|\s)-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)/.test(rest))) continue;
     // The folder: the last `cd` before it, then `git -C`.
-    // `~` and `$VAR` are skipped: whose home it is, the service does not know (heavy slots run on a shared server).
     let dir = cwd;
-    for (const c of cmd.slice(0, m.index).matchAll(/(?:^|[\s;&|(])cd\s+([^\s;&|)]+)/g)) dir = dir && /^[~$]/.test(c[1]) ? null : dir && path.resolve(dir, c[1]);
-    for (const c of opts.matchAll(/-C\s+(\S+)/g)) dir = dir && /^[~$]/.test(c[1]) ? null : dir && path.resolve(dir, c[1]);
+    for (const c of cmd.slice(0, m.index).matchAll(/(?:^|[\s;&|(])cd\s+([^\s;&|)]+)/dg)) dir = resolveDir(dir, c.indices[1]);
+    for (const option of opts.matchAll(/\s+-([Cc])\s+(\S+)/dg)) {
+      if (option[1] === 'C') dir = resolveDir(dir, option.indices[2], m.indices[1][0]);
+    }
     if (!dir) continue;
     const text = hookText(dir, verb === 'commit' ? 'pre-commit' : 'pre-push', readerFor)
       .split('\n')

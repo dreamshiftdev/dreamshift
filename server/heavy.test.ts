@@ -127,6 +127,12 @@ test('git commit / push count as heavy when their hook runs a heavy command (pla
   // The hook wraps it like any heavy command.
   assert.match(String(heavyInput({ command: 'git commit -m "fix"' }, 2, '/s', repo)?.command), /^\. '\/s' 2 120 /);
   assert.equal(heavyInput({ command: 'git commit -m "fix"' }, 2, '/s'), null);
+
+  const quotedRepo = path.join(dir, 'my repo');
+  fs.renameSync(repo, quotedRepo);
+  assert.equal(heavyGitHook('git -C "my repo" commit -m "fix"', dir), true);
+  assert.equal(heavyGitHook(`cd '${quotedRepo}' && git commit -m "fix"`, dir), true);
+  assert.equal(heavyGitHook('git -c "user.name=Alice Smith" commit -m "fix"', quotedRepo), true);
 });
 
 test('the hook is found without running git: links out, gitfile worktrees, hooksPath forms, config that runs commands', () => {
