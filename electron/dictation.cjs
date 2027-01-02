@@ -457,6 +457,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   function cancel() {
     if (!rec) return;
     const r = rec;
+    r.cancelled = true;
     finish(r);
     pageState('idle');
     if (r.target === 'page') pageLive('cancel', '', r.id);
@@ -509,6 +510,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     const inPage = r.target === 'page' && !deliver;
     let text = '';
     let reused = false;
+    let failed = '';
     // Nothing above a whisper: no request, so a stray fn tap types nothing.
     if (r.samples > RATE * 0.25 && r.peak > 0.015) {
       // The pieces up to the last pause are done; only the tail after it is left.
@@ -526,11 +528,16 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
           tail = await post(audio(r, r.cutChunk), r);
         } catch (err) {
           log('dictation error', String(err.message || err));
-          if (inPage) pageLive('cancel', '', r.id);
-          say('dict:state', { state: 'error', message: String(err.message || err) });
-          if (!rec) overlay?.showInactive();
-          setTimeout(() => !rec && overlay?.hide(), 2500);
-          return;
+          failed = String(err.message || err);
+          // What is already written down stays: the pieces and the live text of the tail.
+          tail = r.done?.from === r.cutChunk ? r.done.text : '';
+          if (r.cancelled || !joinText([...r.pieces, tail])) {
+            if (inPage) pageLive('cancel', '', r.id);
+            say('dict:state', { state: 'error', message: failed });
+            if (!rec) overlay?.showInactive();
+            setTimeout(() => !rec && overlay?.hide(), 2500);
+            return;
+          }
         }
       }
       text = joinText([...r.pieces, tail]);
@@ -554,10 +561,11 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     say('dict:text', { text, final: true });
     (deliver || insert)(text, r.target, r.id);
     log(`dictation timing: text ${tText - t0} ms${reused ? ' (partial reused)' : ''}, ${r.pieces.length} pieces before, tail ${((r.samples - sampleAt(r, r.cutChunk)) / RATE).toFixed(1)} s, total ${Date.now() - t0} ms, audio ${(r.samples / RATE).toFixed(1)} s`);
-    say('dict:state', { state: 'done' });
+    say('dict:state', failed ? { state: 'error', message: failed } : { state: 'done' });
+    if (failed && !rec) overlay?.showInactive();
     setTimeout(() => {
       if (!rec) overlay?.hide();
-    }, 900);
+    }, failed ? 2500 : 900);
     log('dictation done', r.target, text.length);
   }
 
