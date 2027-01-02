@@ -114,7 +114,9 @@ where each app exports its passwords. Importing the same file again updates item
 source's item id, else kind + title + websites + username, and the last 4 digits for cards; entries in one file that
 share that key are numbered in file order, so each lands as its own item). It updates only the fields the source gives
 and keeps the rest (such as a one-time-code secret, note, card, folder or website added in Dreamshift); the same holds for
-a connected-vault sync and for moving an item into a vault that already holds the same import.
+a connected-vault sync and for moving an item into a vault that already holds the same import. An item deleted in Dreamshift
+comes back from the archive when its file is imported again (counted as new); a sync and an agent's import leave it there.
+An item moved to another vault does not come back to the old one.
 
 A CSV that Excel saved again on Windows (Windows-1252, or UTF-16 with a byte order mark) keeps its ü, é and €, in the
 same way as the to-do import (`web/csvtext.ts`).
@@ -185,10 +187,12 @@ code and billing ZIP are one sealed `card` field (the JSON of `cleanCard`, seale
 along in the clear for the list); a note is its notes; a passkey changes only its title, notes and folder (never its
 key or site). Every item has a folder, shown in the list and found by the search. Move to… is done on the phone: the
 item's vault is open, every field is sealed again to the target vault for a new item id, the new item goes in through
-`/api/vault/passwords/item` and the old one to its vault's archive (as the web's move); into or out of a protected
-vault it asks for Face ID (Android: fingerprint, face or the screen lock) first. Move to a protected vault… is the web's
-guided split: `GET /api/passwords/<slug>/suggestions` (only the suggestions; the phone listener does not allow the
-item list) and `POST /api/passwords/move-many`, offered on a free vault's page and right after an import into one.
+`/api/vault/passwords/item` and the old one leaves its vault (`/api/vault/passwords/delete` with `moved: true`), so
+importing its file again does not bring it back there, as after a move on the web. The item's earlier versions go along
+only in a move on the web. Into or out of a protected vault it asks for Face ID (Android: fingerprint, face or the
+screen lock) first. Move to a protected vault… is the web's guided split: `GET /api/passwords/<slug>/suggestions` (only
+the suggestions; the phone listener does not allow the item list) and `POST /api/passwords/move-many`, offered on a free
+vault's page and right after an import into one.
 
 AutoFill (`ios/DreamshiftAutoFill`): the app saves the vaults as last seen (sealed fields only) and its Secure Enclave
 key's blob (usable only on that phone, only after Face ID) into a Keychain group it shares with the extension
