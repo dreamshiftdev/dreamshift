@@ -9,7 +9,7 @@
 #   taskdesk-backup init        create the repository if there is none
 #   taskdesk-backup snapshots   list the snapshots
 #   taskdesk-backup check       restic check (reads a 5% sample of the data)
-#   taskdesk-backup restore <snapshot|latest> <target-dir> [restic restore options, e.g. --include /etc/taskdesk]
+#   taskdesk-backup restore <snapshot|latest> <target-dir> [restic restore options, e.g. --include /etc/dreamshift]
 #                               (to /: each person's files get the ids that person has on this server)
 #   taskdesk-backup restic ...  any restic command with the repository set
 set -euo pipefail
