@@ -108,7 +108,7 @@ import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } fr
 // Whose pins the sidebar shows (web/pins.ts): mine; '' in single-user mode.
 const pinWho = () => myId() ?? "";
 import { forLists, linkTarget, mainOf, readSidePicks, shownSide, sideChatCounts, sideChatsOf, sideRedirect, stepChat, stepSide } from "./sidechats.ts";
-import { giveSideInput, setSideRoot, sideOwns, useSideOwns } from "./chatowner.ts";
+import { giveSideInput, setSideRoot, sideFirst, sideOwns, startInput, useSideOwns } from "./chatowner.ts";
 import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
 import { RESYNC_MS, forkedTitle, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
@@ -3340,6 +3340,23 @@ export function App() {
     setTimeout(() => sideComposerRef.current?.focus(), 0);
   }, []);
   const closeSideComposer = useCallback(() => setSideComposing(false), []);
+  // A task opened with a side chat beside it: the keys start in the chat that waits for the person (the main chat unless
+  // only the side chat does), and the side chat's reply box is folded, so it cannot take the cursor when it mounts. Once
+  // per opened task, as soon as it is loaded (after a reload the list comes later); a side chat opened itself (a link, a
+  // notification, its row) keeps the keys (`sideAsked`, set where it moves into the side panel below).
+  const sideChatNow = useRef({ task, sideChat });
+  sideChatNow.current = { task, sideChat };
+  const startedFor = useRef<string | null>(null);
+  const sideAsked = useRef(false);
+  useEffect(() => {
+    const { task: t, sideChat: s } = sideChatNow.current;
+    if (!t || startedFor.current === selected) return;
+    startedFor.current = selected;
+    setSideComposing(false);
+    if (sideAsked.current) giveSideInput();
+    else startInput(sideFirst(t, s));
+    sideAsked.current = false;
+  }, [selected, !!task]);
   // The embedded chat's root (chatowner.ts: the app's chat keys go to it while the person works in it).
   const sideRootRef = useCallback((el: HTMLDivElement | null) => setSideRoot(el), []);
   // Which of the two chats on screen gets the keys and the typing (chatowner.ts): the other one fades a little.
@@ -3350,6 +3367,7 @@ export function App() {
     pickSide(sideMove.main.id, sideMove.side.id);
     changePanel(sideMove.main.id, (s) => openTab(s, "chat"));
     setSide(false);
+    sideAsked.current = true;
     setSelected(sideMove.main.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sideMoveId]);
